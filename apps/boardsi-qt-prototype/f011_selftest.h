@@ -217,7 +217,9 @@ static int runF011LargeArtworkSelftest(const QString &nativeBinary) {
         seed.start(nativeBinary,arguments);
         if(!seed.waitForStarted(15000) || !seed.waitForFinished(mixed && count==100000?240000:120000) ||
            seed.exitStatus()!=QProcess::NormalExit || seed.exitCode()!=0) {
-            qWarning().noquote()<<"F011 fixture seed"<<count<<seed.readAllStandardError();
+            qWarning().noquote()<<"F011 fixture seed"<<count<<"mixed"<<mixed
+                <<"state"<<seed.state()<<"error"<<seed.errorString()
+                <<"exit"<<seed.exitCode()<<seed.readAllStandardError();
             return 1;
         }
         const auto legacy=QJsonDocument::fromJson(seed.readAllStandardOutput()).object();

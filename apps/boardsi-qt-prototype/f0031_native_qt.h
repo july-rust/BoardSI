@@ -10,6 +10,7 @@
 #include <QMouseEvent>
 #include <QPushButton>
 #include <QScrollBar>
+#include <QSignalBlocker>
 #include <QWheelEvent>
 #include <QJsonArray>
 #include <QPainter>
@@ -457,10 +458,16 @@ class F0031NativePanel final : public QWidget {
         artworkView_->setScene(artworkScene_);
         connectInspectorPicking();
         old->deleteLater();
-        artworkLayer_->clear();
-        artworkLayer_->addItem("All copper layers");
-        artworkLayer_->addItems(pendingLayers_);
-        artworkLayer_->setCurrentIndex(0);
+        // Fresh scene items are already visible. Rebuilding the combo emits
+        // intermediate indices which otherwise traverse/sort every item
+        // multiple times on the GUI thread, even though no filter is selected.
+        {
+            const QSignalBlocker block(artworkLayer_);
+            artworkLayer_->clear();
+            artworkLayer_->addItem("All copper layers");
+            artworkLayer_->addItems(pendingLayers_);
+            artworkLayer_->setCurrentIndex(0);
+        }
         artworkView_->setVisible(true);
         artworkLayer_->setVisible(true);
         artworkFit_->setVisible(true);
@@ -616,10 +623,10 @@ class F0031NativePanel final : public QWidget {
         });
     }
     void fitArtwork() {
-        if(artworkScene_->items().isEmpty())return;
-        artworkView_->fitInView(
-            artworkScene_->itemsBoundingRect().adjusted(-0.4,-0.4,0.4,0.4),
-            Qt::KeepAspectRatio);
+        const auto bounds=artworkScene_->itemsBoundingRect();
+        if(bounds.isEmpty())return;
+        artworkView_->fitInView(bounds.adjusted(-0.4,-0.4,0.4,0.4),
+                                Qt::KeepAspectRatio);
     }
     void publishReceipt(const QJsonObject &receipt,bool sourcePreview) {
         const bool knownArtwork=receipt.contains("artwork_status");
