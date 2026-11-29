@@ -611,7 +611,15 @@ static int runF011LargeArtworkSelftest(const QString &nativeBinary) {
             // The mixed fixture has independent even trace / odd via IDs and
             // one drill per via. Query every category using the actual main Qt
             // Inspector, including the large board's NOT_RENDERED path.
-            toggle->click();
+            // The rendering oracle above selects a trace. Clear it before
+            // enabling the Inspector so syncInspectorPicking cannot start
+            // an asynchronous selection request ahead of the first page.
+            view->scene()->clearSelection();
+            if(!toggle->isChecked())toggle->click();
+            if(!query->isEnabled() || !inspector->inspectionSessionReadyForTest()) {
+                qWarning().noquote()<<"F013 mixed initial query unavailable"<<count<<status->text();
+                return 1;
+            }
             QStringList traceIds,viaIds,drillIds;
             for(int i=0;i<count;++i) {
                 const auto id=QString("f011-synthetic-%1").arg(i);
@@ -642,8 +650,11 @@ static int runF011LargeArtworkSelftest(const QString &nativeBinary) {
                 if(!query->isEnabled())loop.exec();
                 poll.stop();ms=timer.elapsed();
                 page=QJsonDocument::fromJson(raw->toPlainText().toUtf8()).array();
-                return query->isEnabled() && status->text().startsWith("Native snapshot /") &&
+                const bool valid=query->isEnabled() && status->text().startsWith("Native snapshot /") &&
                     !page.isEmpty() && inspector->inspectionWorkerPidForTest()==initialPid;
+                if(!valid)qWarning().noquote()<<"F013 mixed page failure"<<count<<kind<<parent<<first
+                    <<status->text()<<ms<<page.size();
+                return valid;
             };
             QJsonArray page;
             qint64 ms=0,queryGap=0;
@@ -733,7 +744,11 @@ static int runF011LargeArtworkSelftest(const QString &nativeBinary) {
                 {"physical_si","NOT_RUN"}};
             qInfo().noquote()<<QJsonDocument(perf).toJson(QJsonDocument::Compact);
             if(p95>limit || (count==100000 && maximum>1000) || maxGap>100 ||
-                gap>100 || maxWorker>1073741824 || maxQt>1073741824)return 1;
+                gap>100 || maxWorker>1073741824 || maxQt>1073741824) {
+                qWarning().noquote()<<"F013 mixed performance gate failed"<<count
+                    <<p95<<maximum<<maxGap<<gap<<maxWorker<<maxQt;
+                return 1;
+            }
             f013Mixed.append(perf);
             if(toggle->isChecked())toggle->click();
         }
