@@ -4,7 +4,7 @@
 //! errors as permission to skip source-grid structural invariants.
 use boardsi_model::*;
 use std::cmp::Ordering;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 fn point_exists(board: &BoardModel, point: &Point) -> bool {
     board.frames.iter().any(|f| f.meta.id == point.frame)
@@ -195,8 +195,14 @@ pub(crate) fn valid(board: &BoardModel) -> bool {
             return false;
         }
     }
+    // Exact storage admission must not scan every drill for every via.
+    // Reject duplicate identities rather than silently replacing a reference.
+    let mut drills = BTreeMap::new();
     for x in &board.drills {
-        if !x.diameter_m.positive() || span(board, &x.span).is_none() {
+        if !x.diameter_m.positive()
+            || span(board, &x.span).is_none()
+            || drills.insert(&x.meta.id, x).is_some()
+        {
             return false;
         }
     }
@@ -214,7 +220,7 @@ pub(crate) fn valid(board: &BoardModel) -> bool {
         let Some(stack) = board.padstacks.iter().find(|s| s.meta.id == x.padstack) else {
             return false;
         };
-        let Some(drill) = board.drills.iter().find(|d| d.meta.id == x.drill) else {
+        let Some(drill) = drills.get(&x.drill) else {
             return false;
         };
         if !point_exists(board, &x.position)

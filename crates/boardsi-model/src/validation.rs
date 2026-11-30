@@ -733,9 +733,16 @@ impl BoardModel {
                 "drill span/diameter",
             );
         }
+        // Reuse exact full-identity drill references for every via. The
+        // earlier identity pass still reports duplicate IDs; preserve the
+        // first matching drill for diagnostics on invalid models.
+        let mut drills = BTreeMap::new();
+        for drill in &self.drills {
+            drills.entry(&drill.meta.id).or_insert(drill);
+        }
         for via in &self.vias {
             report.check(
-                self.validate_via(via),
+                self.validate_via(via, &drills),
                 &via.meta.id,
                 "via actual connected layers/plating/span",
             );
@@ -789,16 +796,16 @@ impl BoardModel {
         }
         report
     }
-    fn validate_via(&self, via: &Via) -> Result<(), ModelError> {
+    fn validate_via(
+        &self,
+        via: &Via,
+        drills: &BTreeMap<&ObjectId, &Drill>,
+    ) -> Result<(), ModelError> {
         self.point(&via.position)?;
         self.net(&via.net)?;
         self.padstack(&via.padstack)?;
         let (first, last) = self.span(&via.span)?;
-        let drill = self
-            .drills
-            .iter()
-            .find(|x| x.meta.id == via.drill)
-            .ok_or(ModelError::InvalidReference)?;
+        let drill = drills.get(&via.drill).ok_or(ModelError::InvalidReference)?;
         require(drill.span == via.span, ModelError::InvalidConnection)?;
         let mut unique = BTreeSet::new();
         for layer in &via.connected_layers {
