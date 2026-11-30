@@ -295,6 +295,7 @@ static int runF011LargeArtworkSelftest(const QString &nativeBinary) {
             {"open_ms",elapsed},{"max_timer_gap_ms",gap},
             {"worker_and_transfer_ms",panel->workerMsForTest()},
             {"scene_ms",panel->sceneMsForTest()},
+            {"open_gui_slices",panel->openSlicesForTest()},
             {"stream_bytes",qint64(panel->streamBytesForTest())},
             {"batch_count",panel->streamBatchesForTest()},
             {"qt_process_peak_rss_bytes",peak},
