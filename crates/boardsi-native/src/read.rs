@@ -241,8 +241,10 @@ fn read_objects(
             return Err(invalid("duplicate semantic ObjectId"));
         }
     }
+    // Reuse the same prepared query for every object, including objects
+    // without conversion history. All ordinal and value checks stay intact.
+    let mut stmt=conn.prepare("SELECT ordinal,operation,quality,error_num_le,error_den_le,note FROM conversion_history WHERE object_id=? ORDER BY ordinal")?;
     for (key, m) in &mut out {
-        let mut stmt=conn.prepare("SELECT ordinal,operation,quality,error_num_le,error_den_le,note FROM conversion_history WHERE object_id=? ORDER BY ordinal")?;
         let mut rows = stmt.query([*key])?;
         while let Some(r) = rows.next()? {
             let ordinal: i64 = r.get(0)?;
@@ -503,6 +505,7 @@ fn read_geometry(
     let mut outlines: Vec<(ObjectMeta, Boundary, Vec<ObjectId>)> = Vec::new();
     let mut stmt=conn.prepare("SELECT object_id,geometry_kind,codec_version,envelope,layer_id,net_id,parent_geometry_id,padstack_id,first_copper_order,last_copper_order,plating FROM geometry ORDER BY object_id")?;
     let mut rows = stmt.query([])?;
+    let mut refs_stmt=conn.prepare("SELECT ref_index,target_object_id,ref_role FROM geometry_refs WHERE geometry_id=? ORDER BY ref_index")?;
     while let Some(row) = rows.next()? {
         let id: i64 = row.get(0)?;
         let kind: i64 = row.get(1)?;
@@ -546,7 +549,6 @@ fn read_geometry(
             return Err(invalid("cutout parent relation"));
         }
         let mut dict = Vec::new();
-        let mut refs_stmt=conn.prepare("SELECT ref_index,target_object_id,ref_role FROM geometry_refs WHERE geometry_id=? ORDER BY ref_index")?;
         let mut refs_rows = refs_stmt.query([id])?;
         while let Some(r) = refs_rows.next()? {
             let idx: i64 = r.get(0)?;
@@ -978,7 +980,7 @@ fn validate_coverage(conn: &Connection, objects: &BTreeMap<i64, ObjectMeta>) -> 
             _ => "geometry",
         };
         let sql = format!("SELECT COUNT(*) FROM {table} WHERE object_id=?");
-        let count: i64 = conn.query_row(&sql, [id], |r| r.get(0))?;
+        let count: i64 = conn.prepare_cached(&sql)?.query_row([id], |r| r.get(0))?;
         if count != 1 {
             return Err(invalid("orphan or extra typed object"));
         }

@@ -178,6 +178,9 @@ fn checked_connection(path: &Path) -> Result<Connection> {
     conn.pragma_update(None, "trusted_schema", "OFF")?;
     conn.pragma_update(None, "foreign_keys", "ON")?;
     conn.busy_timeout(std::time::Duration::from_secs(3))?;
+    // Bounded per-connection page cache for read-only validation. The same
+    // integrity, foreign-key, schema and canonical checks still run in full.
+    conn.pragma_update(None, "cache_size", -16_384)?;
     check_db(&conn)?;
     Ok(conn)
 }
