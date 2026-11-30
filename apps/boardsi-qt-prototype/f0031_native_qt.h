@@ -87,7 +87,9 @@ class F0031NativePanel final : public QWidget {
     QByteArray openFrame_;
     QJsonObject openReady_;
     QString openDocument_,openSession_,openGeneration_;
-    QTimer timeout_, renderTimer_;
+    QTimer timeout_, renderTimer_, openDrainTimer_;
+    qint64 maxOpenDrainMs_=0,maxRenderSliceMs_=0,maxPublishMs_=0;
+    QRectF stagedBounds_, artworkBounds_;
     F011ArtworkStream stream_;
     QGraphicsScene *stagedScene_=nullptr;
     QJsonObject pendingReceipt_;
@@ -140,7 +142,7 @@ class F0031NativePanel final : public QWidget {
             stagedScene_=nullptr;
         }
         pendingReceipt_=QJsonObject();pendingItems_=QJsonArray();
-        pendingLayers_.clear();renderIndex_=0;
+        pendingLayers_.clear();renderIndex_=0;stagedBounds_=QRectF();
     }
     void stopWithError(const QString &value) {
         if (!running_) return;
@@ -158,8 +160,12 @@ class F0031NativePanel final : public QWidget {
         }
     }
     void collect(bool error) {
+        if(persistentOpen_ && cancelled_)return;
+        // A fast worker may queue the entire 3 MB artwork in one readiness
+        // notification. Bound parsing/hashing to one transport slice per turn.
+        QElapsedTimer drainClock;drainClock.start();
         const QByteArray chunk=error ? child_->readAllStandardError()
-                                     : child_->readAllStandardOutput();
+            : persistentOpen_ ? child_->read(60000) : child_->readAllStandardOutput();
         if(transportFailed_)return;
         if(error) {
             if(chunk.size()>512-errors_.size()) {
@@ -196,16 +202,20 @@ class F0031NativePanel final : public QWidget {
                        openReady_.value("session")!=openSession_ ||
                        openReady_.value("generation")!=openGeneration_ ||
                        openReady_.value("native_loads").toInt(-1)!=1 ||
-                       offset!=chunk.size()) {
+                       offset!=chunk.size() || child_->bytesAvailable()!=0) {
                         stopWithError("BSI_F013_OPEN_SESSION_RECEIPT");return;
                     }
                     openReadyAccepted_=true;
                 }
                 openFrame_.clear();
             }
+            maxOpenDrainMs_=qMax(maxOpenDrainMs_,drainClock.elapsed());
             if(openReadyAccepted_) {
+                openDrainTimer_.stop();
                 timeout_.stop();running_=false;
                 acceptReceipt();
+            } else if(child_->bytesAvailable()>0) {
+                openDrainTimer_.start(1);
             }
         } else if(!stream_.feed(chunk)) {
             stopWithError("BSI_F011_STREAM_INVALID");
@@ -225,6 +235,8 @@ class F0031NativePanel final : public QWidget {
         child_->setProcessEnvironment(environment);
         operation_=operation; target_=target;
         persistentOpen_=operation=="open";openReadyAccepted_=false;
+        openDrainTimer_.stop();
+        maxOpenDrainMs_=maxRenderSliceMs_=maxPublishMs_=0;
         openFrame_.clear();openReady_=QJsonObject();
         openDocument_=QUuid::createUuid().toString(QUuid::Id128);
         openSession_=QUuid::createUuid().toString(QUuid::Id128);
@@ -425,26 +437,31 @@ class F0031NativePanel final : public QWidget {
             cleanup();return false;
         }
         acceptedLayers=layerNames;
-        for(auto *item:staged)scene->addItem(item);
+        for(auto *item:staged) {
+            scene->addItem(item);
+            stagedBounds_=stagedBounds_.united(item->sceneBoundingRect());
+        }
         return true;
     }
     void renderNext() {
         if(!running_ || !stagedScene_)return;
         // One bounded batch of scene work per Qt event-loop turn. The old
         // document is untouched until every geometry item has been accepted.
+        QElapsedTimer sliceClock;sliceClock.start();
         auto artwork=pendingReceipt_.value("artwork").toObject();
         QJsonArray batch;
-        const auto end=qMin(renderIndex_+qsizetype(128),pendingItems_.size());
+        const auto end=qMin(renderIndex_+qsizetype(64),pendingItems_.size());
         while(renderIndex_<end)batch.append(pendingItems_.at(renderIndex_++));
         artwork.insert("items",batch);
         if(!appendArtwork(artwork,stagedScene_,pendingLayers_)) {
             stopWithError("BSI_F011_ARTWORK_INVALID");return;
         }
+        maxRenderSliceMs_=qMax(maxRenderSliceMs_,sliceClock.elapsed());
         if(renderIndex_<pendingItems_.size()) {
 #ifdef BOARDSI_RUNTIME_TEST
             if(holdRenderForTest_)return;
 #endif
-            renderTimer_.start(0);
+            renderTimer_.start(1);
             return;
         }
         timeout_.stop();
@@ -455,6 +472,8 @@ class F0031NativePanel final : public QWidget {
         QObject::disconnect(inspectorPicking_);
         auto *old=artworkScene_;
         artworkScene_=stagedScene_;stagedScene_=nullptr;
+        artworkBounds_=stagedBounds_;
+        artworkScene_->setSceneRect(artworkBounds_.adjusted(-0.4,-0.4,0.4,0.4));
         artworkView_->setScene(artworkScene_);
         connectInspectorPicking();
         old->deleteLater();
@@ -477,11 +496,13 @@ class F0031NativePanel final : public QWidget {
         discardRender();
         running_=false;
         publishReceipt(receipt,true);
+        maxPublishMs_=qMax(maxPublishMs_,sliceClock.elapsed());
     }
     void completed(int exitCode, QProcess::ExitStatus exitStatus) {
         if(!running_) return;
         timeout_.stop();
         if(persistentOpen_) {
+            openDrainTimer_.stop();
             // A retained open worker must not exit before scene publication.
             errors_+=child_->readAllStandardError().left(256);
             child_->readAllStandardOutput();
@@ -595,6 +616,11 @@ class F0031NativePanel final : public QWidget {
             pendingReceipt_=receipt;
             renderIndex_=0;pendingLayers_.clear();
             stagedScene_=new QGraphicsScene(this);
+            // Static, strictly bounded (10k) preview: avoid a deferred BSP
+            // rebuild of every item during the first visible scene update.
+            // Selection/shape tests still use the actual QGraphicsItems.
+            stagedScene_->setItemIndexMethod(QGraphicsScene::NoIndex);
+            stagedBounds_=QRectF();
             stream_.reset(QString());
             running_=true;
             phaseClock_.restart();
@@ -604,6 +630,7 @@ class F0031NativePanel final : public QWidget {
         }
         stream_.reset(QString());
         artworkScene_->clear();
+        artworkBounds_=QRectF();
         artworkLayer_->setVisible(false);
         artworkView_->setVisible(false);
         artworkFit_->setVisible(false);
@@ -623,9 +650,8 @@ class F0031NativePanel final : public QWidget {
         });
     }
     void fitArtwork() {
-        const auto bounds=artworkScene_->itemsBoundingRect();
-        if(bounds.isEmpty())return;
-        artworkView_->fitInView(bounds.adjusted(-0.4,-0.4,0.4,0.4),
+        if(artworkBounds_.isEmpty())return;
+        artworkView_->fitInView(artworkBounds_.adjusted(-0.4,-0.4,0.4,0.4),
                                 Qt::KeepAspectRatio);
     }
     void publishReceipt(const QJsonObject &receipt,bool sourcePreview) {
@@ -661,6 +687,7 @@ class F0031NativePanel final : public QWidget {
         state("COMPLETED / Native "+operation_);
     }
     void retireChild() {
+        openDrainTimer_.stop();
         auto *old=child_;
         QObject::disconnect(old,nullptr,this,nullptr);
         if(old->state()!=QProcess::NotRunning) {
@@ -673,7 +700,10 @@ class F0031NativePanel final : public QWidget {
         connectChild();
     }
     void connectChild() {
-        connect(child_,&QProcess::readyReadStandardOutput,this,[this] {collect(false);});
+        child_->setReadChannel(QProcess::StandardOutput);
+        connect(child_,&QProcess::readyReadStandardOutput,this,[this] {
+            if(!openDrainTimer_.isActive())collect(false);
+        });
         connect(child_,&QProcess::readyReadStandardError,this,[this] {collect(true);});
         connect(child_,QOverload<int,QProcess::ExitStatus>::of(&QProcess::finished),
                 this,[this](int code,QProcess::ExitStatus why){completed(code,why);});
@@ -747,7 +777,13 @@ public:
             }
             if(!artworkScene_->selectedItems().isEmpty())syncInspectorPicking();
         });
+        openDrainTimer_.setSingleShot(true);
+        openDrainTimer_.setTimerType(Qt::PreciseTimer);
+        connect(&openDrainTimer_,&QTimer::timeout,this,[this] {
+            if(running_ && persistentOpen_ && !cancelled_)collect(false);
+        });
         renderTimer_.setSingleShot(true);
+        renderTimer_.setTimerType(Qt::PreciseTimer);
         connect(&renderTimer_,&QTimer::timeout,this,[this]{renderNext();});
         timeout_.setSingleShot(true);
         connect(&timeout_,&QTimer::timeout,this,[this] {
@@ -768,6 +804,10 @@ public:
     qint64 workerMsForTest() const {return workerMs_;}
     QJsonObject openSessionReceiptForTest() const {return openReady_;}
     qint64 sceneMsForTest() const {return sceneMs_;}
+    QJsonObject openSlicesForTest() const {
+        return {{"max_drain_ms",maxOpenDrainMs_},{"max_render_slice_ms",maxRenderSliceMs_},
+                {"max_publish_ms",maxPublishMs_}};
+    }
     qsizetype streamBytesForTest() const {return streamBytes_;}
     int streamBatchesForTest() const {return streamBatches_;}
     // CI only: drive the *real* QProcess timeout state machine faster.
@@ -787,6 +827,7 @@ public:
             loaded_.clear();acceptedDigest_.clear();readOnly_=true;
             inspector_->setDocument(QString(),QString());
             artworkScene_->clear();
+            artworkBounds_=QRectF();
             artworkLayer_->setVisible(false);
             artworkView_->setVisible(false);
             artworkFit_->setVisible(false);
@@ -846,6 +887,7 @@ public:
     void cancel() {
         if(!running_) return;
         cancelled_=true;
+        openDrainTimer_.stop();
         timeout_.stop();
         if(launchPending_) {
             launchPending_=false;++launchGeneration_;running_=false;
