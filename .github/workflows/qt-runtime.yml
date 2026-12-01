@@ -27,7 +27,9 @@ jobs:
     if: ${{ !cancelled() && (needs.classify.result != 'success' || needs.classify.outputs.docs_only != 'true') }}
     name: Linux x86_64 Qt 6.8.3 offscreen (provisional)
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    # Expanded F013 fixtures and the full 99-test CTest/xcb regression
+    # need a bounded aggregate budget independent of individual gates.
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
         with:
