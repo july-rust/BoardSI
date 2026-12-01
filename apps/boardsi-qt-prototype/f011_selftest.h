@@ -463,6 +463,9 @@ static int runF011LargeArtworkSelftest(const QString &nativeBinary) {
                     const auto workerSample=f011ResidentSample(initialPid);
                     const auto qtSample=f011ResidentSample(QCoreApplication::applicationPid());
                     if(bytes<=0 || bytes>=60000 || workerSample<=0 || qtSample<=0)return 1;
+                    if(queryGap>100)
+                        qWarning().noquote()<<"F013 warm GUI gap"<<count<<i<<object<<queryGap<<ms
+                            <<QJsonDocument(inspector->publicationTimingForTest()).toJson(QJsonDocument::Compact);
                     maxGap=qMax(maxGap,queryGap);
                     maxBytes=qMax(maxBytes,qint64(bytes));
                     maxWorker=qMax(maxWorker,workerSample);maxQt=qMax(maxQt,qtSample);
@@ -768,6 +771,9 @@ static int runF011LargeArtworkSelftest(const QString &nativeBinary) {
                 const auto workerSample=f011ResidentSample(initialPid);
                 const auto qtSample=f011ResidentSample(QCoreApplication::applicationPid());
                 if(bytes<=0 || bytes>=60000 || workerSample<=0 || qtSample<=0)return 1;
+                if(queryGap>100)
+                    qWarning().noquote()<<"F013 mixed warm GUI gap"<<count<<i<<kind<<queryGap<<ms
+                        <<QJsonDocument(inspector->publicationTimingForTest()).toJson(QJsonDocument::Compact);
                 maxGap=qMax(maxGap,queryGap);maxBytes=qMax(maxBytes,qint64(bytes));
                 maxWorker=qMax(maxWorker,workerSample);maxQt=qMax(maxQt,qtSample);
                 times.append(ms);observations.append(ms);
