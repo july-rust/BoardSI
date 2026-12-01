@@ -1,6 +1,8 @@
 // F_013 persistent read-only inspector; no source CAD access or electrical claims.
 #pragma once
 #include <QComboBox>
+#include <QElapsedTimer>
+#include <QTextCursor>
 #include <QFileSystemWatcher>
 #include <QHBoxLayout>
 #include <QJsonArray>
@@ -24,7 +26,16 @@ class F012Inspector final : public QWidget {
     QProcess *worker_=nullptr;
     QFileSystemWatcher watcher_;
     bool changed_=false;
-    QTimer timeout_;
+    QTimer timeout_, publicationTimer_;
+    bool publishing_=false;
+    QJsonArray publicationRows_;
+    QString publicationText_,publicationStatus_;
+    qsizetype publicationRow_=0,publicationChar_=0;
+    qint64 maxPublicationSliceMs_=0, publicationPrepareMs_=0;
+    int publicationSlices_=0;
+#ifdef BOARDSI_RUNTIME_TEST
+    bool holdPublicationForTest_=false;
+#endif
     QString binary_, path_, digest_, request_, category_, session_, document_, generation_;
     bool ready_=false, stopping_=false, restartForFault_=false;
     qsizetype lastBytes_=0;
@@ -40,8 +51,31 @@ class F012Inspector final : public QWidget {
     int offset_=0, nextOffset_=-1;
     int timeoutMs_=60000;
     bool valid_=false, suspended_=false;
-    void clearDetails() {
+    void abortPublication() {
+        if(!publishing_)return;
+        publicationTimer_.stop();
+        publishing_=false;completing_=false;valid_=false;nextOffset_=-1;
+        timeout_.stop();
+        publicationRows_=QJsonArray();publicationText_.clear();
+        publicationStatus_.clear();publicationRow_=publicationChar_=0;
+        // Never expose partially published stale results.
         details_->clear();fields_->clear();
+        details_->setEnabled(true);fields_->setEnabled(true);
+        details_->setUpdatesEnabled(true);fields_->setUpdatesEnabled(true);
+    }
+    void clearDetails() {
+        if(publishing_) {abortPublication();return;}
+        details_->clear();fields_->clear();
+    }
+    // Retain the exact bounded JSON value on a collapsed node. Materialize
+    // its immediate children only when expanded, not thousands of hidden
+    // QTreeWidgetItems on every page publication/clear.
+    static void deferChildren(QTreeWidgetItem *item,const QJsonValue &value) {
+        if((value.isObject() && !value.toObject().isEmpty()) ||
+           (value.isArray() && !value.toArray().isEmpty())) {
+            item->setData(0,Qt::UserRole+1,QVariant::fromValue(value));
+            item->setChildIndicatorPolicy(QTreeWidgetItem::ShowIndicator);
+        }
     }
     static void appendField(QTreeWidgetItem *parent,const QString &name,const QJsonValue &value) {
         auto *item=new QTreeWidgetItem(parent);
@@ -52,11 +86,11 @@ class F012Inspector final : public QWidget {
                obj.value("numerator").isString() && obj.value("denominator").isString())
                 item->setText(1,obj.value("numerator").toString()+" / "+obj.value("denominator").toString());
             else if(obj.contains("state"))item->setText(1,obj.value("state").toString());
-            for(auto it=obj.constBegin();it!=obj.constEnd();++it)appendField(item,it.key(),it.value());
+            deferChildren(item,value);
         } else if(value.isArray()) {
             const auto array=value.toArray();
             item->setText(1,QString("%1 entries").arg(array.size()));
-            for(qsizetype i=0;i<array.size();++i)appendField(item,QString::number(i),array.at(i));
+            deferChildren(item,value);
         } else {
             const auto text=value.isString()?value.toString():
                 value.isNull()?QString("NOT AVAILABLE"):
@@ -66,21 +100,75 @@ class F012Inspector final : public QWidget {
             item->setToolTip(1,text);
         }
     }
-    void publishDetails(const QJsonArray &rows) {
-        clearDetails();
-        fields_->setUpdatesEnabled(false);
-        for(qsizetype i=0;i<rows.size();++i) {
+    static void expandFields(QTreeWidgetItem *item) {
+        const auto stored=item->data(0,Qt::UserRole+1);
+        if(!stored.isValid())return;
+        const auto value=stored.value<QJsonValue>();
+        item->setData(0,Qt::UserRole+1,QVariant());
+        item->setChildIndicatorPolicy(QTreeWidgetItem::DontShowIndicatorWhenChildless);
+        if(value.isObject()) {
+            const auto obj=value.toObject();
+            for(auto it=obj.constBegin();it!=obj.constEnd();++it)appendField(item,it.key(),it.value());
+        } else if(value.isArray()) {
+            const auto array=value.toArray();
+            for(qsizetype i=0;i<array.size();++i)appendField(item,QString::number(i),array.at(i));
+        }
+    }
+    void publishDetails(const QJsonArray &rows,const QString &finalStatus) {
+        // The receipt is already fully validated. Keep controls busy until
+        // the entire exact page and its tree are installed. Neither a partial
+        // page nor a superseded generation may become a completed result.
+        QElapsedTimer clock;clock.start();
+        publicationRows_=rows;
+        publicationText_=QString::fromUtf8(QJsonDocument(rows).toJson(QJsonDocument::Indented));
+        publicationStatus_=finalStatus;
+        publicationRow_=publicationChar_=0;
+        maxPublicationSliceMs_=0;publicationSlices_=0;
+        publishing_=true;completing_=true;
+        fields_->setUpdatesEnabled(false);details_->setUpdatesEnabled(false);
+        fields_->setEnabled(false);details_->setEnabled(false);
+        publicationPrepareMs_=clock.elapsed();
+        publicationTimer_.start(1);
+    }
+    void publishSlice() {
+        if(!publishing_)return;
+        QElapsedTimer clock;clock.start();
+        const auto end=qMin(publicationRow_+qsizetype(16),publicationRows_.size());
+        while(publicationRow_<end) {
+            const auto i=publicationRow_++;
             auto *item=new QTreeWidgetItem(fields_);
-            const auto row=rows.at(i).toObject();
+            const auto row=publicationRows_.at(i).toObject();
             item->setText(0,QString("%1 #%2").arg(category_).arg(offset_+i));
             item->setText(1,row.value("name").toString());
             if(row.value("reference").isObject())
                 item->setData(0,Qt::UserRole,QVariant::fromValue(row.value("reference").toObject()));
-            for(auto it=row.constBegin();it!=row.constEnd();++it)appendField(item,it.key(),it.value());
-            if(rows.size()==1)item->setExpanded(true);
+            deferChildren(item,QJsonValue(row));
+            if(publicationRows_.size()==1) {expandFields(item);item->setExpanded(true);}
         }
-        fields_->setUpdatesEnabled(true);
-        details_->setPlainText(QString::fromUtf8(QJsonDocument(rows).toJson(QJsonDocument::Indented)));
+        if(publicationChar_<publicationText_.size()) {
+            auto n=qMin(qsizetype(8192),publicationText_.size()-publicationChar_);
+            // Do not split a UTF-16 surrogate pair.
+            if(publicationChar_+n<publicationText_.size() &&
+               publicationText_.at(publicationChar_+n-1).isHighSurrogate())--n;
+            QTextCursor cursor(details_->document());cursor.movePosition(QTextCursor::End);
+            cursor.insertText(publicationText_.mid(publicationChar_,n));
+            publicationChar_+=n;
+        }
+        ++publicationSlices_;
+        if(publicationRow_<publicationRows_.size() || publicationChar_<publicationText_.size()) {
+            maxPublicationSliceMs_=qMax(maxPublicationSliceMs_,clock.elapsed());
+            #ifdef BOARDSI_RUNTIME_TEST
+            if(holdPublicationForTest_)return;
+            #endif
+            publicationTimer_.start(1);return;
+        }
+        publicationRows_=QJsonArray();publicationText_.clear();
+        publishing_=false;completing_=false;timeout_.stop();
+        fields_->setEnabled(true);details_->setEnabled(true);
+        fields_->setUpdatesEnabled(true);details_->setUpdatesEnabled(true);
+        status_->setText(publicationStatus_);publicationStatus_.clear();
+        controls();
+        maxPublicationSliceMs_=qMax(maxPublicationSliceMs_,clock.elapsed());
     }
     void controls() {
         const bool busy=stopping_ || completing_ || !pendingSelection_.isEmpty();
@@ -95,6 +183,7 @@ class F012Inspector final : public QWidget {
         cancel_->setEnabled(busy);
     }
     void invalidate() {
+        abortPublication();
         valid_=false;ready_=false;restartForFault_=false;
         timeout_.stop();output_.clear();
         if(worker_->state()!=QProcess::NotRunning) {
@@ -140,7 +229,7 @@ class F012Inspector final : public QWidget {
         output_+=chunk;
         const auto newline=output_.indexOf('\n');
         if(newline<0)return;
-        if(newline!=output_.size()-1 || !completing_) {
+        if(newline!=output_.size()-1 || !completing_ || publishing_) {
             failSession("FAILED / unexpected inspection frame");return;
         }
         lastBytes_=output_.size();
@@ -190,7 +279,6 @@ class F012Inspector final : public QWidget {
     }
     void finishPage(const QJsonObject &result) {
         completing_=false;
-        timeout_.stop();
         const bool accepted=valid_;
         valid_=false;
         const auto rows=result.value("rows");
@@ -216,10 +304,9 @@ class F012Inspector final : public QWidget {
                 failSession("FAILED / invalid inspection row");return;
             }
         }
-        if(!accepted) {startPendingSelection();controls();return;}
+        if(!accepted) {timeout_.stop();startPendingSelection();controls();return;}
         nextOffset_=selection_.isEmpty() && end<total?end:-1;
-        publishDetails(rows.toArray());
-        status_->setText(QString("Native snapshot / %1–%2 of %3 / physical SI NOT_RUN")
+        publishDetails(rows.toArray(),QString("Native snapshot / %1–%2 of %3 / physical SI NOT_RUN")
                          .arg(size?offset_+1:offset_).arg(end).arg(total));
         controls();
     }
@@ -247,6 +334,7 @@ class F012Inspector final : public QWidget {
             if(restartForFault_ && valid_) {
                 restartForFault_=false;launchSession();controls();return;
             }
+            abortPublication();
             restartForFault_=false;completing_=false;valid_=false;timeout_.stop();
             if(!expected) {
                 clearDetails();nextOffset_=-1;
@@ -322,6 +410,8 @@ public:
         details_=new QPlainTextEdit(this);
         details_->setObjectName("f012InspectionDetails");
         details_->setReadOnly(true);
+        details_->setUndoRedoEnabled(false);
+        details_->setLineWrapMode(QPlainTextEdit::NoWrap);
         fields_=new QTreeWidget(this);
         fields_->setObjectName("f012InspectionFields");
         fields_->setColumnCount(2);
@@ -350,6 +440,7 @@ public:
         connect(parentIndex_,QOverload<int>::of(&QSpinBox::valueChanged),this,resetPage);
         connect(childIndex_,QOverload<int>::of(&QSpinBox::valueChanged),this,resetPage);
         connect(startIndex_,QOverload<int>::of(&QSpinBox::valueChanged),this,resetPage);
+        connect(fields_,&QTreeWidget::itemExpanded,this,[](QTreeWidgetItem *item){expandFields(item);});
         connect(fields_,&QTreeWidget::itemDoubleClicked,this,[this](QTreeWidgetItem *item,int){
             const auto ref=item->data(0,Qt::UserRole).value<QJsonObject>();
             if(!ref.isEmpty())inspectSelection(ref);
@@ -367,6 +458,9 @@ public:
             changed_=true;
             failSession("FAILED / Native file changed; reopen to revalidate");
         });
+        publicationTimer_.setSingleShot(true);
+        publicationTimer_.setTimerType(Qt::PreciseTimer);
+        connect(&publicationTimer_,&QTimer::timeout,this,[this]{publishSlice();});
         timeout_.setSingleShot(true);
         connect(&timeout_,&QTimer::timeout,this,[this]{
             pendingSelection_=QJsonObject();
@@ -382,6 +476,12 @@ public:
     qint64 inspectionWorkerPidForTest() const {return worker_->processId();}
     qsizetype inspectionBytesForTest() const {return lastBytes_;}
 #ifdef BOARDSI_RUNTIME_TEST
+    QJsonObject publicationTimingForTest() const {
+        return {{"prepare_ms",publicationPrepareMs_},{"max_slice_ms",maxPublicationSliceMs_},
+                {"slices",publicationSlices_}};
+    }
+    bool publishingForTest() const {return publishing_;}
+    void holdPublicationForTest(bool hold) {holdPublicationForTest_=hold;}
     void setInspectionTimeoutForTest(int ms) {if(!completing_ && ms>=20 && ms<=60000)timeoutMs_=ms;}
     void killInspectionWorkerForTest() {if(worker_->state()!=QProcess::NotRunning)worker_->kill();}
     bool inspectionIdleForTest() const {return !completing_ && worker_->state()==QProcess::NotRunning;}
@@ -420,6 +520,7 @@ public:
     }
     void adoptSession(QProcess *incoming,const QString &path,const QString &digest,
                       const QString &document,const QString &session,const QString &generation) {
+        abortPublication();
         pendingSelection_=QJsonObject();timeout_.stop();
         valid_=false;completing_=false;stopping_=false;restartForFault_=false;
         output_.clear();document_=document;session_=session;generation_=generation;

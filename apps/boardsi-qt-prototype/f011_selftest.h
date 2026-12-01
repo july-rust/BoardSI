@@ -116,11 +116,15 @@ static int runF011LargeArtworkSelftest(const QString &nativeBinary) {
             const auto now=elapsed.elapsed();
             maxGap=qMax(maxGap,now-last);last=now;
             workerRss=qMax(workerRss,f011ResidentSample(panel->workerPidForTest()));
-            if(!panel->busy() || now>120000)loop.quit();
+            // Include the first actual paint of a newly accepted visible
+            // scene, not merely the receipt/state transition.
+            if((!panel->busy() && !panel->artworkPaintPendingForTest()) || now>120000)loop.quit();
         });
-        if(panel->busy()) {timer.start();loop.exec();timer.stop();}
+        if(panel->busy() || panel->artworkPaintPendingForTest()) {timer.start();loop.exec();timer.stop();}
         elapsedMs=elapsed.elapsed();
-        return !panel->busy() && panel->status().startsWith("COMPLETED");
+        return !panel->busy() && !panel->artworkPaintPendingForTest() &&
+            view->viewport()->updatesEnabled() && view->isInteractive() &&
+            panel->status().startsWith("COMPLETED");
     };
     const auto inspect=[&](int count,bool mixed) {
         if(!view->isVisible() || filter->count()!=3 ||
@@ -282,6 +286,34 @@ static int runF011LargeArtworkSelftest(const QString &nativeBinary) {
                 <<QJsonDocument(openSession).toJson(QJsonDocument::Compact);return 1;
         }
         if(count<=10000) {
+            if(count==10000) {
+                // Verify the actual cached image, not only the existence of
+                // the original vector scene. The synthetic geometry is known.
+                if(!panel->artworkHasOverviewForTest() ||
+                   !panel->artworkOverviewActiveForTest() ||
+                   panel->artworkOverviewPixelForTest(QPointF(0.125,0)).alpha()==0 ||
+                   (mixed && (panel->artworkOverviewPixelForTest(QPointF(1,0)).alpha()!=0 ||
+                              panel->artworkOverviewPixelForTest(QPointF(1.225,0)).alpha()==0))) {
+                    qWarning().noquote()<<"F013 dense overview pixel oracle failed"<<mixed;
+                    return 1;
+                }
+                filter->setCurrentIndex(filter->findText("F.Cu"));
+                if(panel->artworkOverviewActiveForTest())return 1;
+                filter->setCurrentIndex(0);
+                if(!panel->artworkOverviewActiveForTest())return 1;
+                // Wheel detail zoom must use the original exact vectors.
+                const QPoint local(80,80);
+                const QPoint global=view->viewport()->mapToGlobal(local);
+                for(int i=0;i<40 && panel->artworkOverviewActiveForTest();++i) {
+                    QWheelEvent wheel(QPointF(local),QPointF(global),QPoint(),QPoint(0,120),
+                        Qt::NoButton,Qt::NoModifier,Qt::NoScrollPhase,false);
+                    QCoreApplication::sendEvent(view->viewport(),&wheel);
+                }
+                if(panel->artworkOverviewActiveForTest())return 1;
+                fit->click();
+                if(!panel->artworkOverviewActiveForTest())return 1;
+                f013Stress[mixed?"dense_mixed_overview":"dense_trace_overview"]=true;
+            }
             if(!inspect(count,mixed))return 1;
         } else if(view->isVisible() || !view->scene()->items().isEmpty() ||
                   !summary->toPlainText().contains("ARTWORK NOT_RENDERED"))return 1;
@@ -295,6 +327,7 @@ static int runF011LargeArtworkSelftest(const QString &nativeBinary) {
             {"open_ms",elapsed},{"max_timer_gap_ms",gap},
             {"worker_and_transfer_ms",panel->workerMsForTest()},
             {"scene_ms",panel->sceneMsForTest()},
+            {"open_gui_slices",panel->openSlicesForTest()},
             {"stream_bytes",qint64(panel->streamBytesForTest())},
             {"batch_count",panel->streamBatchesForTest()},
             {"qt_process_peak_rss_bytes",peak},
@@ -304,6 +337,13 @@ static int runF011LargeArtworkSelftest(const QString &nativeBinary) {
             {"source_absent",true},{"physical_si","NOT_RUN"}};
         measurements.append(measurement);
         qInfo().noquote()<<QJsonDocument(measurement).toJson(QJsonDocument::Compact);
+        // F013 cold responsiveness applies to every fixture, including the
+        // trace-only 129/10001 boundaries outside the warm sample matrix.
+        if(gap>100) {
+            qWarning().noquote()<<"F013 cold GUI gate failed"<<count<<"mixed"<<mixed<<gap
+                <<QJsonDocument(panel->openSlicesForTest()).toJson(QJsonDocument::Compact);
+            return 1;
+        }
         if(!mixed) {
             // F013 uses a retained read-only Worker. Preserve F012's historical
             // cold-query bounds and check that subsequent queries reuse its PID:
@@ -451,6 +491,9 @@ static int runF011LargeArtworkSelftest(const QString &nativeBinary) {
                     const auto workerSample=f011ResidentSample(initialPid);
                     const auto qtSample=f011ResidentSample(QCoreApplication::applicationPid());
                     if(bytes<=0 || bytes>=60000 || workerSample<=0 || qtSample<=0)return 1;
+                    if(queryGap>100)
+                        qWarning().noquote()<<"F013 warm GUI gap"<<count<<i<<object<<queryGap<<ms
+                            <<QJsonDocument(inspector->publicationTimingForTest()).toJson(QJsonDocument::Compact);
                     maxGap=qMax(maxGap,queryGap);
                     maxBytes=qMax(maxBytes,qint64(bytes));
                     maxWorker=qMax(maxWorker,workerSample);maxQt=qMax(maxQt,qtSample);
@@ -522,6 +565,21 @@ static int runF011LargeArtworkSelftest(const QString &nativeBinary) {
                     clearFault();
                     return ok;
                 };
+                // Exercise cancellation AFTER an actual validated reply and
+                // during a partially built page, with no additional worker load.
+                const auto publicationPid=inspector->inspectionWorkerPidForTest();
+                inspector->holdPublicationForTest(true);
+                query->click();
+                if(!until([&]{return inspector->publishingForTest() &&
+                        inspector->publicationTimingForTest().value("slices").toInt()>0;}) ||
+                   query->isEnabled() || !cancel->isEnabled() ||
+                   raw->updatesEnabled() || fields->updatesEnabled())return 1;
+                inspector->cancelSelection();
+                inspector->holdPublicationForTest(false);
+                if(!query->isEnabled() || !emptyDetails() || !raw->updatesEnabled() ||
+                   !fields->updatesEnabled() || !retry() ||
+                   inspector->inspectionWorkerPidForTest()!=publicationPid)return 1;
+                f013Stress["partial_publication_cancel"]=true;
                 if(!pause("cancel"))return 1;
                 cancel->click();
                 if(!until([&]{return query->isEnabled();}) ||
@@ -683,6 +741,35 @@ static int runF011LargeArtworkSelftest(const QString &nativeBinary) {
                 queryGap=0;
                 if(!ask(kind,parent,mode==3?1:first,page,ms,queryGap))return 1;
                 const auto row=page.at(0).toObject();
+                if(i==0) {
+                    // Exact JSON remains complete while collapsed rows are
+                    // cheap; expand the first actual trace row and its meta
+                    // object, verify immediate/nested fields against the page.
+                    auto *fields=panel->findChild<QTreeWidget *>("f012InspectionFields");
+                    if(!fields || fields->topLevelItemCount()!=page.size())return 1;
+                    auto *root=fields->topLevelItem(0);
+                    if(page.size()>1 && root->childCount()!=0)return 1;
+                    root->setExpanded(true);
+                    if(root->childCount()!=row.size())return 1;
+                    QTreeWidgetItem *meta=nullptr;
+                    for(int j=0;j<root->childCount();++j)
+                        if(root->child(j)->text(0)=="meta")meta=root->child(j);
+                    if(!meta)return 1;
+                    meta->setExpanded(true);
+                    if(meta->childCount()!=row.value("meta").toObject().size())return 1;
+                    QTreeWidgetItem *id=nullptr;
+                    for(int j=0;j<meta->childCount();++j)
+                        if(meta->child(j)->text(0)=="id")id=meta->child(j);
+                    if(!id)return 1;
+                    id->setExpanded(true);
+                    bool exact=false;
+                    for(int j=0;j<id->childCount();++j)
+                        if(id->child(j)->text(0)=="source_object" &&
+                           id->child(j)->text(1)==row.value("meta").toObject()
+                               .value("id").toObject().value("source_object").toString())exact=true;
+                    if(!exact)return 1;
+                    root->setExpanded(false);
+                }
                 const auto idOf=[](const QJsonObject &r) {
                     return r.value("meta").toObject().value("id").toObject()
                         .value("source_object").toString();
@@ -727,6 +814,9 @@ static int runF011LargeArtworkSelftest(const QString &nativeBinary) {
                 const auto workerSample=f011ResidentSample(initialPid);
                 const auto qtSample=f011ResidentSample(QCoreApplication::applicationPid());
                 if(bytes<=0 || bytes>=60000 || workerSample<=0 || qtSample<=0)return 1;
+                if(queryGap>100)
+                    qWarning().noquote()<<"F013 mixed warm GUI gap"<<count<<i<<kind<<queryGap<<ms
+                        <<QJsonDocument(inspector->publicationTimingForTest()).toJson(QJsonDocument::Compact);
                 maxGap=qMax(maxGap,queryGap);maxBytes=qMax(maxBytes,qint64(bytes));
                 maxWorker=qMax(maxWorker,workerSample);maxQt=qMax(maxQt,qtSample);
                 times.append(ms);observations.append(ms);
