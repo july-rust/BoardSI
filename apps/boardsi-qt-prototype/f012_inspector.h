@@ -33,6 +33,9 @@ class F012Inspector final : public QWidget {
     qsizetype publicationRow_=0,publicationChar_=0;
     qint64 maxPublicationSliceMs_=0, publicationPrepareMs_=0;
     int publicationSlices_=0;
+#ifdef BOARDSI_RUNTIME_TEST
+    bool holdPublicationForTest_=false;
+#endif
     QString binary_, path_, digest_, request_, category_, session_, document_, generation_;
     bool ready_=false, stopping_=false, restartForFault_=false;
     qsizetype lastBytes_=0;
@@ -51,7 +54,7 @@ class F012Inspector final : public QWidget {
     void abortPublication() {
         if(!publishing_)return;
         publicationTimer_.stop();
-        publishing_=false;completing_=false;valid_=false;
+        publishing_=false;completing_=false;valid_=false;nextOffset_=-1;
         timeout_.stop();
         publicationRows_=QJsonArray();publicationText_.clear();
         publicationStatus_.clear();publicationRow_=publicationChar_=0;
@@ -154,6 +157,9 @@ class F012Inspector final : public QWidget {
         ++publicationSlices_;
         if(publicationRow_<publicationRows_.size() || publicationChar_<publicationText_.size()) {
             maxPublicationSliceMs_=qMax(maxPublicationSliceMs_,clock.elapsed());
+            #ifdef BOARDSI_RUNTIME_TEST
+            if(holdPublicationForTest_)return;
+            #endif
             publicationTimer_.start(1);return;
         }
         publicationRows_=QJsonArray();publicationText_.clear();
@@ -475,6 +481,7 @@ public:
                 {"slices",publicationSlices_}};
     }
     bool publishingForTest() const {return publishing_;}
+    void holdPublicationForTest(bool hold) {holdPublicationForTest_=hold;}
     void setInspectionTimeoutForTest(int ms) {if(!completing_ && ms>=20 && ms<=60000)timeoutMs_=ms;}
     void killInspectionWorkerForTest() {if(worker_->state()!=QProcess::NotRunning)worker_->kill();}
     bool inspectionIdleForTest() const {return !completing_ && worker_->state()==QProcess::NotRunning;}

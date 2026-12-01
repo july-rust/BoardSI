@@ -537,6 +537,21 @@ static int runF011LargeArtworkSelftest(const QString &nativeBinary) {
                     clearFault();
                     return ok;
                 };
+                // Exercise cancellation AFTER an actual validated reply and
+                // during a partially built page, with no additional worker load.
+                const auto publicationPid=inspector->inspectionWorkerPidForTest();
+                inspector->holdPublicationForTest(true);
+                query->click();
+                if(!until([&]{return inspector->publishingForTest() &&
+                        inspector->publicationTimingForTest().value("slices").toInt()>0;}) ||
+                   query->isEnabled() || !cancel->isEnabled() ||
+                   raw->updatesEnabled() || fields->updatesEnabled())return 1;
+                inspector->cancelSelection();
+                inspector->holdPublicationForTest(false);
+                if(!query->isEnabled() || !emptyDetails() || !raw->updatesEnabled() ||
+                   !fields->updatesEnabled() || !retry() ||
+                   inspector->inspectionWorkerPidForTest()!=publicationPid)return 1;
+                f013Stress["partial_publication_cancel"]=true;
                 if(!pause("cancel"))return 1;
                 cancel->click();
                 if(!until([&]{return query->isEnabled();}) ||
