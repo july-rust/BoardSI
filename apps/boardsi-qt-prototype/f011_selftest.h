@@ -305,6 +305,13 @@ static int runF011LargeArtworkSelftest(const QString &nativeBinary) {
             {"source_absent",true},{"physical_si","NOT_RUN"}};
         measurements.append(measurement);
         qInfo().noquote()<<QJsonDocument(measurement).toJson(QJsonDocument::Compact);
+        // F013 cold responsiveness applies to every fixture, including the
+        // trace-only 129/10001 boundaries outside the warm sample matrix.
+        if(gap>100) {
+            qWarning().noquote()<<"F013 cold GUI gate failed"<<count<<"mixed"<<mixed<<gap
+                <<QJsonDocument(panel->openSlicesForTest()).toJson(QJsonDocument::Compact);
+            return 1;
+        }
         if(!mixed) {
             // F013 uses a retained read-only Worker. Preserve F012's historical
             // cold-query bounds and check that subsequent queries reuse its PID:

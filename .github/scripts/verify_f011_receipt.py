@@ -21,7 +21,7 @@ def main() -> None:
         assert c["source_absent"] is True and c["physical_si"] == "NOT_RUN", c
         assert 0 < c["stream_bytes"] <= 16 * 1024 * 1024, c
         assert c["batch_count"] > 0 if c["rendered"] else c["batch_count"] == 0, c
-        assert c["open_ms"] >= 0 and c["max_timer_gap_ms"] >= 0, c
+        assert c["open_ms"] >= 0 and 0 <= c["max_timer_gap_ms"] <= 100, c
         assert c["qt_process_peak_rss_bytes"] > 0, c
     pairs = data["transport_ab"]
     assert len(pairs) == 3 and all(p["exact_receipt_equal"] for p in pairs), data
