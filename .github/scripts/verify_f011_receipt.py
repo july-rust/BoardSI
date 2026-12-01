@@ -88,6 +88,7 @@ def main() -> None:
         "rapid_selections": 100, "close_reopen": 20, "closed_worker_count": 0,
         "burst_publications": 1, "stale_publications": 0,
         "partial_publication_cancel": True,
+        "dense_mixed_overview": True, "dense_trace_overview": True,
     }, data["f013_stress"]
     ab = data["f013_ab"]
     assert [(r["count"], r["offset"]) for r in ab] == [

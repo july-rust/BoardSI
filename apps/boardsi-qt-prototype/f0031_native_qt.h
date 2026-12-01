@@ -9,6 +9,7 @@
 #include <QImage>
 #include <QStyleOptionGraphicsItem>
 #include <memory>
+#include <utility>
 #include <QElapsedTimer>
 #include <QMouseEvent>
 #include <QPushButton>
@@ -157,6 +158,14 @@ public:
     void setAllLayers(bool all) {allLayers_=all;refreshPaintQuality();}
     bool overviewActive() const {return overviewState_ && overviewState_->active;}
     bool hasOverview() const {return !overviewImage_.isNull();}
+#ifdef BOARDSI_RUNTIME_TEST
+    QColor overviewPixel(const QPointF &scenePoint) const {
+        const auto delta=scenePoint-overviewBounds_.topLeft();
+        const QPoint pixel(int(std::floor(delta.x()*overviewPixelsPerMm_)),
+                           int(std::floor(delta.y()*overviewPixelsPerMm_)));
+        return overviewImage_.rect().contains(pixel)?overviewImage_.pixelColor(pixel):QColor();
+    }
+#endif
     void fitQuality() {refreshPaintQuality();}
     void suspendArtwork(bool suspended) {
         if(suspended) {
@@ -1011,6 +1020,7 @@ public:
     qint64 sceneMsForTest() const {return sceneMs_;}
     bool artworkOverviewActiveForTest() const {return artworkView_->overviewActive();}
     bool artworkHasOverviewForTest() const {return artworkView_->hasOverview();}
+    QColor artworkOverviewPixelForTest(const QPointF &point) const {return artworkView_->overviewPixel(point);}
     bool artworkPaintPendingForTest() const {
         return artworkView_->isVisible() && artworkView_->paintCount()==0;
     }

@@ -286,6 +286,34 @@ static int runF011LargeArtworkSelftest(const QString &nativeBinary) {
                 <<QJsonDocument(openSession).toJson(QJsonDocument::Compact);return 1;
         }
         if(count<=10000) {
+            if(count==10000) {
+                // Verify the actual cached image, not only the existence of
+                // the original vector scene. The synthetic geometry is known.
+                if(!panel->artworkHasOverviewForTest() ||
+                   !panel->artworkOverviewActiveForTest() ||
+                   panel->artworkOverviewPixelForTest(QPointF(0.125,0)).alpha()==0 ||
+                   (mixed && (panel->artworkOverviewPixelForTest(QPointF(1,0)).alpha()!=0 ||
+                              panel->artworkOverviewPixelForTest(QPointF(1.225,0)).alpha()==0))) {
+                    qWarning().noquote()<<"F013 dense overview pixel oracle failed"<<mixed;
+                    return 1;
+                }
+                filter->setCurrentIndex(filter->findText("F.Cu"));
+                if(panel->artworkOverviewActiveForTest())return 1;
+                filter->setCurrentIndex(0);
+                if(!panel->artworkOverviewActiveForTest())return 1;
+                // Wheel detail zoom must use the original exact vectors.
+                const QPoint local(80,80);
+                const QPoint global=view->viewport()->mapToGlobal(local);
+                for(int i=0;i<40 && panel->artworkOverviewActiveForTest();++i) {
+                    QWheelEvent wheel(QPointF(local),QPointF(global),QPoint(),QPoint(0,120),
+                        Qt::NoButton,Qt::NoModifier,Qt::NoScrollPhase,false);
+                    QCoreApplication::sendEvent(view->viewport(),&wheel);
+                }
+                if(panel->artworkOverviewActiveForTest())return 1;
+                fit->click();
+                if(!panel->artworkOverviewActiveForTest())return 1;
+                f013Stress[mixed?"dense_mixed_overview":"dense_trace_overview"]=true;
+            }
             if(!inspect(count,mixed))return 1;
         } else if(view->isVisible() || !view->scene()->items().isEmpty() ||
                   !summary->toPlainText().contains("ARTWORK NOT_RENDERED"))return 1;
