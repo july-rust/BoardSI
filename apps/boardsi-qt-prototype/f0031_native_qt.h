@@ -42,21 +42,35 @@ class F011NativeArtworkView final : public QGraphicsView {
     bool panning_=false;
     QPoint last_;
     qint64 maxPaintMs_=0;
+    int paintCount_=0;
+    bool denseArtwork_=false;
+    void refreshPaintQuality() {
+        // At dense overview scale, avoid per-item antialiasing of subpixel
+        // edges. Geometry and picking are unchanged; detail zoom restores AA.
+        const bool aa=!denseArtwork_ || transform().m11()>=20.0;
+        if(renderHints().testFlag(QPainter::Antialiasing)!=aa)
+            setRenderHint(QPainter::Antialiasing,aa);
+    }
 protected:
     void paintEvent(QPaintEvent *event) override {
         QElapsedTimer clock;clock.start();
         QGraphicsView::paintEvent(event);
         maxPaintMs_=qMax(maxPaintMs_,clock.elapsed());
+        ++paintCount_;
     }
     void wheelEvent(QWheelEvent *event) override {
+        if(!isInteractive()) {event->ignore();return;}
         const int delta=event->angleDelta().y();
         if(delta==0) {QGraphicsView::wheelEvent(event);return;}
         const double factor=std::pow(1.2,double(delta)/120.0);
         const double next=transform().m11()*factor;
-        if(std::isfinite(next) && next>=1e-6 && next<=1e6)scale(factor,factor);
+        if(std::isfinite(next) && next>=1e-6 && next<=1e6) {
+            scale(factor,factor);refreshPaintQuality();
+        }
         event->accept();
     }
     void mousePressEvent(QMouseEvent *event) override {
+        if(!isInteractive()) {event->ignore();return;}
         if(event->button()!=Qt::MiddleButton) {
             QGraphicsView::mousePressEvent(event);return;
         }
@@ -85,8 +99,22 @@ public:
         // Static artwork: avoid expensive fine-grained dirty-region merging.
         setViewportUpdateMode(QGraphicsView::BoundingRectViewportUpdate);
     }
-    void resetPaintTiming() {maxPaintMs_=0;}
+    void resetPaintTiming() {maxPaintMs_=0;paintCount_=0;}
     qint64 maxPaintMs() const {return maxPaintMs_;}
+    int paintCount() const {return paintCount_;}
+    void setDenseArtwork(bool dense) {denseArtwork_=dense;refreshPaintQuality();}
+    void fitQuality() {refreshPaintQuality();}
+    void suspendArtwork(bool suspended) {
+        if(suspended) {
+            panning_=false;viewport()->unsetCursor();
+            setInteractive(false);
+            viewport()->setUpdatesEnabled(false);
+        } else {
+            setInteractive(true);
+            viewport()->setUpdatesEnabled(true);
+            viewport()->update();
+        }
+    }
 };
 
 class F0031NativePanel final : public QWidget {
@@ -121,7 +149,7 @@ class F0031NativePanel final : public QWidget {
     F012Inspector *inspector_=nullptr;
     QPushButton *inspectToggle_=nullptr;
     QMetaObject::Connection inspectorPicking_;
-    bool inspectorSuspended_=false;
+    bool inspectorSuspended_=false, artworkSuspended_=false;
     QElapsedTimer phaseClock_;
     qint64 workerMs_=0, sceneMs_=0;
     qsizetype streamBytes_=0;
@@ -138,6 +166,14 @@ class F0031NativePanel final : public QWidget {
             openReady_=QJsonObject();
             retireChild();
         }
+        // The accepted old scene is retained but not repeatedly repainted
+        // or manipulated while a replacement is being validated. Resume
+        // immediately on success or failure; other GUI controls stay live.
+        if(running_ && !artworkSuspended_) {
+            artworkSuspended_=true;
+            artworkView_->suspendArtwork(true);
+            artworkLayer_->setEnabled(false);artworkFit_->setEnabled(false);
+        }
         state_->setText(value);
         if(inspector_) {
             const bool resumed=inspectorSuspended_ && !running_;
@@ -146,6 +182,11 @@ class F0031NativePanel final : public QWidget {
             if(resumed)syncInspectorPicking();
         }
         if (onChanged_) onChanged_();
+        if(!running_ && artworkSuspended_) {
+            artworkSuspended_=false;
+            artworkLayer_->setEnabled(true);artworkFit_->setEnabled(true);
+            artworkView_->suspendArtwork(false);
+        }
     }
     // All native artwork items are independent top-level items. Retire a
     // detached scene in bounded GUI-thread slices, not one deferred clear
@@ -177,6 +218,7 @@ class F0031NativePanel final : public QWidget {
         auto *old=artworkScene_;
         artworkScene_=new QGraphicsScene(this);
         artworkBounds_=QRectF();
+        artworkView_->setDenseArtwork(false);
         artworkView_->setScene(artworkScene_);
         connectInspectorPicking();
         retireArtwork(old);
@@ -522,6 +564,7 @@ class F0031NativePanel final : public QWidget {
         auto *old=artworkScene_;
         artworkScene_=stagedScene_;stagedScene_=nullptr;
         artworkBounds_=stagedBounds_;
+        artworkView_->setDenseArtwork(pendingItems_.size()>2048);
         artworkScene_->setSceneRect(artworkBounds_.adjusted(-0.4,-0.4,0.4,0.4));
         artworkView_->setScene(artworkScene_);
         connectInspectorPicking();
@@ -701,6 +744,7 @@ class F0031NativePanel final : public QWidget {
         if(artworkBounds_.isEmpty())return;
         artworkView_->fitInView(artworkBounds_.adjusted(-0.4,-0.4,0.4,0.4),
                                 Qt::KeepAspectRatio);
+        artworkView_->fitQuality();
     }
     void publishReceipt(const QJsonObject &receipt,bool sourcePreview) {
         const bool knownArtwork=receipt.contains("artwork_status");
@@ -855,10 +899,13 @@ public:
     qint64 workerMsForTest() const {return workerMs_;}
     QJsonObject openSessionReceiptForTest() const {return openReady_;}
     qint64 sceneMsForTest() const {return sceneMs_;}
+    bool artworkPaintPendingForTest() const {
+        return artworkView_->isVisible() && artworkView_->paintCount()==0;
+    }
     QJsonObject openSlicesForTest() const {
         return {{"max_drain_ms",maxOpenDrainMs_},{"max_render_slice_ms",maxRenderSliceMs_},
                 {"max_publish_ms",maxPublishMs_},{"max_paint_ms",artworkView_->maxPaintMs()},
-                {"max_retire_ms",maxRetireMs_}};
+                {"max_retire_ms",maxRetireMs_},{"paint_count",artworkView_->paintCount()}};
     }
     qsizetype streamBytesForTest() const {return streamBytes_;}
     int streamBatchesForTest() const {return streamBatches_;}

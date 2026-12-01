@@ -116,11 +116,15 @@ static int runF011LargeArtworkSelftest(const QString &nativeBinary) {
             const auto now=elapsed.elapsed();
             maxGap=qMax(maxGap,now-last);last=now;
             workerRss=qMax(workerRss,f011ResidentSample(panel->workerPidForTest()));
-            if(!panel->busy() || now>120000)loop.quit();
+            // Include the first actual paint of a newly accepted visible
+            // scene, not merely the receipt/state transition.
+            if((!panel->busy() && !panel->artworkPaintPendingForTest()) || now>120000)loop.quit();
         });
-        if(panel->busy()) {timer.start();loop.exec();timer.stop();}
+        if(panel->busy() || panel->artworkPaintPendingForTest()) {timer.start();loop.exec();timer.stop();}
         elapsedMs=elapsed.elapsed();
-        return !panel->busy() && panel->status().startsWith("COMPLETED");
+        return !panel->busy() && !panel->artworkPaintPendingForTest() &&
+            view->viewport()->updatesEnabled() && view->isInteractive() &&
+            panel->status().startsWith("COMPLETED");
     };
     const auto inspect=[&](int count,bool mixed) {
         if(!view->isVisible() || filter->count()!=3 ||
