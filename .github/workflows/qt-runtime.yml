@@ -119,7 +119,10 @@ jobs:
     if: ${{ !cancelled() && (needs.classify.result != 'success' || needs.classify.outputs.docs_only != 'true') }}
     name: Qt native Windows x64
     runs-on: windows-2022
-    timeout-minutes: 20
+    # Full F013 mixed-scale matrix plus the existing second Qt Quick build
+    # can exceed the former 20-minute job budget. Keep every test and its
+    # individual runtime/latency gates unchanged; bound the whole job at 35m.
+    timeout-minutes: 35
     env:
       BOARDSI_CI_NAME: Windows x64
       BOARDSI_CI_RUNNER: windows-2022
