@@ -6,6 +6,9 @@
 #include <QGraphicsItem>
 #include <QGraphicsScene>
 #include <QGraphicsView>
+#include <QImage>
+#include <QStyleOptionGraphicsItem>
+#include <memory>
 #include <QElapsedTimer>
 #include <QMouseEvent>
 #include <QPushButton>
@@ -36,6 +39,25 @@
 #include <QVariant>
 #include <functional>
 
+// Dense overview is a display-only raster of the validated scene. Exact
+// QGraphicsItems remain the picking/selection oracle; normal scene rendering
+// (including non-view painters) and detail zoom always retain vector geometry.
+struct F011OverviewState {
+    bool active=false;
+    QWidget *viewport=nullptr;
+};
+template<class Base> class F011OverviewItem final : public Base {
+    std::shared_ptr<F011OverviewState> overview_;
+public:
+    template<class... Args> explicit F011OverviewItem(
+            const std::shared_ptr<F011OverviewState> &overview,Args&&... args)
+        : Base(std::forward<Args>(args)...),overview_(overview) {}
+    void paint(QPainter *painter,const QStyleOptionGraphicsItem *option,QWidget *widget=nullptr) override {
+        if(overview_ && overview_->active && widget==overview_->viewport && !this->isSelected())return;
+        Base::paint(painter,option,widget);
+    }
+};
+
 // Keep the existing QGraphicsView selection semantics. Wheel zoom and middle
 // drag pan operate only on the display transform, never native coordinates.
 class F011NativeArtworkView final : public QGraphicsView {
@@ -43,8 +65,20 @@ class F011NativeArtworkView final : public QGraphicsView {
     QPoint last_;
     qint64 maxPaintMs_=0;
     int paintCount_=0;
-    bool denseArtwork_=false;
+    bool denseArtwork_=false, allLayers_=true;
+    QImage overviewImage_;
+    QRectF overviewBounds_;
+    double overviewPixelsPerMm_=0;
+    std::shared_ptr<F011OverviewState> overviewState_;
     void refreshPaintQuality() {
+        if(overviewState_) {
+            const bool active=allLayers_ && !overviewImage_.isNull() &&
+                transform().m11()*devicePixelRatioF()<=overviewPixelsPerMm_;
+            if(active!=overviewState_->active) {
+                overviewState_->active=active;
+                viewport()->update();
+            }
+        }
         // At dense overview scale, avoid per-item antialiasing of subpixel
         // edges. Geometry and picking are unchanged; detail zoom restores AA.
         const bool aa=!denseArtwork_ || transform().m11()>=20.0;
@@ -52,6 +86,15 @@ class F011NativeArtworkView final : public QGraphicsView {
             setRenderHint(QPainter::Antialiasing,aa);
     }
 protected:
+    void drawBackground(QPainter *painter,const QRectF &rect) override {
+        QGraphicsView::drawBackground(painter,rect);
+        if(overviewState_ && overviewState_->active) {
+            painter->save();
+            painter->setRenderHint(QPainter::SmoothPixmapTransform,false);
+            painter->drawImage(overviewBounds_,overviewImage_);
+            painter->restore();
+        }
+    }
     void paintEvent(QPaintEvent *event) override {
         QElapsedTimer clock;clock.start();
         QGraphicsView::paintEvent(event);
@@ -103,6 +146,17 @@ public:
     qint64 maxPaintMs() const {return maxPaintMs_;}
     int paintCount() const {return paintCount_;}
     void setDenseArtwork(bool dense) {denseArtwork_=dense;refreshPaintQuality();}
+    void setOverview(const std::shared_ptr<F011OverviewState> &state,
+                     const QImage &image,const QRectF &bounds,double pixelsPerMm) {
+        if(overviewState_)overviewState_->active=false;
+        overviewState_=state;overviewImage_=image;overviewBounds_=bounds;
+        overviewPixelsPerMm_=pixelsPerMm;allLayers_=true;
+        if(overviewState_)overviewState_->viewport=viewport();
+        refreshPaintQuality();
+    }
+    void setAllLayers(bool all) {allLayers_=all;refreshPaintQuality();}
+    bool overviewActive() const {return overviewState_ && overviewState_->active;}
+    bool hasOverview() const {return !overviewImage_.isNull();}
     void fitQuality() {refreshPaintQuality();}
     void suspendArtwork(bool suspended) {
         if(suspended) {
@@ -130,6 +184,12 @@ class F0031NativePanel final : public QWidget {
     struct RetiredArtwork { QGraphicsScene *scene; QList<QGraphicsItem *> items; };
     QList<RetiredArtwork> retiredArtwork_;
     QRectF stagedBounds_, artworkBounds_;
+    std::shared_ptr<F011OverviewState> stagedOverviewState_;
+    QList<QGraphicsItem *> stagedOverviewItems_;
+    QImage stagedOverviewImage_;
+    QRectF stagedOverviewBounds_;
+    double stagedOverviewPixelsPerMm_=0;
+    qsizetype stagedOverviewIndex_=0;
     F011ArtworkStream stream_;
     QGraphicsScene *stagedScene_=nullptr;
     QJsonObject pendingReceipt_;
@@ -218,6 +278,7 @@ class F0031NativePanel final : public QWidget {
         auto *old=artworkScene_;
         artworkScene_=new QGraphicsScene(this);
         artworkBounds_=QRectF();
+        artworkView_->setOverview({},QImage(),QRectF(),0);
         artworkView_->setDenseArtwork(false);
         artworkView_->setScene(artworkScene_);
         connectInspectorPicking();
@@ -231,6 +292,8 @@ class F0031NativePanel final : public QWidget {
         }
         pendingReceipt_=QJsonObject();pendingItems_=QJsonArray();
         pendingLayers_.clear();renderIndex_=0;stagedBounds_=QRectF();
+        stagedOverviewState_.reset();stagedOverviewItems_.clear();stagedOverviewImage_=QImage();
+        stagedOverviewBounds_=QRectF();stagedOverviewPixelsPerMm_=0;stagedOverviewIndex_=0;
     }
     void stopWithError(const QString &value) {
         if (!running_) return;
@@ -425,7 +488,7 @@ class F0031NativePanel final : public QWidget {
                    width<=0 || width>1000.0) {
                     cleanup();return false;
                 }
-                item=new QGraphicsLineItem(QLineF(a,b));
+                item=new F011OverviewItem<QGraphicsLineItem>(stagedOverviewState_,QLineF(a,b));
                 QPen pen(Qt::darkCyan,width);
                 pen.setCapStyle(Qt::RoundCap);
                 static_cast<QGraphicsLineItem *>(item)->setPen(pen);
@@ -444,7 +507,7 @@ class F0031NativePanel final : public QWidget {
                 ring.setFillRule(Qt::OddEvenFill);
                 ring.addEllipse(p,diameter/2,diameter/2);
                 ring.addEllipse(p,drill/2,drill/2);
-                auto *viaRing=new QGraphicsPathItem(ring);
+                auto *viaRing=new F011OverviewItem<QGraphicsPathItem>(stagedOverviewState_,ring);
                 viaRing->setPen(QPen(Qt::darkYellow,0));
                 viaRing->setBrush(QBrush(Qt::yellow));
                 item=viaRing;
@@ -456,7 +519,7 @@ class F0031NativePanel final : public QWidget {
                    width<=0 || height<=0 || width>1000.0 || height>1000.0) {
                     cleanup();return false;
                 }
-                auto *rect=new QGraphicsRectItem(
+                auto *rect=new F011OverviewItem<QGraphicsRectItem>(stagedOverviewState_,
                     p.x()-width/2,p.y()-height/2,width,height);
                 rect->setPen(QPen(Qt::darkCyan,0));
                 rect->setBrush(QBrush(Qt::cyan));
@@ -480,7 +543,7 @@ class F0031NativePanel final : public QWidget {
                        row.value("tool_id").toDouble()>4294967295.0)))) {
                     cleanup();return false;
                 }
-                auto *circle=new QGraphicsEllipseItem(
+                auto *circle=new F011OverviewItem<QGraphicsEllipseItem>(stagedOverviewState_,
                     p.x()-diameter/2,p.y()-diameter/2,diameter,diameter);
                 circle->setPen(QPen(kind=="flash" ? Qt::darkCyan : Qt::darkGray,0));
                 circle->setBrush(kind=="flash" ? QBrush(Qt::cyan) : QBrush(Qt::NoBrush));
@@ -531,21 +594,59 @@ class F0031NativePanel final : public QWidget {
         for(auto *item:staged) {
             scene->addItem(item);
             stagedBounds_=stagedBounds_.united(item->sceneBoundingRect());
+            if(stagedOverviewState_)stagedOverviewItems_.append(item);
         }
         return true;
+    }
+    // Build a bounded, transparent raster at up to 2048 pixels per side,
+    // using the original vector item paint methods and original insertion
+    // order. This runs before publication, at most 64 items per GUI turn.
+    // A failed allocation falls back to ordinary vector display.
+    bool overviewSlice() {
+        if(!stagedOverviewState_ || stagedOverviewItems_.isEmpty())return true;
+        if(stagedOverviewImage_.isNull()) {
+            stagedOverviewBounds_=stagedBounds_.adjusted(-0.4,-0.4,0.4,0.4);
+            const auto largest=qMax(stagedOverviewBounds_.width(),stagedOverviewBounds_.height());
+            if(!std::isfinite(largest) || largest<=0) return true;
+            stagedOverviewPixelsPerMm_=2046.0/largest;
+            const int w=qBound(1,int(std::ceil(stagedOverviewBounds_.width()*stagedOverviewPixelsPerMm_)),2048);
+            const int h=qBound(1,int(std::ceil(stagedOverviewBounds_.height()*stagedOverviewPixelsPerMm_)),2048);
+            // Match the actual image pixel mapping exactly.
+            stagedOverviewBounds_.setWidth(w/stagedOverviewPixelsPerMm_);
+            stagedOverviewBounds_.setHeight(h/stagedOverviewPixelsPerMm_);
+            stagedOverviewImage_=QImage(w,h,QImage::Format_ARGB32_Premultiplied);
+            if(stagedOverviewImage_.isNull())return true;
+            stagedOverviewImage_.fill(Qt::transparent);
+        }
+        QPainter painter(&stagedOverviewImage_);
+        if(!painter.isActive()) {
+            stagedOverviewImage_=QImage();return true;
+        }
+        painter.scale(stagedOverviewPixelsPerMm_,stagedOverviewPixelsPerMm_);
+        painter.translate(-stagedOverviewBounds_.left(),-stagedOverviewBounds_.top());
+        painter.setRenderHint(QPainter::Antialiasing,false);
+        QStyleOptionGraphicsItem option;
+        const auto end=qMin(stagedOverviewIndex_+qsizetype(64),stagedOverviewItems_.size());
+        while(stagedOverviewIndex_<end) {
+            auto *item=stagedOverviewItems_.at(stagedOverviewIndex_++);
+            painter.save();item->paint(&painter,&option,nullptr);painter.restore();
+        }
+        return stagedOverviewIndex_==stagedOverviewItems_.size();
     }
     void renderNext() {
         if(!running_ || !stagedScene_)return;
         // One bounded batch of scene work per Qt event-loop turn. The old
         // document is untouched until every geometry item has been accepted.
         QElapsedTimer sliceClock;sliceClock.start();
-        auto artwork=pendingReceipt_.value("artwork").toObject();
-        QJsonArray batch;
-        const auto end=qMin(renderIndex_+qsizetype(64),pendingItems_.size());
-        while(renderIndex_<end)batch.append(pendingItems_.at(renderIndex_++));
-        artwork.insert("items",batch);
-        if(!appendArtwork(artwork,stagedScene_,pendingLayers_)) {
-            stopWithError("BSI_F011_ARTWORK_INVALID");return;
+        if(renderIndex_<pendingItems_.size()) {
+            auto artwork=pendingReceipt_.value("artwork").toObject();
+            QJsonArray batch;
+            const auto end=qMin(renderIndex_+qsizetype(64),pendingItems_.size());
+            while(renderIndex_<end)batch.append(pendingItems_.at(renderIndex_++));
+            artwork.insert("items",batch);
+            if(!appendArtwork(artwork,stagedScene_,pendingLayers_)) {
+                stopWithError("BSI_F011_ARTWORK_INVALID");return;
+            }
         }
         maxRenderSliceMs_=qMax(maxRenderSliceMs_,sliceClock.elapsed());
         if(renderIndex_<pendingItems_.size()) {
@@ -555,6 +656,11 @@ class F0031NativePanel final : public QWidget {
             renderTimer_.start(1);
             return;
         }
+        if(!overviewSlice()) {
+            maxRenderSliceMs_=qMax(maxRenderSliceMs_,sliceClock.elapsed());
+            renderTimer_.start(1);return;
+        }
+        maxRenderSliceMs_=qMax(maxRenderSliceMs_,sliceClock.elapsed());
         timeout_.stop();
         if(persistentOpen_ && child_->state()!=QProcess::Running) {
             discardRender();running_=false;
@@ -564,6 +670,8 @@ class F0031NativePanel final : public QWidget {
         auto *old=artworkScene_;
         artworkScene_=stagedScene_;stagedScene_=nullptr;
         artworkBounds_=stagedBounds_;
+        artworkView_->setOverview(stagedOverviewState_,stagedOverviewImage_,
+            stagedOverviewBounds_,stagedOverviewPixelsPerMm_);
         artworkView_->setDenseArtwork(pendingItems_.size()>2048);
         artworkScene_->setSceneRect(artworkBounds_.adjusted(-0.4,-0.4,0.4,0.4));
         artworkView_->setScene(artworkScene_);
@@ -712,6 +820,7 @@ class F0031NativePanel final : public QWidget {
             // rebuild of every item during the first visible scene update.
             // Selection/shape tests still use the actual QGraphicsItems.
             stagedScene_->setItemIndexMethod(QGraphicsScene::NoIndex);
+            if(pendingItems_.size()>2048)stagedOverviewState_=std::make_shared<F011OverviewState>();
             stagedBounds_=QRectF();
             stream_.reset(QString());
             running_=true;
@@ -860,6 +969,7 @@ public:
         connect(artworkLayer_,QOverload<int>::of(&QComboBox::currentIndexChanged),
                 this,[this](int index) {
             const QString selected=index<=0 ? QString() : artworkLayer_->itemText(index);
+            artworkView_->setAllLayers(selected.isEmpty());
             for(auto *item:artworkScene_->items()) {
                 const QString layer=item->data(0).toString();
                 const QStringList padLayers=item->data(1).toStringList();
@@ -899,6 +1009,8 @@ public:
     qint64 workerMsForTest() const {return workerMs_;}
     QJsonObject openSessionReceiptForTest() const {return openReady_;}
     qint64 sceneMsForTest() const {return sceneMs_;}
+    bool artworkOverviewActiveForTest() const {return artworkView_->overviewActive();}
+    bool artworkHasOverviewForTest() const {return artworkView_->hasOverview();}
     bool artworkPaintPendingForTest() const {
         return artworkView_->isVisible() && artworkView_->paintCount()==0;
     }
