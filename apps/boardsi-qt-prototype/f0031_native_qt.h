@@ -41,7 +41,13 @@
 class F011NativeArtworkView final : public QGraphicsView {
     bool panning_=false;
     QPoint last_;
+    qint64 maxPaintMs_=0;
 protected:
+    void paintEvent(QPaintEvent *event) override {
+        QElapsedTimer clock;clock.start();
+        QGraphicsView::paintEvent(event);
+        maxPaintMs_=qMax(maxPaintMs_,clock.elapsed());
+    }
     void wheelEvent(QWheelEvent *event) override {
         const int delta=event->angleDelta().y();
         if(delta==0) {QGraphicsView::wheelEvent(event);return;}
@@ -76,7 +82,11 @@ public:
     explicit F011NativeArtworkView(QGraphicsScene *scene,QWidget *parent)
         : QGraphicsView(scene,parent) {
         setTransformationAnchor(QGraphicsView::AnchorUnderMouse);
+        // Static artwork: avoid expensive fine-grained dirty-region merging.
+        setViewportUpdateMode(QGraphicsView::BoundingRectViewportUpdate);
     }
+    void resetPaintTiming() {maxPaintMs_=0;}
+    qint64 maxPaintMs() const {return maxPaintMs_;}
 };
 
 class F0031NativePanel final : public QWidget {
@@ -87,8 +97,10 @@ class F0031NativePanel final : public QWidget {
     QByteArray openFrame_;
     QJsonObject openReady_;
     QString openDocument_,openSession_,openGeneration_;
-    QTimer timeout_, renderTimer_, openDrainTimer_;
-    qint64 maxOpenDrainMs_=0,maxRenderSliceMs_=0,maxPublishMs_=0;
+    QTimer timeout_, renderTimer_, openDrainTimer_, artworkRetireTimer_;
+    qint64 maxOpenDrainMs_=0,maxRenderSliceMs_=0,maxPublishMs_=0,maxRetireMs_=0;
+    struct RetiredArtwork { QGraphicsScene *scene; QList<QGraphicsItem *> items; };
+    QList<RetiredArtwork> retiredArtwork_;
     QRectF stagedBounds_, artworkBounds_;
     F011ArtworkStream stream_;
     QGraphicsScene *stagedScene_=nullptr;
@@ -103,7 +115,7 @@ class F0031NativePanel final : public QWidget {
     QLabel *state_;
     QPlainTextEdit *summary_;
     QGraphicsScene *artworkScene_;
-    QGraphicsView *artworkView_;
+    F011NativeArtworkView *artworkView_;
     QComboBox *artworkLayer_;
     QPushButton *artworkFit_;
     F012Inspector *inspector_=nullptr;
@@ -135,10 +147,44 @@ class F0031NativePanel final : public QWidget {
         }
         if (onChanged_) onChanged_();
     }
+    // All native artwork items are independent top-level items. Retire a
+    // detached scene in bounded GUI-thread slices, not one deferred clear
+    // of 10,000 complex items. No old scene stays attached to the view.
+    void retireArtwork(QGraphicsScene *scene) {
+        QElapsedTimer clock;clock.start();
+        auto items=scene->items(Qt::AscendingOrder);
+        if(items.isEmpty())delete scene;
+        else {
+            retiredArtwork_.append(RetiredArtwork{scene,std::move(items)});
+            if(!artworkRetireTimer_.isActive())artworkRetireTimer_.start(1);
+        }
+        maxRetireMs_=qMax(maxRetireMs_,clock.elapsed());
+    }
+    void retireArtworkSlice() {
+        if(retiredArtwork_.isEmpty())return;
+        QElapsedTimer clock;clock.start();
+        auto &entry=retiredArtwork_.front();
+        for(int n=0;n<64 && !entry.items.isEmpty();++n)delete entry.items.takeLast();
+        if(entry.items.isEmpty()) {
+            delete entry.scene;
+            retiredArtwork_.removeFirst();
+        }
+        maxRetireMs_=qMax(maxRetireMs_,clock.elapsed());
+        if(!retiredArtwork_.isEmpty())artworkRetireTimer_.start(1);
+    }
+    void replaceWithEmptyArtwork() {
+        QObject::disconnect(inspectorPicking_);
+        auto *old=artworkScene_;
+        artworkScene_=new QGraphicsScene(this);
+        artworkBounds_=QRectF();
+        artworkView_->setScene(artworkScene_);
+        connectInspectorPicking();
+        retireArtwork(old);
+    }
     void discardRender() {
         renderTimer_.stop();
         if(stagedScene_) {
-            delete stagedScene_;
+            retireArtwork(stagedScene_);
             stagedScene_=nullptr;
         }
         pendingReceipt_=QJsonObject();pendingItems_=QJsonArray();
@@ -236,7 +282,8 @@ class F0031NativePanel final : public QWidget {
         operation_=operation; target_=target;
         persistentOpen_=operation=="open";openReadyAccepted_=false;
         openDrainTimer_.stop();
-        maxOpenDrainMs_=maxRenderSliceMs_=maxPublishMs_=0;
+        maxOpenDrainMs_=maxRenderSliceMs_=maxPublishMs_=maxRetireMs_=0;
+        artworkView_->resetPaintTiming();
         openFrame_.clear();openReady_=QJsonObject();
         openDocument_=QUuid::createUuid().toString(QUuid::Id128);
         openSession_=QUuid::createUuid().toString(QUuid::Id128);
@@ -256,7 +303,9 @@ class F0031NativePanel final : public QWidget {
             if(it->isNull() || (*it)->state()==QProcess::NotRunning)it=retiredChildren_.erase(it);
             else {retiring=true;++it;}
         }
-        if(inspector_->workerStopping() || retiring) {
+        // Drain detached scenes before allocating another staged scene.
+        // This bounds retained artwork across rapid reopen/cancel sequences.
+        if(inspector_->workerStopping() || retiring || !retiredArtwork_.isEmpty()) {
             QTimer::singleShot(5,this,[this,arguments,generation]{
                 launchWhenReady(arguments,generation);
             });
@@ -476,7 +525,7 @@ class F0031NativePanel final : public QWidget {
         artworkScene_->setSceneRect(artworkBounds_.adjusted(-0.4,-0.4,0.4,0.4));
         artworkView_->setScene(artworkScene_);
         connectInspectorPicking();
-        old->deleteLater();
+        retireArtwork(old);
         // Fresh scene items are already visible. Rebuilding the combo emits
         // intermediate indices which otherwise traverse/sort every item
         // multiple times on the GUI thread, even though no filter is selected.
@@ -629,8 +678,7 @@ class F0031NativePanel final : public QWidget {
             return;
         }
         stream_.reset(QString());
-        artworkScene_->clear();
-        artworkBounds_=QRectF();
+        replaceWithEmptyArtwork();
         artworkLayer_->setVisible(false);
         artworkView_->setVisible(false);
         artworkFit_->setVisible(false);
@@ -777,6 +825,9 @@ public:
             }
             if(!artworkScene_->selectedItems().isEmpty())syncInspectorPicking();
         });
+        artworkRetireTimer_.setSingleShot(true);
+        artworkRetireTimer_.setTimerType(Qt::PreciseTimer);
+        connect(&artworkRetireTimer_,&QTimer::timeout,this,[this] {retireArtworkSlice();});
         openDrainTimer_.setSingleShot(true);
         openDrainTimer_.setTimerType(Qt::PreciseTimer);
         connect(&openDrainTimer_,&QTimer::timeout,this,[this] {
@@ -806,7 +857,8 @@ public:
     qint64 sceneMsForTest() const {return sceneMs_;}
     QJsonObject openSlicesForTest() const {
         return {{"max_drain_ms",maxOpenDrainMs_},{"max_render_slice_ms",maxRenderSliceMs_},
-                {"max_publish_ms",maxPublishMs_}};
+                {"max_publish_ms",maxPublishMs_},{"max_paint_ms",artworkView_->maxPaintMs()},
+                {"max_retire_ms",maxRetireMs_}};
     }
     qsizetype streamBytesForTest() const {return streamBytes_;}
     int streamBatchesForTest() const {return streamBatches_;}
@@ -826,8 +878,7 @@ public:
         if(!running_) {
             loaded_.clear();acceptedDigest_.clear();readOnly_=true;
             inspector_->setDocument(QString(),QString());
-            artworkScene_->clear();
-            artworkBounds_=QRectF();
+            replaceWithEmptyArtwork();
             artworkLayer_->setVisible(false);
             artworkView_->setVisible(false);
             artworkFit_->setVisible(false);
