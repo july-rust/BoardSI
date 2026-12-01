@@ -43,6 +43,16 @@ class F012Inspector final : public QWidget {
     void clearDetails() {
         details_->clear();fields_->clear();
     }
+    // Retain the exact bounded JSON value on a collapsed node. Materialize
+    // its immediate children only when expanded, not thousands of hidden
+    // QTreeWidgetItems on every page publication/clear.
+    static void deferChildren(QTreeWidgetItem *item,const QJsonValue &value) {
+        if((value.isObject() && !value.toObject().isEmpty()) ||
+           (value.isArray() && !value.toArray().isEmpty())) {
+            item->setData(0,Qt::UserRole+1,QVariant::fromValue(value));
+            item->setChildIndicatorPolicy(QTreeWidgetItem::ShowIndicator);
+        }
+    }
     static void appendField(QTreeWidgetItem *parent,const QString &name,const QJsonValue &value) {
         auto *item=new QTreeWidgetItem(parent);
         item->setText(0,name);
@@ -52,11 +62,11 @@ class F012Inspector final : public QWidget {
                obj.value("numerator").isString() && obj.value("denominator").isString())
                 item->setText(1,obj.value("numerator").toString()+" / "+obj.value("denominator").toString());
             else if(obj.contains("state"))item->setText(1,obj.value("state").toString());
-            for(auto it=obj.constBegin();it!=obj.constEnd();++it)appendField(item,it.key(),it.value());
+            deferChildren(item,value);
         } else if(value.isArray()) {
             const auto array=value.toArray();
             item->setText(1,QString("%1 entries").arg(array.size()));
-            for(qsizetype i=0;i<array.size();++i)appendField(item,QString::number(i),array.at(i));
+            deferChildren(item,value);
         } else {
             const auto text=value.isString()?value.toString():
                 value.isNull()?QString("NOT AVAILABLE"):
@@ -64,6 +74,20 @@ class F012Inspector final : public QWidget {
                 QString::number(value.toDouble(),'g',17);
             item->setText(1,text);
             item->setToolTip(1,text);
+        }
+    }
+    static void expandFields(QTreeWidgetItem *item) {
+        const auto stored=item->data(0,Qt::UserRole+1);
+        if(!stored.isValid())return;
+        const auto value=stored.value<QJsonValue>();
+        item->setData(0,Qt::UserRole+1,QVariant());
+        item->setChildIndicatorPolicy(QTreeWidgetItem::DontShowIndicatorWhenChildless);
+        if(value.isObject()) {
+            const auto obj=value.toObject();
+            for(auto it=obj.constBegin();it!=obj.constEnd();++it)appendField(item,it.key(),it.value());
+        } else if(value.isArray()) {
+            const auto array=value.toArray();
+            for(qsizetype i=0;i<array.size();++i)appendField(item,QString::number(i),array.at(i));
         }
     }
     void publishDetails(const QJsonArray &rows) {
@@ -76,8 +100,8 @@ class F012Inspector final : public QWidget {
             item->setText(1,row.value("name").toString());
             if(row.value("reference").isObject())
                 item->setData(0,Qt::UserRole,QVariant::fromValue(row.value("reference").toObject()));
-            for(auto it=row.constBegin();it!=row.constEnd();++it)appendField(item,it.key(),it.value());
-            if(rows.size()==1)item->setExpanded(true);
+            deferChildren(item,QJsonValue(row));
+            if(rows.size()==1) {expandFields(item);item->setExpanded(true);}
         }
         fields_->setUpdatesEnabled(true);
         details_->setPlainText(QString::fromUtf8(QJsonDocument(rows).toJson(QJsonDocument::Indented)));
@@ -322,6 +346,7 @@ public:
         details_=new QPlainTextEdit(this);
         details_->setObjectName("f012InspectionDetails");
         details_->setReadOnly(true);
+        details_->setLineWrapMode(QPlainTextEdit::NoWrap);
         fields_=new QTreeWidget(this);
         fields_->setObjectName("f012InspectionFields");
         fields_->setColumnCount(2);
@@ -350,6 +375,7 @@ public:
         connect(parentIndex_,QOverload<int>::of(&QSpinBox::valueChanged),this,resetPage);
         connect(childIndex_,QOverload<int>::of(&QSpinBox::valueChanged),this,resetPage);
         connect(startIndex_,QOverload<int>::of(&QSpinBox::valueChanged),this,resetPage);
+        connect(fields_,&QTreeWidget::itemExpanded,this,[](QTreeWidgetItem *item){expandFields(item);});
         connect(fields_,&QTreeWidget::itemDoubleClicked,this,[this](QTreeWidgetItem *item,int){
             const auto ref=item->data(0,Qt::UserRole).value<QJsonObject>();
             if(!ref.isEmpty())inspectSelection(ref);

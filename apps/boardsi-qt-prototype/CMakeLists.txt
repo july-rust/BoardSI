@@ -89,7 +89,9 @@ else()
   message(WARNING "BoardSI Artwork GPU viewport: OpenGLWidgets unavailable, CPU fallback only")
 endif()
 if(MSVC)
-  target_compile_options(boardsi-preview-p0 PRIVATE /W4 /WX)
+  # The full Preview/RHI qualification translation unit exceeds COFF's
+  # default section count on MSVC ARM64 (C1128). Preserve all warnings.
+  target_compile_options(boardsi-preview-p0 PRIVATE /W4 /WX /bigobj)
   target_compile_options(boardsi-qt-prototype PRIVATE /W4 /WX)
   target_compile_options(boardsi-qt-model-v2 PRIVATE /W4 /WX)
 else()

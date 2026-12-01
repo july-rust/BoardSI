@@ -691,6 +691,35 @@ static int runF011LargeArtworkSelftest(const QString &nativeBinary) {
                 queryGap=0;
                 if(!ask(kind,parent,mode==3?1:first,page,ms,queryGap))return 1;
                 const auto row=page.at(0).toObject();
+                if(i==0) {
+                    // Exact JSON remains complete while collapsed rows are
+                    // cheap; expand the first actual trace row and its meta
+                    // object, verify immediate/nested fields against the page.
+                    auto *fields=panel->findChild<QTreeWidget *>("f012InspectionFields");
+                    if(!fields || fields->topLevelItemCount()!=page.size())return 1;
+                    auto *root=fields->topLevelItem(0);
+                    if(page.size()>1 && root->childCount()!=0)return 1;
+                    root->setExpanded(true);
+                    if(root->childCount()!=row.size())return 1;
+                    QTreeWidgetItem *meta=nullptr;
+                    for(int j=0;j<root->childCount();++j)
+                        if(root->child(j)->text(0)=="meta")meta=root->child(j);
+                    if(!meta)return 1;
+                    meta->setExpanded(true);
+                    if(meta->childCount()!=row.value("meta").toObject().size())return 1;
+                    QTreeWidgetItem *id=nullptr;
+                    for(int j=0;j<meta->childCount();++j)
+                        if(meta->child(j)->text(0)=="id")id=meta->child(j);
+                    if(!id)return 1;
+                    id->setExpanded(true);
+                    bool exact=false;
+                    for(int j=0;j<id->childCount();++j)
+                        if(id->child(j)->text(0)=="source_object" &&
+                           id->child(j)->text(1)==row.value("meta").toObject()
+                               .value("id").toObject().value("source_object").toString())exact=true;
+                    if(!exact)return 1;
+                    root->setExpanded(false);
+                }
                 const auto idOf=[](const QJsonObject &r) {
                     return r.value("meta").toObject().value("id").toObject()
                         .value("source_object").toString();
