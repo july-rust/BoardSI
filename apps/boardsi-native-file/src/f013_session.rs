@@ -667,8 +667,12 @@ mod tests {
     #[test]
     fn net_name_range_and_matching_preserve_duplicates_and_exact_spelling() {
         let mut names = vec![
-            ("MIPI_D0_P", 2), ("mipi", 3), ("MIPI_D0_P", 1),
-            ("MIPI_CLK", 4), ("信号 / A", 5), (" MIPI ", 6),
+            ("MIPI_D0_P", 2),
+            ("mipi", 3),
+            ("MIPI_D0_P", 1),
+            ("MIPI_CLK", 4),
+            ("信号 / A", 5),
+            (" MIPI ", 6),
         ];
         names.sort_unstable();
         assert_eq!(
@@ -683,7 +687,12 @@ mod tests {
             .collect();
         assert_eq!(
             matched,
-            vec![(" MIPI ", 6), ("MIPI_CLK", 4), ("MIPI_D0_P", 1), ("MIPI_D0_P", 2)]
+            vec![
+                (" MIPI ", 6),
+                ("MIPI_CLK", 4),
+                ("MIPI_D0_P", 1),
+                ("MIPI_D0_P", 2)
+            ]
         );
         assert!(net_name_matches("信号 / A", "信号", false));
         assert!(!net_name_matches("mipi", "MIPI", false));
