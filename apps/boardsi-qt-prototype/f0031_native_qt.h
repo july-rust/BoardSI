@@ -845,6 +845,31 @@ class F0031NativePanel final : public QWidget {
         artworkFit_->setVisible(false);
         publishReceipt(receipt,false);
     }
+    QString navigateNativeObject(const QJsonObject &reference) {
+        if(running_ || loaded_.isEmpty() || reference.value("id").toObject().isEmpty())
+            return "Navigation unavailable / no accepted Native object";
+        // The accepted Native Artwork scene is bounded by F_011 (10k).
+        // A logical object may have multiple primitives; choose a visible
+        // selectable representative with the full, exact snapshot reference.
+        QGraphicsItem *target=nullptr;
+        bool found=false;
+        for(auto *item:artworkScene_->items()) {
+            if(item->data(2).value<QJsonObject>()!=reference)continue;
+            found=true;
+            if(item->isVisible() && item->flags().testFlag(QGraphicsItem::ItemIsSelectable)) {
+                target=item;break;
+            }
+        }
+        const QSignalBlocker block(artworkScene_);
+        artworkScene_->clearSelection();
+        if(!target)
+            return found ? "Navigation unavailable / hidden or unselectable layer object" :
+                           "NOT_RENDERED / no matching Artwork primitive";
+        target->setSelected(true);
+        artworkView_->centerOn(target->sceneBoundingRect().center());
+        artworkView_->viewport()->update();
+        return "Selected stored object / Artwork location (not electrical connectivity)";
+    }
     void syncInspectorPicking() {
         if(running_ || !inspector_ || !inspectToggle_ || !inspectToggle_->isChecked() || loaded_.isEmpty())return;
         const auto selected=artworkScene_->selectedItems();
@@ -967,6 +992,9 @@ public:
         inspectToggle_->setCheckable(true);
         inspectToggle_->setObjectName("f012InspectorToggle");
         inspector_=new F012Inspector(binary_,this);
+        inspector_->setObjectNavigation([this](const QJsonObject &reference) {
+            return navigateNativeObject(reference);
+        });
         inspector_->setVisible(false);
         layout->addWidget(inspectToggle_);
         layout->addWidget(inspector_,2);
