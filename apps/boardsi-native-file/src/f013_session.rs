@@ -616,6 +616,26 @@ pub(super) fn run(args: &[OsString]) -> Result<(), String> {
             .as_ref()
             .or_else(|| frame.get("selection").filter(|v| !v.is_null()))
             .map(Value::to_string);
+        let net_reference = frame.get("net_reference");
+        if let Some(reference) = net_reference {
+            let parent = reference["index"]
+                .as_u64()
+                .and_then(|v| usize::try_from(v).ok())
+                .ok_or("BSI_F015_NET_REFERENCE")?;
+            let net = index
+                .board
+                .nets
+                .get(parent)
+                .ok_or("BSI_F015_NET_REFERENCE")?;
+            if *reference
+                != super::f012_inspection::artwork_ref(index.board, "nets", parent, &net.meta.id)
+                || category != format!("net-members:{parent}")
+                || selection.is_some()
+                || direct.is_some()
+            {
+                return Err("BSI_F015_NET_REFERENCE".into());
+            }
+        }
         let mut result = if category == "net-search" {
             if selection.is_some() || direct.is_some() {
                 return Err("BSI_F014_SEARCH_SELECTION".into());
@@ -655,6 +675,9 @@ pub(super) fn run(args: &[OsString]) -> Result<(), String> {
         };
         if stamp(path)? != initial {
             return Err("BSI_SOURCE_CHANGED".into());
+        }
+        if let Some(reference) = net_reference {
+            result["net_reference"] = reference.clone();
         }
         result["session"] = json!(session);
         result["document"] = json!(document);

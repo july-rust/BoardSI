@@ -103,6 +103,7 @@ static int runF011LargeArtworkSelftest(const QString &nativeBinary) {
     if(!toggle || !category || !query || !offset || !parentIndex || !status || !raw || !inspector)return 2;
     QJsonArray measurements,transportAB,closeSamples,inspectionMeasurements,f013Performance,f013AB,f013Mixed;
     QJsonObject f013Stress;
+    QJsonArray f015Highlight;
     QJsonObject inspectionLifecycle;
     qint64 workerRss=-1;
     auto finish=[&](qint64 &elapsedMs,qint64 &maxGap) {
@@ -723,6 +724,109 @@ static int runF011LargeArtworkSelftest(const QString &nativeBinary) {
             for(int i=0;i<page.size();++i)
                 if(page.at(i).toObject().value("name").toString()=="CLK")net=i;
             if(net<0)return 1;
+            if(count==128 || count==1000 || count==10000 || count==100000) {
+                auto *searchText=panel->findChild<QLineEdit *>("f014NetSearchText");
+                auto *searchMode=panel->findChild<QComboBox *>("f014NetSearchMode");
+                auto *search=panel->findChild<QPushButton *>("f014NetSearch");
+                auto *fields=panel->findChild<QTreeWidget *>("f012InspectionFields");
+                auto *highlight=panel->findChild<QPushButton *>("f015HighlightNet");
+                auto *fitNet=panel->findChild<QPushButton *>("f015FitNet");
+                auto *clearHighlight=panel->findChild<QPushButton *>("f015ClearHighlight");
+                auto *highlightStatus=panel->findChild<QLabel *>("f015HighlightStatus");
+                auto *nativeView=static_cast<F011NativeArtworkView *>(view);
+                if(!searchText || !searchMode || !search || !fields || !highlight ||
+                   !fitNet || !clearHighlight || !highlightStatus)return 1;
+                auto wait=[&](const std::function<bool()> &done,qint64 &maxGap,qint64 &maxBytes,
+                              qint64 &rss,qint64 &qtRss,QElapsedTimer &clock) {
+                    QEventLoop loop;QTimer poll;poll.setTimerType(Qt::PreciseTimer);poll.setInterval(5);
+                    qint64 previous=0;
+                    QObject::connect(&poll,&QTimer::timeout,&loop,[&]{
+                        const auto now=clock.elapsed();maxGap=qMax(maxGap,now-previous);previous=now;
+                        maxBytes=qMax(maxBytes,qint64(inspector->inspectionBytesForTest()));
+                        rss=qMax(rss,f011ResidentSample(initialPid));
+                        qtRss=qMax(qtRss,f011ResidentSample(QCoreApplication::applicationPid()));
+                        if(done() || now>60000)loop.quit();
+                    });
+                    if(!done()) {poll.start();loop.exec();poll.stop();}
+                    return done();
+                };
+                qint64 maxGap=0,maxBytes=0,rss=0,qtRss=0;
+                QElapsedTimer clock;clock.start();
+                searchText->setText("CLK");searchMode->setCurrentIndex(searchMode->findData("exact"));search->click();
+                if(!wait([&]{return query->isEnabled();},maxGap,maxBytes,rss,qtRss,clock) ||
+                   fields->topLevelItemCount()!=1)return 1;
+                fields->setCurrentItem(fields->topLevelItem(0));
+                if(!highlight->isEnabled())return 1;
+                if(count==100000) {
+                    highlight->click();
+                    if(!highlightStatus->text().startsWith("NOT_RENDERED") ||
+                       fitNet->isEnabled() || !nativeView->netHighlightForTest().isEmpty())return 1;
+                } else {
+                    QFile beforeFile(file);
+                    if(!beforeFile.open(QIODevice::ReadOnly))return 1;
+                    QCryptographicHash beforeHash(QCryptographicHash::Sha256);
+                    if(!beforeHash.addData(&beforeFile))return 1;
+                    const auto digest=beforeHash.result();beforeFile.close();
+                    QSet<QString> expected;
+                    for(const auto &id:traceIds)expected.insert("Trace/"+id);
+                    for(const auto &id:viaIds)expected.insert("Via/"+id);
+                    QVector<qint64> times;QJsonArray samples;
+                    maxGap=0;maxBytes=0;rss=0;qtRss=0;
+                    for(int n=0;n<30;++n) {
+                        if(!highlight->isEnabled())return 1;
+                        nativeView->resetPaintTiming();
+                        clock.restart();highlight->click();
+                        if(!wait([&]{return fitNet->isEnabled() && nativeView->paintCount()>0;},
+                                 maxGap,maxBytes,rss,qtRss,clock)) {
+                            qWarning().noquote()<<"F015 highlight did not complete"<<count<<highlightStatus->text();return 1;
+                        }
+                        const auto elapsed=clock.elapsed();
+                        times.append(elapsed);samples.append(elapsed);
+                        if(inspector->inspectionWorkerPidForTest()!=initialPid)return 1;
+                        QSet<QString> observed;
+                        for(auto *item:nativeView->netHighlightForTest()) {
+                            const auto id=item->data(2).value<QJsonObject>().value("id").toObject();
+                            observed.insert(id.value("kind").toString()+"/"+id.value("source_object").toString());
+                        }
+                        if(observed!=expected || nativeView->netHighlightForTest().size()!=count ||
+                           !highlightStatus->text().contains(QString("Stored members %1").arg(count)))return 1;
+                        clearHighlight->click();
+                        if(!nativeView->netHighlightForTest().isEmpty() || fitNet->isEnabled())return 1;
+                    }
+                    clock.restart();highlight->click();
+                    if(!wait([&]{return fitNet->isEnabled();},maxGap,maxBytes,rss,qtRss,clock))return 1;
+                    fitNet->click();
+                    const auto fitted=view->mapToScene(view->viewport()->rect()).boundingRect();
+                    for(auto *item:nativeView->netHighlightForTest())
+                        if(item->isVisible() && !fitted.contains(item->sceneBoundingRect()))return 1;
+                    // Hide front traces while vias remain visible on both layers.
+                    const int back=filter->findText("B.Cu");
+                    if(back<0)return 1;
+                    filter->setCurrentIndex(back);
+                    if(!highlightStatus->text().contains(QString("highlighted primitives %1").arg(viaIds.size())))return 1;
+                    filter->setCurrentIndex(0);
+                    clearHighlight->click();
+                    // A clear immediately after request must suppress the late receipt.
+                    clock.restart();highlight->click();clearHighlight->click();
+                    if(!wait([&]{return query->isEnabled();},maxGap,maxBytes,rss,qtRss,clock) ||
+                       !nativeView->netHighlightForTest().isEmpty() || fitNet->isEnabled())return 1;
+                    QFile afterFile(file);
+                    if(!afterFile.open(QIODevice::ReadOnly))return 1;
+                    QCryptographicHash afterHash(QCryptographicHash::Sha256);
+                    if(!afterHash.addData(&afterFile) || afterHash.result()!=digest)return 1;
+                    std::sort(times.begin(),times.end());
+                    const auto p95=times.at(28),maximum=times.last();
+                    const QJsonObject record{{"count",count},{"samples",30},{"warm_ms",samples},
+                        {"p95_ms",p95},{"maximum_ms",maximum},{"max_timer_gap_ms",maxGap},
+                        {"max_response_bytes",maxBytes},{"worker_sampled_rss_bytes",rss},
+                        {"qt_peak_or_sampled_rss_bytes",qtRss},{"same_worker",true},
+                        {"exact_oracle",true},{"unchanged_sha",true}};
+                    qInfo().noquote()<<"F015 actual Qt highlight"<<QJsonDocument(record).toJson(QJsonDocument::Compact);
+                    if(p95>500 || maximum>1000 || maxGap>100 || maxBytes<=0 || maxBytes>=60000 ||
+                       rss<=0 || rss>1073741824 || qtRss<=0 || qtRss>1073741824)return 1;
+                    f015Highlight.append(record);
+                }
+            }
             if(count==128 || count==100000) {
                 auto *searchText=panel->findChild<QLineEdit *>("f014NetSearchText");
                 auto *searchMode=panel->findChild<QComboBox *>("f014NetSearchMode");
@@ -1171,6 +1275,7 @@ static int runF011LargeArtworkSelftest(const QString &nativeBinary) {
         {"f012_inspection",inspectionMeasurements},{"f012_lifecycle",inspectionLifecycle},
         {"f013_performance",f013Performance},{"f013_stress",f013Stress},{"f013_ab",f013AB},
         {"f013_mixed",f013Mixed},{"f014_search",f014Search},{"f014_lifecycle",f014Lifecycle},
+        {"f015_highlight",f015Highlight},
         {"physical_si","NOT_RUN"}};
     QSaveFile proof("qt-f011-qualification.json");
     const auto encoded=QJsonDocument(evidence).toJson(QJsonDocument::Indented);
