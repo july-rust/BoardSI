@@ -389,6 +389,30 @@ fn f014_duplicate_unicode_pagination_and_invalid_search_frames() {
         net.name = name.into();
         board.nets.push(net);
     }
+    // Give the two identical names different stored member identities, plus
+    // the original CLK and an unowned trace. Never infer membership by name.
+    let trace_template = board.traces[0].clone();
+    for (index, net_id) in [Some("f014-duplicate-a"), Some("f014-duplicate-b"), None]
+        .into_iter()
+        .enumerate()
+    {
+        let mut trace = trace_template.clone();
+        trace.meta.id.source_object = format!("f015-member-{index}");
+        trace.net = net_id.map(|id| {
+            board
+                .nets
+                .iter()
+                .find(|net| net.meta.id.source_object == id)
+                .unwrap()
+                .meta
+                .id
+                .clone()
+        });
+        for p in &mut trace.centreline {
+            p.ticks[1] += (index as i64 + 1) * 1_000_000;
+        }
+        board.traces.push(trace);
+    }
     boardsi_native::save(&native, &board).unwrap();
     let before = fs::read(&native).unwrap();
     let digest = format!("{:x}", Sha256::digest(&before));
@@ -463,6 +487,54 @@ fn f014_duplicate_unicode_pagination_and_invalid_search_frames() {
         }
         assert_eq!(actual, ids);
     }
+    let request = frame("exact", "DUP", 0, 128);
+    writeln!(input, "{request}").unwrap();
+    input.flush().unwrap();
+    let duplicate_rows = read(&mut output);
+    assert_eq!(duplicate_rows["total"], 2);
+    let duplicate_refs: Vec<_> = duplicate_rows["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|row| row["reference"].clone())
+        .collect();
+    let member_frame = |reference: &Value, offset: usize| {
+        let mut request = frame("exact", "DUP", offset, 1);
+        request["category"] = json!(format!("net-members:{}", reference["index"]));
+        request["net_reference"] = reference.clone();
+        request
+    };
+    let conn =
+        rusqlite::Connection::open_with_flags(&native, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
+            .unwrap();
+    for reference in &duplicate_refs {
+        let net_id = reference["id"]["source_object"].as_str().unwrap();
+        let expected: Vec<(String, String, String)> = conn
+            .prepare("SELECT o.kind,o.source_object,o.part FROM geometry g JOIN objects o ON o.id=g.object_id JOIN nets n ON n.object_id=g.net_id JOIN objects no ON no.id=n.object_id WHERE no.source_object=?1")
+            .unwrap()
+            .query_map([net_id], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert_eq!(expected.len(), 1);
+        let request = member_frame(reference, 0);
+        writeln!(input, "{request}").unwrap();
+        input.flush().unwrap();
+        let reply = read(&mut output);
+        assert_eq!(reply["net_reference"], *reference);
+        assert_eq!(reply["total"], 1);
+        assert!(reply["next"].is_null());
+        let id = &reply["rows"][0]["reference"]["id"];
+        assert_eq!(id["source_index"], 0);
+        assert_eq!(id["kind"], expected[0].0);
+        assert_eq!(id["source_object"], expected[0].1);
+        assert_eq!(id["part"], expected[0].2);
+    }
+    drop(conn);
+    let mut bad_net_ref = member_frame(&duplicate_refs[0], 0);
+    bad_net_ref["net_reference"]["id"] = duplicate_refs[1]["id"].clone();
+    let mut bad_net_category = member_frame(&duplicate_refs[0], 0);
+    bad_net_category["category"] = json!(format!("net-members:{}", duplicate_refs[1]["index"]));
     drop(input);
     assert!(child.wait().unwrap().success());
     let overlong = "信".repeat(171);
@@ -473,6 +545,8 @@ fn f014_duplicate_unicode_pagination_and_invalid_search_frames() {
         frame("exact", "DUP", 3, 1),
         frame("exact", "DUP", 0, 0),
         frame("exact", "DUP", 0, 129),
+        bad_net_ref,
+        bad_net_category,
     ] {
         let mut child = spawn();
         let mut input = child.stdin.take().unwrap();

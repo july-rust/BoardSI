@@ -71,6 +71,7 @@ class F011NativeArtworkView final : public QGraphicsView {
     bool denseArtwork_=false, allLayers_=true;
     QImage overviewImage_;
     QList<QGraphicsItem *> netHighlight_;
+    bool netHighlightPainted_=false, paintingHighlight_=false;
     QRectF overviewBounds_;
     double overviewPixelsPerMm_=0;
     std::shared_ptr<F011OverviewState> overviewState_;
@@ -110,12 +111,15 @@ protected:
         for(auto *item:netHighlight_) {
             if(!item->isVisible() || !item->sceneBoundingRect().intersects(rect))continue;
             painter->drawPath(item->mapToScene(item->shape()));
+            paintingHighlight_=true;
         }
         painter->restore();
     }
     void paintEvent(QPaintEvent *event) override {
         QElapsedTimer clock;clock.start();
+        paintingHighlight_=false;
         QGraphicsView::paintEvent(event);
+        if(paintingHighlight_)netHighlightPainted_=true;
         maxPaintMs_=qMax(maxPaintMs_,clock.elapsed());
         ++paintCount_;
     }
@@ -162,10 +166,11 @@ public:
     }
     void setNetHighlight(const QList<QGraphicsItem *> &items) {
         if(netHighlight_.isEmpty() && items.isEmpty())return;
-        netHighlight_=items;viewport()->update();
+        netHighlight_=items;netHighlightPainted_=false;viewport()->update();
     }
 #ifdef BOARDSI_RUNTIME_TEST
     const QList<QGraphicsItem *> &netHighlightForTest() const {return netHighlight_;}
+    bool netHighlightPaintedForTest() const {return netHighlightPainted_;}
 #endif
     void resetPaintTiming() {maxPaintMs_=0;paintCount_=0;}
     qint64 maxPaintMs() const {return maxPaintMs_;}
@@ -236,7 +241,7 @@ class F0031NativePanel final : public QWidget {
     QLabel *state_;
     QPlainTextEdit *summary_;
     QGraphicsScene *artworkScene_;
-    QHash<QByteArray,QList<QGraphicsItem *>> highlightArtworkIndex_;
+    QHash<QByteArray,QList<QGraphicsItem *>> highlightArtworkIndex_, stagedHighlightArtworkIndex_;
     QSet<QByteArray> highlightMatchedRefs_;
     QList<QGraphicsItem *> highlightStaged_, highlightAccepted_;
     int highlightStoredTotal_=-1;
@@ -244,7 +249,7 @@ class F0031NativePanel final : public QWidget {
         return QJsonDocument(ref).toJson(QJsonDocument::Compact);
     }
     void clearNetArtwork() {
-        highlightArtworkIndex_.clear();highlightMatchedRefs_.clear();
+        highlightMatchedRefs_.clear();
         highlightStaged_.clear();highlightAccepted_.clear();highlightStoredTotal_=-1;
         artworkView_->setNetHighlight({});
     }
@@ -252,14 +257,7 @@ class F0031NativePanel final : public QWidget {
         clearNetArtwork();
         if(running_ || loaded_.isEmpty() || artworkBounds_.isEmpty() ||
            !artworkView_->isVisible())return false;
-        const auto items=artworkScene_->items(Qt::AscendingOrder);
-        if(items.isEmpty() || items.size()>10000)return false;
-        for(auto *item:items) {
-            const auto ref=item->data(2).value<QJsonObject>();
-            if(!ref.value("id").isObject() || ref.value("index").toInt(-1)<0)continue;
-            highlightArtworkIndex_[highlightKey(ref)].append(item);
-        }
-        return true;
+        return !highlightArtworkIndex_.isEmpty();
     }
     bool appendNetArtwork(const QJsonArray &rows) {
         if(running_ || loaded_.isEmpty())return false;
@@ -289,20 +287,22 @@ class F0031NativePanel final : public QWidget {
         return true;
     }
     QString netArtworkSummary() const {
-        QSet<QByteArray> visible;
-        int primitives=0;
-        for(auto *item:highlightAccepted_) {
-            if(!item->isVisible())continue;
-            ++primitives;
-            visible.insert(highlightKey(item->data(2).value<QJsonObject>()));
+        int visible=0,primitives=0;
+        for(const auto &ref:highlightMatchedRefs_) {
+            const auto found=highlightArtworkIndex_.constFind(ref);
+            if(found==highlightArtworkIndex_.constEnd())continue;
+            bool shown=false;
+            for(auto *item:found.value()) {
+                if(item->isVisible()) {shown=true;++primitives;}
+            }
+            if(shown)++visible;
         }
         return QString("Stored members %1 / rendered objects %2 / visible objects %3 / highlighted primitives %4 / stored membership only")
             .arg(highlightStoredTotal_).arg(highlightMatchedRefs_.size())
-            .arg(visible.size()).arg(primitives);
+            .arg(visible).arg(primitives);
     }
     QString commitNetArtwork(int total) {
         highlightStoredTotal_=total;highlightAccepted_=std::move(highlightStaged_);
-        highlightArtworkIndex_.clear();
         artworkView_->setNetHighlight(highlightAccepted_);
         return netArtworkSummary();
     }
@@ -318,7 +318,9 @@ class F0031NativePanel final : public QWidget {
         if(!found || !bounds.isValid() || !std::isfinite(bounds.width()) ||
            !std::isfinite(bounds.height()))return false;
         const double margin=qMax(0.01,0.05*qMax(bounds.width(),bounds.height()));
-        artworkView_->fitInView(bounds.adjusted(-margin,-margin,margin,margin),Qt::KeepAspectRatio);
+        const auto target=bounds.adjusted(-margin,-margin,margin,margin).intersected(artworkScene_->sceneRect());
+        if(!target.isValid() || !target.contains(bounds))return false;
+        artworkView_->fitInView(target,Qt::KeepAspectRatio);
         artworkView_->fitQuality();
         return true;
     }
@@ -393,7 +395,7 @@ class F0031NativePanel final : public QWidget {
         if(!retiredArtwork_.isEmpty())artworkRetireTimer_.start(1);
     }
     void replaceWithEmptyArtwork() {
-        clearNetArtwork();
+        clearNetArtwork();highlightArtworkIndex_.clear();
         QObject::disconnect(inspectorPicking_);
         auto *old=artworkScene_;
         artworkScene_=new QGraphicsScene(this);
@@ -412,6 +414,7 @@ class F0031NativePanel final : public QWidget {
         }
         pendingReceipt_=QJsonObject();pendingItems_=QJsonArray();
         pendingLayers_.clear();renderIndex_=0;stagedBounds_=QRectF();
+        stagedHighlightArtworkIndex_.clear();
         stagedOverviewState_.reset();stagedOverviewItems_.clear();stagedOverviewImage_=QImage();
         stagedOverviewBounds_=QRectF();stagedOverviewPixelsPerMm_=0;stagedOverviewIndex_=0;
     }
@@ -713,6 +716,9 @@ class F0031NativePanel final : public QWidget {
         acceptedLayers=layerNames;
         for(auto *item:staged) {
             scene->addItem(item);
+            const auto ref=item->data(2).value<QJsonObject>();
+            if(ref.value("id").isObject() && ref.value("index").toInt(-1)>=0)
+                stagedHighlightArtworkIndex_[highlightKey(ref)].append(item);
             stagedBounds_=stagedBounds_.united(item->sceneBoundingRect());
             if(stagedOverviewState_)stagedOverviewItems_.append(item);
         }
@@ -790,6 +796,7 @@ class F0031NativePanel final : public QWidget {
         clearNetArtwork();
         auto *old=artworkScene_;
         artworkScene_=stagedScene_;stagedScene_=nullptr;
+        highlightArtworkIndex_=std::move(stagedHighlightArtworkIndex_);
         artworkBounds_=stagedBounds_;
         artworkView_->setOverview(stagedOverviewState_,stagedOverviewImage_,
             stagedOverviewBounds_,stagedOverviewPixelsPerMm_);
