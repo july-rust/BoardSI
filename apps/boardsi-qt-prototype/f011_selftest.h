@@ -980,6 +980,7 @@ static int runF011LargeArtworkSelftest(const QString &nativeBinary) {
     }
     // Independent deterministic distinct-Net workload, not a geometry count.
     QJsonArray f014Search;
+    QJsonObject f014Lifecycle;
     auto *searchText=panel->findChild<QLineEdit *>("f014NetSearchText");
     auto *searchMode=panel->findChild<QComboBox *>("f014NetSearchMode");
     auto *search=panel->findChild<QPushButton *>("f014NetSearch");
@@ -1095,6 +1096,71 @@ static int runF011LargeArtworkSelftest(const QString &nativeBinary) {
             {"unchanged_sha",true},{"cold_open_ms",cold},{"cold_open_timer_gap_ms",coldGap}};
         f014Search.append(row);
         qInfo().noquote()<<"F014 distinct-Net search receipt"<<QJsonDocument(row).toJson(QJsonDocument::Compact);
+        if(netCount==1000) {
+            auto *cancel=panel->findChild<QPushButton *>("f012InspectionCancel");
+            auto *fields=panel->findChild<QTreeWidget *>("f012InspectionFields");
+            if(!cancel || !fields)return 1;
+            const auto until=[&](const std::function<bool()> &condition,int limit=12000) {
+                if(condition())return true;
+                QEventLoop loop;QTimer poll;QElapsedTimer clock;clock.start();poll.setInterval(5);
+                QObject::connect(&poll,&QTimer::timeout,&loop,[&]{
+                    if(condition() || clock.elapsed()>=limit)loop.quit();
+                });
+                poll.start();loop.exec();poll.stop();return condition();
+            };
+            const auto empty=[&]{return raw->toPlainText().isEmpty() && fields->topLevelItemCount()==0;};
+            const auto retry=[&]{
+                searchText->setText("F014_NET_000001");
+                searchMode->setCurrentIndex(searchMode->findData("exact"));
+                search->click();
+                if(!until([&]{return query->isEnabled();}))return false;
+                const auto page=QJsonDocument::fromJson(raw->toPlainText().toUtf8()).array();
+                return status->text().startsWith("Net Search /") && page.size()==1 &&
+                    page.at(0).toObject().value("name")=="F014_NET_000001";
+            };
+            const auto pause=[&](const QString &tag) {
+                const auto marker=dir.filePath("f014-"+tag+".signal");
+                QFile::remove(marker);
+                qputenv("BOARDSI_F012_QUAL_MODE","pause-before-inspect");
+                qputenv("BOARDSI_F012_QUAL_MARKER",QFile::encodeName(marker));
+                searchText->setText("F014_NET_");search->click();
+                const bool ok=until([&]{return QFileInfo::exists(marker);},5000) &&
+                    cancel->isEnabled() && empty();
+                qunsetenv("BOARDSI_F012_QUAL_MODE");
+                qunsetenv("BOARDSI_F012_QUAL_MARKER");
+                return ok;
+            };
+            if(!pause("cancel"))return 1;
+            cancel->click();
+            if(!until([&]{return query->isEnabled();}) || !empty() ||
+               !status->text().startsWith("CANCELLED") || !retry())return 1;
+            f014Lifecycle["cancel"]=true;
+            inspector->setInspectionTimeoutForTest(2500);
+            if(!pause("timeout") || !until([&]{return query->isEnabled();},6000) ||
+               !status->text().contains("inspection timeout") || !empty())return 1;
+            inspector->setInspectionTimeoutForTest(60000);
+            if(!retry())return 1;
+            f014Lifecycle["timeout"]=true;
+            if(!pause("crash"))return 1;
+            inspector->killInspectionWorkerForTest();
+            if(!until([&]{return query->isEnabled();}) || !empty() ||
+               !status->text().startsWith("FAILED") || !retry())return 1;
+            f014Lifecycle["crash"]=true;
+            if(!pause("close"))return 1;
+            panel->forget();
+            if(!until([&]{return inspector->inspectionIdleForTest();}) || !empty() ||
+               panel->hasLoaded() || search->isEnabled())return 1;
+            cold=0;coldGap=0;
+            if(!window.openNativeCandidate(file) || !finish(cold,coldGap))return 1;
+            if(!toggle->isChecked())toggle->click();
+            if(!retry())return 1;
+            f014Lifecycle["close_reopen"]=true;
+            QFile check(file);
+            if(!check.open(QIODevice::ReadOnly))return 1;
+            QCryptographicHash checked(QCryptographicHash::Sha256);
+            if(!checked.addData(&check) || checked.result()!=digestBefore)return 1;
+            f014Lifecycle["unchanged_sha"]=true;
+        }
     }
     panel->forget();
     const QJsonObject evidence{{"schema","boardsi-f011-qualification-v1"},{"pass",true},
@@ -1104,7 +1170,7 @@ static int runF011LargeArtworkSelftest(const QString &nativeBinary) {
         {"cases",measurements},{"transport_ab",transportAB},{"close_reopen",closeSamples},
         {"f012_inspection",inspectionMeasurements},{"f012_lifecycle",inspectionLifecycle},
         {"f013_performance",f013Performance},{"f013_stress",f013Stress},{"f013_ab",f013AB},
-        {"f013_mixed",f013Mixed},{"f014_search",f014Search},
+        {"f013_mixed",f013Mixed},{"f014_search",f014Search},{"f014_lifecycle",f014Lifecycle},
         {"physical_si","NOT_RUN"}};
     QSaveFile proof("qt-f011-qualification.json");
     const auto encoded=QJsonDocument(evidence).toJson(QJsonDocument::Indented);
