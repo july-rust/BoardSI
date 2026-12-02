@@ -722,7 +722,63 @@ static int runF011LargeArtworkSelftest(const QString &nativeBinary) {
             int net=-1;
             for(int i=0;i<page.size();++i)
                 if(page.at(i).toObject().value("name").toString()=="CLK")net=i;
-            if(net<0 || !ask("layers",0,0,page,ms,queryGap))return 1;
+            if(net<0)return 1;
+            if(count==128 || count==100000) {
+                auto *searchText=panel->findChild<QLineEdit *>("f014NetSearchText");
+                auto *searchMode=panel->findChild<QComboBox *>("f014NetSearchMode");
+                auto *search=panel->findChild<QPushButton *>("f014NetSearch");
+                auto *clear=panel->findChild<QPushButton *>("f014NetClear");
+                auto *fields=panel->findChild<QTreeWidget *>("f012InspectionFields");
+                auto *navigation=panel->findChild<QLabel *>("f014NavigationStatus");
+                if(!searchText || !searchMode || !search || !clear || !fields || !navigation)return 1;
+                const auto waitSearch=[&]() {
+                    QElapsedTimer timer;timer.start();
+                    QEventLoop loop;QTimer poll;poll.setInterval(5);
+                    QObject::connect(&poll,&QTimer::timeout,&loop,[&]{
+                        if(query->isEnabled() || timer.elapsed()>60000)loop.quit();
+                    });
+                    if(!query->isEnabled()) {poll.start();loop.exec();poll.stop();}
+                    return query->isEnabled() && inspector->inspectionWorkerPidForTest()==initialPid;
+                };
+                searchText->setText("CLK");
+                searchMode->setCurrentIndex(searchMode->findData("exact"));
+                search->click();
+                if(!waitSearch() || !status->text().startsWith("Net Search /"))return 1;
+                auto found=QJsonDocument::fromJson(raw->toPlainText().toUtf8()).array();
+                if(found.size()!=1 ||
+                   found.at(0).toObject().value("name").toString()!="CLK" ||
+                   found.at(0).toObject().value("reference").toObject().value("index").toInt(-1)!=net ||
+                   fields->topLevelItemCount()!=1)return 1;
+                fields->itemDoubleClicked(fields->topLevelItem(0),0);
+                if(!waitSearch())return 1;
+                auto members=QJsonDocument::fromJson(raw->toPlainText().toUtf8()).array();
+                if(members.isEmpty() || fields->topLevelItemCount()!=members.size())return 1;
+                const auto reference=members.at(0).toObject().value("reference").toObject();
+                fields->itemDoubleClicked(fields->topLevelItem(0),0);
+                if(!waitSearch())return 1;
+                const auto detail=QJsonDocument::fromJson(raw->toPlainText().toUtf8()).array();
+                if(detail.size()!=1 ||
+                   detail.at(0).toObject().value("meta").toObject().value("id")!=reference.value("id"))return 1;
+                if(count==128) {
+                    const auto selected=view->scene()->selectedItems();
+                    if(selected.size()!=1 || selected.front()->data(2).value<QJsonObject>()!=reference ||
+                       !navigation->text().startsWith("Selected stored object"))return 1;
+                } else if(!navigation->text().startsWith("NOT_RENDERED") ||
+                          !view->scene()->selectedItems().isEmpty())return 1;
+                // Submit a second search before processing the first reply.
+                searchText->setText("CLK");search->click();
+                searchText->setText("absent-F014");search->click();
+                if(!waitSearch() || !status->text().startsWith("Net Search /") ||
+                   QJsonDocument::fromJson(raw->toPlainText().toUtf8()).array().size()!=0)return 1;
+                clear->click();
+                if(!raw->toPlainText().isEmpty() || !searchText->text().isEmpty())return 1;
+                {
+                    const QSignalBlocker block(view->scene());
+                    view->scene()->clearSelection();
+                }
+                qInfo().noquote()<<"F014 actual Qt search, membership, navigation, latest query PASS"<<count;
+            }
+            if(!ask("layers",0,0,page,ms,queryGap))return 1;
             int front=-1;
             for(int i=0;i<page.size();++i)
                 if(page.at(i).toObject().value("name").toString()=="F.Cu")front=i;
