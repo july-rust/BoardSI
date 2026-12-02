@@ -1,20 +1,50 @@
 # F_015 — Native .bsi Net Highlight, Artwork Fit & Fail-Closed Qualification
 
-Status: **CANDIDATE / QUALIFICATION PENDING**. Baseline `d30916140f0d6da7eb4fb212aa688417dbff725b`, F014 final acceptance PR #686/#687.
+**Status: implementation, exact-head PR qualification, protected code merge and four-platform F015 code-main functional receipts PASS (defined/tested scope). Full main Push regression and documentation acceptance require final linked PR receipts.** Baseline `d30916140f0d6da7eb4fb212aa688417dbff725b`; code main `166aa3b53d96737602b3d5363374e5937b2cad5b`.
 
 ## Contract and limits
-- Use accepted Native snapshot, full canonical Net reference and the existing bounded membership pages. Worker verifies the requested Net reference against the same indexed model.
-- Stage only exact full-reference matches to accepted Artwork. Commit the overlay after all membership pages are validated; no physical connectivity inference, no schema/BSIG change.
-- Clear and supersede incomplete requests; retain normal picking. Fit uses finite visible Scene bounds; hidden layers remain hidden. NOT_RENDERED remains inspection-only.
-- Existing display ceiling 10,000; structural ceiling unchanged. Existing F013/F014 gates unchanged.
 
-| Gate | Evidence needed | Status |
+- Reuse the accepted read-only F013 session, full canonical Net reference, and stored Net membership; no name-based or physical connectivity inference. Compact transport preserves the full ObjectId, up to eight individually bounded 128-row logical pages per frame, strictly below 60,000 bytes.
+- Stage exact reference matches only and commit after all membership pages validate. Match multiple primitives per logical object; preserve picking and layer visibility. Fit uses finite scene bounds, viewport scale and explicit center. Clear, supersede, close, file change and worker faults invalidate stale results. No persistent UI state or native file mutation.
+- Existing 10,000-primitive display ceiling and structural inspection limits unchanged. Larger structural fixtures remain NOT_RENDERED; no schema/BSIG/Golden changes, physical connectivity/SI or GPU/product qualification.
+
+## Qualification ledger
+
+| Gate | Evidence | Status |
 |---|---|---|
-| Q01 | Full membership, distinct identical-name Net, independent Oracle, malformed reference | Exact reference check, SQL distinct duplicate-name oracle and mismatched-parent negatives; NOT_RUN |
-| Q02 | Actual Qt Highlight/Fit/Clear and exact member Oracle | Runtime test candidate, NOT_RUN |
-| Q03 | Hidden/nonrendered and visibility | Runtime test candidate, NOT_RUN |
-| Q04 | Latest request, Clear/Cancel, Close/Reopen, file/Worker failure | Clear/latest/cancel/timeout/crash/close-reopen candidate; NOT_RUN |
-| Q05 | 128/1k/10k x30, P95 <=500 ms/max <=1000 ms/timer gap <=100 ms/<60000 bytes/RSS <=1 GiB, source-free SHA | Runtime and verifier candidate, NOT_RUN |
-| Q06 | Existing regression, actual four OS, exact-head Codex, protected merge and exact main Push | PENDING |
+| Q01 | Exact stored membership, duplicate names and independent SQL oracle; malformed reference | PASS — real Rust tests and Qt receipts |
+| Q02 | Actual Highlight/Fit/Clear, picking, multiple primitives | PASS — four Qt platforms |
+| Q03 | Hidden layers, visible counts, NOT_RENDERED | PASS — four Qt platforms |
+| Q04 | Latest request, A/B/A stale queued target, deselection, Clear/Cancel, timeout/crash, Close/Reopen, replacement | PASS — four Qt platforms; Windows denies replacement under read guard, Unix invalidates and requires reopen |
+| Q05 | 128/1k/10k x30, P95 <=500 ms, max <=1000 ms, timer gap <=100 ms, frame <60000 bytes, RSS <=1 GiB/process, source-free SHA | PASS — 360 samples each at PR and code main; independent verifier |
+| Q06 | Existing regression, actual four-platform Qt, exact-head Codex, protected merge and exact-main Push | PR 14/14 PASS, Codex zero, code merge and 11/11 blobs PASS; all four F015 code-main receipts PASS; full Push and final documentation acceptance via PR receipt |
 
-No local Rust/Qt toolchain or network checkout in authoring environment. GitHub Actions and independent review are required. Initial exact-head Qt run 46830316766 failed the unchanged 500 ms warm P95 at 10k: Windows x64 616 ms, Windows ARM64 701 ms, macOS ARM64 676 ms. Linux provisional 348 ms but failed later in the 1k case (no diagnostic in that run). Numerical core 46830316743 cancelled Windows x64; other numerical jobs passed. All remaining 12/14 workflows succeeded. Third candidate groups at most two existing 128-row logical membership pages in a single <60,000-byte response, validates continuation/total/ordering, and uses an integer Artwork lookup key with mandatory full reference equality. No cached result bypass, no thresholds changed. Added grouped membership oracle and failure diagnostics. Third-candidate exact-head Qt run 46834542194: 10k P95 Windows x64 400 ms, ARM64 612 ms, macOS ARM64 607 ms, Linux x64 320 ms. All 30 samples per platform had exact oracle and unchanged SHA; ARM64/macOS exceed 500 ms. Windows x64 and Linux subsequently failed 1k Fit containment (viewport height 54 px; highlighted object outside viewport). Numerical core passed; relocation smoke cancelled macOS job. 12/14 workflows succeeded; exact-head Codex found zero issues. Fourth candidate replaces the two-page envelope with compact full-reference tuples, up to eight individually bounded 128-row pages per <60,000-byte frame; every category deterministically identifies its canonical kind and Qt reconstructs full identity before matching. Fit uses finite viewport-derived scale with a pixel margin, disables mouse anchoring during transform, then explicitly centers on the target. Thresholds and native format unchanged. Fourth candidate `ca2985a7da5e0e4ea7d05ff50140022e297d64cf`: Qt runtime 46841937863 passed all four platforms, including 360 measured committed-overlay samples and Fit, visibility, fault and replacement cases. P95 at 128/1k/10k: Windows x64 13/38/196 ms, Windows ARM64 14/41/250 ms, macOS ARM64 25/42/247 ms, Linux x64 9/27/150 ms. Worst maximum 258 ms, timer gap 40 ms, IPC 44888 bytes, Qt RSS 239681536 bytes, Worker RSS 101830656 bytes. All exact oracles and original SHA preserved. 12/14 workflows passed: Rust macOS job cancelled, numerical artifact-upload job cancelled/failed; not full acceptance. Codex P2 found a stale queued B target when selecting A again during A/B/A; fifth candidate invalidates mismatched pending or in-flight references, checks current selection before launch and commit, adds actual GUI A/B/A and deselection regression. Fifth exact-head verification pending. Second candidate adds duplicate-name/nonmember and multi-primitive actual Qt fixture, independent SQL membership oracle, committed-overlay paint timing, and real Highlight Worker fault/close tests. F015-specific same-content replacement test now exercises accepted live Highlight: Windows must deny rename under real read guard; Unix must invalidate the highlight and require fresh open. Fourth-candidate replacement test passed on all four actual Qt jobs; fifth-candidate regression pending. Initial Codex identified two P2 findings (Fit target mismatch and early paint timing); both corrected, final-head review required. Initial Windows x64/ARM64 relocation builds failed on MSVC C4456 shadowed local `elapsed`; renamed without disabling warnings. All existing source-free and lifecycle regression remains mandatory. No product/SI/GPU claim.
+## Development and defect closure
+
+| Evidence | Disposition |
+|---|---|
+| Initial review P2: Fit could use previous Net; early empty-paint timing | Fixed: bind selected full reference and measure actual committed-overlay paint |
+| Initial Windows relocation C4456 local shadowing | Fixed without weakening warnings |
+| [Initial Qt run 46830316766](https://github.com/july-rust/BoardSI/actions/runs/46830316766): 10k P95 616/701/676/348 ms (Win x64/ARM64/macOS/Linux) | Failed 500 ms gate on three platforms; no waiver |
+| [Intermediate Qt run 46834542194](https://github.com/july-rust/BoardSI/actions/runs/46834542194): 400/612/607/320 ms; narrow viewport Fit failed | Compact bounded full-reference transport, explicit center and viewport scale |
+| [Qt run 46841937863](https://github.com/july-rust/BoardSI/actions/runs/46841937863): 4/4 Qt PASS, 10k P95 196/250/247/150 ms | Codex P2 exposed stale queued B after A/B/A; fixed selection-change, launch and commit guards; added regression and receipt verification |
+| Final exact HEAD `63e98d9f9b59f5a18d1d33e30545e220b45fde7b` | 14/14 PR workflows SUCCESS after retries; [Codex](https://github.com/july-rust/BoardSI/pull/688#issuecomment-7337680321) completed, zero findings/unresolved threads |
+
+## Final code PR and code-main evidence
+
+[PR #688](https://github.com/july-rust/BoardSI/pull/688) squash merged to [166aa3b5](https://github.com/july-rust/BoardSI/commit/166aa3b53d96737602b3d5363374e5937b2cad5b). All 11 changed file blob SHAs and contents matched exact reviewed HEAD ([merge receipt](https://github.com/july-rust/BoardSI/pull/688#issuecomment-7344207730)). PR [Qt runtime](https://github.com/july-rust/BoardSI/actions/runs/46859780507), [Numerical core](https://github.com/july-rust/BoardSI/actions/runs/46859780729), [SQLite schema](https://github.com/july-rust/BoardSI/actions/runs/46859780779) all ultimately SUCCESS. Initial cancelled jobs and Windows ARM64 A021 exit 1 were retried at unchanged HEAD; causes not established. No gates changed.
+
+Actual [code-main Qt run 46873198483](https://github.com/july-rust/BoardSI/actions/runs/46873198483), 30 timed committed-overlay paints per scale/platform. Same Worker and unchanged SHA throughout; independent receipt verifier passed on all four jobs. The measurements below are from the initial main Push attempt, not an assumed later retry.
+
+| Platform | PR P95 128/1k/10k (ms) | main P95 128/1k/10k (ms) | main maximum (ms) |
+|---|---:|---:|---:|
+| [Windows x64](https://github.com/july-rust/BoardSI/actions/runs/46873198483/job/143432918310) | 18/49/235 | 19/52/242 | 245 |
+| [Windows ARM64](https://github.com/july-rust/BoardSI/actions/runs/46873198483/job/143432918320) | 14/42/252 | 14/40/254 | 261 |
+| [macOS ARM64](https://github.com/july-rust/BoardSI/actions/runs/46873198483/job/143432918294) | 30/59/294 | 26/63/214 | 225 |
+| [Linux x64 provisional](https://github.com/july-rust/BoardSI/actions/runs/46873198483/job/143432918463) | 9/28/148 | 9/27/149 | 152 |
+
+Worst main measurement: P95 254 ms, maximum 261 ms, timer gap 44 ms, frame 44888 bytes, Qt RSS 231227392 bytes, Worker RSS 101888000 bytes. All defined resource limits PASS. PR initial worst: P95 294 ms, max 331 ms, timer gap 57 ms, frame 44888 bytes, Qt RSS 244350976 bytes, Worker RSS 101883904 bytes.
+
+As of 2026-12-03 KST, code-main Push: 11/12 workflows SUCCESS; macOS Qt F015 receipt passed before later A024 regression step was cancelled; specific job rerun requested. Overall Qt workflow not accepted solely on the F015 receipt. The final code-main and documentation-main receipts are recorded in [PR #688](https://github.com/july-rust/BoardSI/pull/688); no recursive documentation PR solely to embed future SHAs. Do not claim 100% COMPLETE until both exact-main checks and documentation review are verified.
+
+Local checkout/toolchain unavailable in authoring environment; actual qualification used GitHub Actions. Synthetic fixture timings and sampled RSS are not arbitrary vendor-board guarantees. No full physical connectivity, SI solver, GPU, release or F016 claim.
