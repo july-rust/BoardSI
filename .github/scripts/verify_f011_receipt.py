@@ -111,7 +111,11 @@ def main() -> None:
         assert 0 < r["qt_peak_or_sampled_rss_bytes"] <= 1073741824, r
         assert r["same_worker"] is True and r["exact_oracle"] is True, r
         assert r["unchanged_sha"] is True, r
-    print("F014 exact-head distinct-Net search performance receipt verified")
+    assert data["f014_lifecycle"] == {
+        "cancel": True, "timeout": True, "crash": True,
+        "close_reopen": True, "unchanged_sha": True,
+    }, data["f014_lifecycle"]
+    print("F014 exact-head distinct-Net search performance and lifecycle receipt verified")
     print("F013 exact-head cold/warm and lifecycle receipt verified")
     print("F011 exact-head durable qualification receipt verified")
 
