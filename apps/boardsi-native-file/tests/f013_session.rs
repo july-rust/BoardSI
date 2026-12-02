@@ -307,6 +307,49 @@ fn independent_sql_membership_oracle_and_mixed_geometry() {
         via["rows"][0]["drill_details"]["diameter_m"],
         json!({"numerator":"3","denominator":"10000"})
     );
+    // F014: check real session search against an independent SQLite oracle.
+    // The CAD source has already been removed.
+    let expected_net_id: (String, String, String) = conn
+        .query_row(
+            "SELECT o.kind,o.source_object,o.part FROM nets n JOIN objects o ON o.id=n.object_id WHERE n.name='CLK'",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )
+        .unwrap();
+    for (mode, text, expected_count) in [
+        ("exact", "CLK", 1),
+        ("partial", "LK", 1),
+        ("exact", "LK", 0),
+        ("partial", "clk", 0),
+        ("exact", "no such net", 0),
+    ] {
+        sequence += 1;
+        let request = format!("{sequence:032x}");
+        let frame = json!({"protocol":"BSI_NATIVE_SESSION_V1","session":session,
+            "document":document,"generation":generation,"sha256":digest,"request":request,
+            "action":"query","category":"net-search","offset":0,"limit":1,
+            "search_text":text,"search_mode":mode});
+        writeln!(input, "{frame}").unwrap();
+        input.flush().unwrap();
+        let reply = read();
+        assert_eq!(reply["request"], request);
+        assert_eq!(reply["session"], session);
+        assert_eq!(reply["category"], "net-search");
+        assert_eq!(reply["search_text"], text);
+        assert_eq!(reply["search_mode"], mode);
+        assert_eq!(reply["total"], expected_count);
+        assert_eq!(reply["rows"].as_array().unwrap().len(), expected_count);
+        assert!(reply["next"].is_null());
+        if expected_count == 1 {
+            let row = &reply["rows"][0];
+            assert_eq!(row["name"], "CLK");
+            assert_eq!(row["reference"]["index"], parent);
+            let id = &row["reference"]["id"];
+            assert_eq!(id["kind"], expected_net_id.0);
+            assert_eq!(id["source_object"], expected_net_id.1);
+            assert_eq!(id["part"], expected_net_id.2);
+        }
+    }
     drop(input);
     assert!(child.wait().unwrap().success());
     drop(conn);
