@@ -14,6 +14,31 @@ const MAX_REQUEST: usize = 20_000;
 const MAX_RESPONSE: usize = 60_000;
 const MAX_INDEX: usize = 1_000_000;
 const MAX_MEMBERSHIPS: usize = 2_000_000;
+// F_014: keep search input and response envelope independently bounded.
+const MAX_NET_QUERY: usize = 512;
+const NET_SEARCH_ROW_BUDGET: usize = 52_000;
+
+fn net_search_range<'a, 'b>(
+    names: &'a [(&'b str, usize)],
+    query: &str,
+    exact: bool,
+) -> &'a [(&'b str, usize)] {
+    if exact {
+        let start = names.partition_point(|(name, _)| *name < query);
+        let end = names.partition_point(|(name, _)| *name <= query);
+        &names[start..end]
+    } else {
+        names
+    }
+}
+
+fn net_name_matches(name: &str, query: &str, exact: bool) -> bool {
+    if exact {
+        name == query
+    } else {
+        name.contains(query)
+    }
+}
 type Membership<'a> = (&'static str, usize, &'a ObjectId, &'static str);
 const PROTOCOL: &str = "BSI_NATIVE_SESSION_V1";
 
@@ -26,6 +51,7 @@ fn token(value: &str, size: usize) -> bool {
 struct ObjectIndex<'a> {
     board: &'a BoardModel,
     entries: super::f012_inspection::ObjectPositions<'a>,
+    net_names: Vec<(&'a str, usize)>,
     nets: BTreeMap<&'a ObjectId, Vec<Membership<'a>>>,
     layers: BTreeMap<&'a ObjectId, Vec<Membership<'a>>>,
 }
@@ -143,12 +169,74 @@ impl<'a> ObjectIndex<'a> {
                 )?;
             }
         }
+        // Borrow the stored names; ordering is deterministic even for duplicates.
+        let mut net_names: Vec<_> = board
+            .nets
+            .iter()
+            .enumerate()
+            .map(|(i, net)| (net.name.as_str(), i))
+            .collect();
+        net_names.sort_unstable();
         Ok(Self {
             board,
             entries,
+            net_names,
             nets,
             layers,
         })
+    }
+
+    fn net_search_page(
+        &self,
+        query: &str,
+        mode: &str,
+        offset: usize,
+        limit: usize,
+    ) -> Result<(usize, Vec<Value>), String> {
+        if query.is_empty() || query.len() > MAX_NET_QUERY || !(1..=128).contains(&limit) {
+            return Err("BSI_F014_SEARCH_LIMIT".into());
+        }
+        let exact = match mode {
+            "exact" => true,
+            "partial" => false,
+            _ => return Err("BSI_F014_SEARCH_MODE".into()),
+        };
+        let mut rows = Vec::new();
+        let mut used = 0usize;
+        let mut total = 0usize;
+        let mut page_full = false;
+        for &(name, position) in net_search_range(&self.net_names, query, exact) {
+            if !net_name_matches(name, query, exact) {
+                continue;
+            }
+            if total >= offset && rows.len() < limit && !page_full {
+                let net = &self.board.nets[position];
+                let row = json!({
+                    "name": name,
+                    "reference": super::f012_inspection::artwork_ref(
+                        self.board, "nets", position, &net.meta.id
+                    ),
+                    "basis": "stored_net_name",
+                    "physical_contact": "NOT_VERIFIED"
+                });
+                let size = row.to_string().len() + 1;
+                if size > 32_000 {
+                    return Err("BSI_F014_SEARCH_ROW_LIMIT".into());
+                }
+                if used + size > NET_SEARCH_ROW_BUDGET {
+                    // Do not skip an oversized next row and accidentally lose it.
+                    page_full = true;
+                } else {
+                    used += size;
+                    rows.push(row);
+                }
+            }
+            total += 1;
+        }
+        if offset > total || (offset < total && rows.is_empty()) {
+            return Err("BSI_F014_SEARCH_OFFSET".into());
+        }
+        Ok((total, rows))
     }
 
     fn member_page(
@@ -528,7 +616,20 @@ pub(super) fn run(args: &[OsString]) -> Result<(), String> {
             .as_ref()
             .or_else(|| frame.get("selection").filter(|v| !v.is_null()))
             .map(Value::to_string);
-        let mut result = if let Some((total, rows)) = index.member_page(category, offset, limit)? {
+        let mut result = if category == "net-search" {
+            if selection.is_some() || direct.is_some() {
+                return Err("BSI_F014_SEARCH_SELECTION".into());
+            }
+            let query = frame["search_text"].as_str().ok_or("BSI_F014_SEARCH_TEXT")?;
+            let mode = frame["search_mode"].as_str().ok_or("BSI_F014_SEARCH_MODE")?;
+            let (total, rows) = index.net_search_page(query, mode, offset, limit)?;
+            let end = offset + rows.len();
+            json!({"protocol":"BSI_NATIVE_INSPECT_V1","request":request,
+                "sha256":digest,"category":category,"offset":offset,"total":total,
+                "next":if end < total { Some(end) } else { None },
+                "selection":null,"rows":rows,"search_text":query,"search_mode":mode,
+                "physical_si":"NOT_RUN","physical_contact":"NOT_VERIFIED"})
+        } else if let Some((total, rows)) = index.member_page(category, offset, limit)? {
             if selection.is_some() {
                 return Err("BSI_F013_SELECTION_INVALID".into());
             }
@@ -562,6 +663,32 @@ pub(super) fn run(args: &[OsString]) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn net_name_range_and_matching_preserve_duplicates_and_exact_spelling() {
+        let mut names = vec![
+            ("MIPI_D0_P", 2), ("mipi", 3), ("MIPI_D0_P", 1),
+            ("MIPI_CLK", 4), ("信号 / A", 5), (" MIPI ", 6),
+        ];
+        names.sort_unstable();
+        assert_eq!(
+            net_search_range(&names, "MIPI_D0_P", true),
+            &[("MIPI_D0_P", 1), ("MIPI_D0_P", 2)]
+        );
+        assert!(net_search_range(&names, "missing", true).is_empty());
+        let matched: Vec<_> = net_search_range(&names, "MIPI", false)
+            .iter()
+            .copied()
+            .filter(|(name, _)| net_name_matches(name, "MIPI", false))
+            .collect();
+        assert_eq!(
+            matched,
+            vec![(" MIPI ", 6), ("MIPI_CLK", 4), ("MIPI_D0_P", 1), ("MIPI_D0_P", 2)]
+        );
+        assert!(net_name_matches("信号 / A", "信号", false));
+        assert!(!net_name_matches("mipi", "MIPI", false));
+        assert!(!net_name_matches(" MIPI ", "MIPI", true));
+    }
 
     #[test]
     fn bounded_frames_reject_truncated_oversized_and_malformed_input() {
