@@ -96,6 +96,26 @@ def main() -> None:
     ], ab
     assert all(r["exact_rows_equal"] and r["fresh_worker_cli_ms"] >= 0
                and r["persistent_qt_page_ms"] >= 0 for r in ab), ab
+    search = data["f014_search"]
+    assert [(r["net_count"], r["samples"]) for r in search] == [
+        (1000, 100), (10000, 100), (100000, 100)
+    ], search
+    for r in search:
+        timings = sorted(r["warm_ms"])
+        assert len(timings) == 100 and all(t >= 0 for t in timings), r
+        assert r["p95_ms"] == timings[94] <= 500, r
+        assert r["maximum_ms"] == timings[-1] <= 1000, r
+        assert 0 <= r["max_timer_gap_ms"] <= 100, r
+        assert 0 < r["max_response_bytes"] < 60000, r
+        assert 0 < r["worker_sampled_rss_bytes"] <= 1073741824, r
+        assert 0 < r["qt_peak_or_sampled_rss_bytes"] <= 1073741824, r
+        assert r["same_worker"] is True and r["exact_oracle"] is True, r
+        assert r["unchanged_sha"] is True, r
+    assert data["f014_lifecycle"] == {
+        "cancel": True, "timeout": True, "crash": True,
+        "close_reopen": True, "unchanged_sha": True,
+    }, data["f014_lifecycle"]
+    print("F014 exact-head distinct-Net search performance and lifecycle receipt verified")
     print("F013 exact-head cold/warm and lifecycle receipt verified")
     print("F011 exact-head durable qualification receipt verified")
 
