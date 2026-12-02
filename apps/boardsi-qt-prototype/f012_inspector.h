@@ -408,7 +408,8 @@ class F012Inspector final : public QWidget {
            result.value("request")!=request_ || result.value("sha256")!=digest_ ||
            result.value("category")!=category_ || result.value("offset").toInt(-1)!=offset_ ||
            (!highlightRequest_.isEmpty() && result.value("net_reference").toObject()!=highlightRequest_) ||
-           (highlightRequest_.isEmpty() && result.contains("following")) ||
+           (highlightRequest_.isEmpty() ? (result.contains("following") || result.contains("encoding")) :
+                result.value("encoding")!="BSI_F015_COMPACT_V1") ||
            (category_=="net-search" &&
              (result.value("search_text")!=activeSearchText_ ||
               result.value("search_mode")!=activeSearchMode_)) ||
@@ -420,7 +421,7 @@ class F012Inspector final : public QWidget {
            (end==total && !next.isNull())) {
             failSession("FAILED / native inspection receipt rejected");return;
         }
-        for(const auto &row:rows.toArray()) {
+        if(highlightRequest_.isEmpty())for(const auto &row:rows.toArray()) {
             const auto object=row.toObject();
             const auto reference=object.value("reference").toObject();
             if(!row.isObject() ||
@@ -438,38 +439,51 @@ class F012Inspector final : public QWidget {
                 if(fields_->topLevelItemCount()==0)nextOffset_=-1;
                 startPendingSelection();controls();return;
             }
-            QJsonArray memberRows=rows.toArray();
-            int memberEnd=end;
-            if(result.contains("following")) {
-                const auto following=result.value("following").toObject();
-                const auto extra=following.value("rows");
-                const auto extraNext=following.value("next");
+            QJsonArray memberRows;
+            int memberEnd=offset_;
+            const QStringList categories={"traces","arcs","areas","pads","vias","pins"};
+            const QStringList kinds={"Trace","Arc","Area","Pad","Via","Pin"};
+            const auto decode=[&](const QJsonArray &compact) {
+                for(const auto &value:compact) {
+                    const auto tuple=value.toArray();
+                    if(!value.isArray() || tuple.size()!=5 ||
+                       !tuple.at(0).isString() || !tuple.at(1).isDouble() ||
+                       !tuple.at(2).isDouble() || !tuple.at(3).isString() ||
+                       !tuple.at(4).isString())return false;
+                    const int category=categories.indexOf(tuple.at(0).toString());
+                    const int index=tuple.at(1).toInt(-1),sourceIndex=tuple.at(2).toInt(-1);
+                    if(category<0 || index<0 || sourceIndex<0 ||
+                       category<highlightLastCategory_ ||
+                       (category==highlightLastCategory_ && index<=highlightLastIndex_))return false;
+                    highlightLastCategory_=category;highlightLastIndex_=index;
+                    const QJsonObject id{{"source_index",sourceIndex},{"kind",kinds.at(category)},
+                        {"source_object",tuple.at(3)},{"part",tuple.at(4)}};
+                    memberRows.append(QJsonObject{{"reference",QJsonObject{
+                        {"category",tuple.at(0)},{"index",index},{"id",id}}},
+                        {"basis","stored_net"},{"physical_contact","NOT_VERIFIED"}});
+                    ++memberEnd;
+                }
+                return true;
+            };
+            const auto following=result.value("following");
+            if(total>2000000 || !following.isArray() || following.toArray().size()>7 ||
+               !decode(rows.toArray())) {
+                failSession("FAILED / Net highlight compact receipt");return;
+            }
+            for(const auto &page:following.toArray()) {
+                const auto obj=page.toObject();
+                const auto extra=obj.value("rows");
+                const auto extraNext=obj.value("next");
                 const int extraSize=int(extra.toArray().size());
-                if(!result.value("following").isObject() || end>=total ||
-                   following.value("offset").toInt(-1)!=end ||
-                   following.value("total").toInt(-1)!=total ||
-                   !extra.isArray() || extraSize<1 || extraSize>128 ||
-                   extraSize>total-end ||
-                   (end+extraSize<total && extraNext.toInt(-1)!=end+extraSize) ||
-                   (end+extraSize==total && !extraNext.isNull())) {
+                if(!page.isObject() || memberEnd>=total ||
+                   obj.value("offset").toInt(-1)!=memberEnd ||
+                   obj.value("total").toInt(-1)!=total || !extra.isArray() ||
+                   extraSize<1 || extraSize>128 || extraSize>total-memberEnd ||
+                   (memberEnd+extraSize<total && extraNext.toInt(-1)!=memberEnd+extraSize) ||
+                   (memberEnd+extraSize==total && !extraNext.isNull()) ||
+                   !decode(extra.toArray())) {
                     failSession("FAILED / Net highlight grouped receipt");return;
                 }
-                for(const auto &row:extra.toArray())memberRows.append(row);
-                memberEnd+=extraSize;
-            }
-            // The native membership index emits each category in fixed order,
-            // then in increasing canonical object index. Reject duplicates,
-            // reordering and invalid/unbounded totals, including nonrendered rows.
-            const QStringList categories={"traces","arcs","areas","pads","vias","pins"};
-            for(const auto &v:memberRows) {
-                const auto ref=v.toObject().value("reference").toObject();
-                const int category=categories.indexOf(ref.value("category").toString());
-                const int index=ref.value("index").toInt(-1);
-                if(category<0 || index<0 || category<highlightLastCategory_ ||
-                   (category==highlightLastCategory_ && index<=highlightLastIndex_)) {
-                    failSession("FAILED / Net highlight membership order");return;
-                }
-                highlightLastCategory_=category;highlightLastIndex_=index;
             }
             highlightMaxBytes_=qMax(highlightMaxBytes_,lastBytes_);
             if(total>2000000 || (highlightTotal_>=0 && total!=highlightTotal_) ||

@@ -350,58 +350,51 @@ fn independent_sql_membership_oracle_and_mixed_geometry() {
             assert_eq!(id["part"], expected_net_id.2);
         }
     }
-    // A grouped F015 frame preserves two independent bounded logical pages.
+    // Three independent one-row logical pages in one compact envelope.
     let net_reference = json!({"category":"nets","index":parent,"id":{
         "source_index":0,"kind":expected_net_id.0,
         "source_object":expected_net_id.1,"part":expected_net_id.2}});
+    sequence += 1;
+    let request = format!("{sequence:032x}");
+    let frame = json!({"protocol":"BSI_NATIVE_SESSION_V1","session":session,
+        "document":document,"generation":generation,"sha256":digest,"request":request,
+        "action":"query","category":category,"offset":0,"limit":1,
+        "net_reference":net_reference,"highlight_batch":true});
+    writeln!(input, "{frame}").unwrap();
+    input.flush().unwrap();
+    let reply = read();
+    assert_eq!(reply["request"], request);
+    assert_eq!(reply["net_reference"], net_reference);
+    assert_eq!(reply["encoding"], "BSI_F015_COMPACT_V1");
+    let following = reply["following"].as_array().unwrap();
+    assert_eq!(following.len(), 2);
     let mut grouped = BTreeSet::new();
-    let mut offset = 0;
-    loop {
-        sequence += 1;
-        let request = format!("{sequence:032x}");
-        let frame = json!({"protocol":"BSI_NATIVE_SESSION_V1","session":session,
-            "document":document,"generation":generation,"sha256":digest,"request":request,
-            "action":"query","category":category,"offset":offset,"limit":1,
-            "net_reference":net_reference,"highlight_batch":true});
-        writeln!(input, "{frame}").unwrap();
-        input.flush().unwrap();
-        let reply = read();
-        assert_eq!(reply["request"], request);
-        assert_eq!(reply["net_reference"], net_reference);
-        assert_eq!(reply["offset"], offset);
-        assert_eq!(reply["total"], expected.len());
-        let following = &reply["following"];
-        if offset == 0 {
-            assert_eq!(reply["next"], 1);
-            assert_eq!(following["offset"], 1);
-            assert_eq!(following["total"], expected.len());
-            assert_eq!(following["next"], 2);
-        } else {
-            assert!(following.is_null());
-        }
-        for page in [&reply, following] {
-            if page.is_null() {
-                continue;
+    for (offset, page) in std::iter::once(&reply).chain(following).enumerate() {
+        assert_eq!(page["offset"], offset);
+        assert_eq!(page["total"], expected.len());
+        assert_eq!(
+            page["next"],
+            if offset + 1 < expected.len() {
+                json!(offset + 1)
+            } else {
+                Value::Null
             }
-            let rows = page["rows"].as_array().unwrap();
-            assert_eq!(rows.len(), 1);
-            let id = &rows[0]["reference"]["id"];
-            assert_eq!(id["source_index"], 0);
-            assert!(grouped.insert((
-                id["kind"].as_str().unwrap().to_owned(),
-                id["source_object"].as_str().unwrap().to_owned(),
-                id["part"].as_str().unwrap().to_owned(),
-            )));
-        }
-        let next = if following.is_null() {
-            &reply["next"]
-        } else {
-            &following["next"]
+        );
+        let rows = page["rows"].as_array().unwrap();
+        assert_eq!(rows.len(), 1);
+        let tuple = rows[0].as_array().unwrap();
+        assert_eq!(tuple.len(), 5);
+        assert_eq!(tuple[2], 0);
+        let kind = match tuple[0].as_str().unwrap() {
+            "traces" => "Trace",
+            "vias" => "Via",
+            _ => panic!("unexpected compact category"),
         };
-        if next.is_null() {
-            break;
-        }
-        offset = next.as_u64().unwrap() as usize;
+        assert!(grouped.insert((
+            kind.to_owned(),
+            tuple[3].as_str().unwrap().to_owned(),
+            tuple[4].as_str().unwrap().to_owned(),
+        )));
     }
     assert_eq!(grouped, expected);
     drop(input);

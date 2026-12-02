@@ -327,7 +327,16 @@ class F0031NativePanel final : public QWidget {
         const double margin=qMax(0.01,0.05*qMax(bounds.width(),bounds.height()));
         const auto target=bounds.adjusted(-margin,-margin,margin,margin).intersected(artworkScene_->sceneRect());
         if(!target.isValid() || !target.contains(bounds))return false;
-        artworkView_->fitInView(target,Qt::KeepAspectRatio);
+        const auto viewport=artworkView_->viewport()->size();
+        if(viewport.width()<=12 || viewport.height()<=12)return false;
+        const double scale=qMin(double(viewport.width()-12)/target.width(),
+                                double(viewport.height()-12)/target.height());
+        if(!std::isfinite(scale) || scale<1e-6 || scale>1e6)return false;
+        const auto anchor=artworkView_->transformationAnchor();
+        artworkView_->setTransformationAnchor(QGraphicsView::NoAnchor);
+        artworkView_->setTransform(QTransform::fromScale(scale,scale));
+        artworkView_->centerOn(target.center());
+        artworkView_->setTransformationAnchor(anchor);
         artworkView_->fitQuality();
         return true;
     }
