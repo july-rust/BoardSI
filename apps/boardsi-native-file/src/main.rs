@@ -582,6 +582,43 @@ fn run() -> Result<Value, String> {
         save(&path, &board).map_err(native_error)?;
         return receipt("f011-seed", &path, false);
     }
+    // Qualification-only fixture: many distinct stored Net names, not
+    // a large geometry fixture or a claim about a vendor CAD importer.
+    #[cfg(feature = "f0031-qualification")]
+    if args.len() == 3 && arg_text(&args, 0)? == "f014-net-seed" {
+        let path = arg_path(&args, 1)?;
+        let count: usize = arg_text(&args, 2)?
+            .parse()
+            .map_err(|_| fail("BSI_F014_FIXTURE_COUNT"))?;
+        if !(1..=100_000).contains(&count) {
+            return Err(fail("BSI_F014_FIXTURE_COUNT"));
+        }
+        let template = br#"(kicad_pcb (version 20241229) (generator "F014 synthetic fixture")
+          (layers (0 "F.Cu" signal) (2 "B.Cu" signal))
+          (net 0 "") (net 1 "CLK")
+          (segment (start 0 0) (end 0.25 0) (width 0.1)
+           (layer "F.Cu") (net 1)
+           (uuid "223e4567-e89b-12d3-a456-426614174000")))"#;
+        let mut board = boardsi_import::kicad9_source::into_native_canonical(template)
+            .map_err(|e| format!("BSI_F014_FIXTURE_TEMPLATE:{}", e.code))?;
+        let net = board
+            .nets
+            .iter()
+            .find(|n| n.name == "CLK")
+            .ok_or_else(|| fail("BSI_F014_FIXTURE_TEMPLATE"))?
+            .clone();
+        board.nets.clear();
+        board.nets.push(net.clone());
+        for i in 1..count {
+            let mut item = net.clone();
+            item.meta.id.source_object = format!("f014-net-{i:06}");
+            item.meta.provenance.source_object_type = "F014 synthetic test Net".into();
+            item.name = format!("F014_NET_{i:06}");
+            board.nets.push(item);
+        }
+        save(&path, &board).map_err(native_error)?;
+        return receipt("f014-net-seed", &path, false);
+    }
     match arg_text(&args, 0)?.as_str() {
         "inspect" if args.len() == 7 || args.len() == 8 => {
             let path = arg_path(&args, 1)?;
