@@ -311,7 +311,10 @@ class F012Inspector final : public QWidget {
                           {"document",document_},{"generation",generation_},{"sha256",digest_},{"request",request_},{"action","query"},
                           {"category",category_},{"offset",offset_},
                           {"limit",selection_.isEmpty()?128:1}};
-        if(!highlightRequest_.isEmpty())frame.insert("net_reference",highlightRequest_);
+        if(!highlightRequest_.isEmpty()) {
+            frame.insert("net_reference",highlightRequest_);
+            frame.insert("highlight_batch",true);
+        }
         if(category_=="net-search") {
             frame.insert("search_text",activeSearchText_);
             frame.insert("search_mode",activeSearchMode_);
@@ -405,6 +408,7 @@ class F012Inspector final : public QWidget {
            result.value("request")!=request_ || result.value("sha256")!=digest_ ||
            result.value("category")!=category_ || result.value("offset").toInt(-1)!=offset_ ||
            (!highlightRequest_.isEmpty() && result.value("net_reference").toObject()!=highlightRequest_) ||
+           (highlightRequest_.isEmpty() && result.contains("following")) ||
            (category_=="net-search" &&
              (result.value("search_text")!=activeSearchText_ ||
               result.value("search_mode")!=activeSearchMode_)) ||
@@ -434,11 +438,30 @@ class F012Inspector final : public QWidget {
                 if(fields_->topLevelItemCount()==0)nextOffset_=-1;
                 startPendingSelection();controls();return;
             }
+            QJsonArray memberRows=rows.toArray();
+            int memberEnd=end;
+            if(result.contains("following")) {
+                const auto following=result.value("following").toObject();
+                const auto extra=following.value("rows");
+                const auto extraNext=following.value("next");
+                const int extraSize=int(extra.toArray().size());
+                if(!result.value("following").isObject() || end>=total ||
+                   following.value("offset").toInt(-1)!=end ||
+                   following.value("total").toInt(-1)!=total ||
+                   !extra.isArray() || extraSize<1 || extraSize>128 ||
+                   extraSize>total-end ||
+                   (end+extraSize<total && extraNext.toInt(-1)!=end+extraSize) ||
+                   (end+extraSize==total && !extraNext.isNull())) {
+                    failSession("FAILED / Net highlight grouped receipt");return;
+                }
+                for(const auto &row:extra.toArray())memberRows.append(row);
+                memberEnd+=extraSize;
+            }
             // The native membership index emits each category in fixed order,
             // then in increasing canonical object index. Reject duplicates,
             // reordering and invalid/unbounded totals, including nonrendered rows.
             const QStringList categories={"traces","arcs","areas","pads","vias","pins"};
-            for(const auto &v:rows.toArray()) {
+            for(const auto &v:memberRows) {
                 const auto ref=v.toObject().value("reference").toObject();
                 const int category=categories.indexOf(ref.value("category").toString());
                 const int index=ref.value("index").toInt(-1);
@@ -450,12 +473,12 @@ class F012Inspector final : public QWidget {
             }
             highlightMaxBytes_=qMax(highlightMaxBytes_,lastBytes_);
             if(total>2000000 || (highlightTotal_>=0 && total!=highlightTotal_) ||
-               !appendHighlight_ || !commitHighlight_ || !appendHighlight_(rows.toArray())) {
+               !appendHighlight_ || !commitHighlight_ || !appendHighlight_(memberRows)) {
                 failSession("FAILED / Net highlight membership receipt");return;
             }
             highlightTotal_=total;
-            if(end<total) {
-                offset_=end;request_=QUuid::createUuid().toString(QUuid::Id128);
+            if(memberEnd<total) {
+                offset_=memberEnd;request_=QUuid::createUuid().toString(QUuid::Id128);
                 completing_=true;valid_=true;sendPage();controls();return;
             }
             timeout_.stop();committedHighlight_=highlightRequest_;restoreSearchPage();

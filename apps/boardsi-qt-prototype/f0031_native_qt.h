@@ -241,12 +241,17 @@ class F0031NativePanel final : public QWidget {
     QLabel *state_;
     QPlainTextEdit *summary_;
     QGraphicsScene *artworkScene_;
-    QHash<QByteArray,QList<QGraphicsItem *>> highlightArtworkIndex_, stagedHighlightArtworkIndex_;
-    QSet<QByteArray> highlightMatchedRefs_;
+    struct HighlightEntry { QJsonObject reference; QList<QGraphicsItem *> items; };
+    QHash<quint64,HighlightEntry> highlightArtworkIndex_, stagedHighlightArtworkIndex_;
+    QSet<quint64> highlightMatchedRefs_;
     QList<QGraphicsItem *> highlightStaged_, highlightAccepted_;
     int highlightStoredTotal_=-1;
-    static QByteArray highlightKey(const QJsonObject &ref) {
-        return QJsonDocument(ref).toJson(QJsonDocument::Compact);
+    static quint64 highlightKey(const QJsonObject &ref) {
+        const auto category=ref.value("category").toString();
+        const int index=ref.value("index").toInt(-1);
+        const int kind=category=="traces"?1:category=="arcs"?2:category=="areas"?3:
+                       category=="pads"?4:category=="vias"?5:category=="pins"?6:0;
+        return kind>0 && index>=0 ? (quint64(kind)<<32)|quint64(index) : 0;
     }
     void clearNetArtwork() {
         highlightMatchedRefs_.clear();
@@ -279,9 +284,11 @@ class F0031NativePanel final : public QWidget {
             const auto key=highlightKey(ref);
             const auto found=highlightArtworkIndex_.constFind(key);
             if(found==highlightArtworkIndex_.constEnd())continue;
-            if(highlightMatchedRefs_.contains(key))return false;
+            // The integer index accelerates lookup only. Full reference equality
+            // remains mandatory; a conflicting ObjectId is never a missing item.
+            if(found.value().reference!=ref || highlightMatchedRefs_.contains(key))return false;
             highlightMatchedRefs_.insert(key);
-            highlightStaged_.append(found.value());
+            highlightStaged_.append(found.value().items);
             if(highlightStaged_.size()>10000)return false;
         }
         return true;
@@ -292,7 +299,7 @@ class F0031NativePanel final : public QWidget {
             const auto found=highlightArtworkIndex_.constFind(ref);
             if(found==highlightArtworkIndex_.constEnd())continue;
             bool shown=false;
-            for(auto *item:found.value()) {
+            for(auto *item:found.value().items) {
                 if(item->isVisible()) {shown=true;++primitives;}
             }
             if(shown)++visible;
@@ -717,8 +724,13 @@ class F0031NativePanel final : public QWidget {
         for(auto *item:staged) {
             scene->addItem(item);
             const auto ref=item->data(2).value<QJsonObject>();
-            if(ref.value("id").isObject() && ref.value("index").toInt(-1)>=0)
-                stagedHighlightArtworkIndex_[highlightKey(ref)].append(item);
+            const auto key=highlightKey(ref);
+            if(key!=0 && ref.value("id").isObject()) {
+                auto &entry=stagedHighlightArtworkIndex_[key];
+                if(entry.items.isEmpty())entry.reference=ref;
+                else if(entry.reference!=ref)entry.reference=QJsonObject();
+                entry.items.append(item);
+            }
             stagedBounds_=stagedBounds_.united(item->sceneBoundingRect());
             if(stagedOverviewState_)stagedOverviewItems_.append(item);
         }

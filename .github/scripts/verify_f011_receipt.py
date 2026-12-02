@@ -134,6 +134,8 @@ def main() -> None:
         "duplicate_latest_nonmember_multi_primitive": True,
         "cancel": True, "timeout": True, "crash": True,
         "close_reopen": True, "unchanged_sha": True,
+        "file_replacement": ("DENIED_BY_READ_GUARD" if data["host_os"] == "windows"
+                             else "INVALIDATED_ON_REPLACE"),
     }, data["f015_lifecycle"]
     print("F015 bounded Native Net Highlight receipt verified")
     print("F014 exact-head distinct-Net search performance and lifecycle receipt verified")

@@ -617,6 +617,11 @@ pub(super) fn run(args: &[OsString]) -> Result<(), String> {
             .or_else(|| frame.get("selection").filter(|v| !v.is_null()))
             .map(Value::to_string);
         let net_reference = frame.get("net_reference");
+        let highlight_batch = match frame.get("highlight_batch") {
+            None => false,
+            Some(Value::Bool(true)) if net_reference.is_some() => true,
+            _ => return Err("BSI_F015_BATCH_REQUEST".into()),
+        };
         if let Some(reference) = net_reference {
             let parent = reference["index"]
                 .as_u64()
@@ -673,15 +678,44 @@ pub(super) fn run(args: &[OsString]) -> Result<(), String> {
                 selection.as_deref(),
             )?
         };
-        if stamp(path)? != initial {
-            return Err("BSI_SOURCE_CHANGED".into());
-        }
         if let Some(reference) = net_reference {
             result["net_reference"] = reference.clone();
         }
         result["session"] = json!(session);
         result["document"] = json!(document);
         result["generation"] = json!(generation);
+        // F015: group at most two existing logical membership pages in a
+        // single bounded response. Each page retains its 128-row ceiling;
+        // long IDs fall back to a single page, never truncate membership.
+        // This removes one cross-process round trip without caching results.
+        if highlight_batch {
+            if let Some(next_offset) = result["next"].as_u64() {
+                let next_offset =
+                    usize::try_from(next_offset).map_err(|_| "BSI_F015_BATCH_OFFSET")?;
+                let (total, rows) = index
+                    .member_page(category, next_offset, limit)?
+                    .ok_or("BSI_F015_BATCH_CATEGORY")?;
+                let end = next_offset + rows.len();
+                result["following"] = json!({"offset":next_offset,"total":total,
+                    "next":if end < total { Some(end) } else { None },"rows":rows});
+                let encoded = result.to_string();
+                if encoded.len() + 1 < MAX_RESPONSE {
+                    if stamp(path)? != initial {
+                        return Err("BSI_SOURCE_CHANGED".into());
+                    }
+                    writeln!(output, "{encoded}").map_err(|_| "BSI_F013_WRITE")?;
+                    output.flush().map_err(|_| "BSI_F013_WRITE")?;
+                    continue;
+                }
+                result
+                    .as_object_mut()
+                    .ok_or("BSI_F015_BATCH_RECEIPT")?
+                    .remove("following");
+            }
+        }
+        if stamp(path)? != initial {
+            return Err("BSI_SOURCE_CHANGED".into());
+        }
         send(&mut output, &result)?;
     }
     Ok(())

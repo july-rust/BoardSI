@@ -350,6 +350,60 @@ fn independent_sql_membership_oracle_and_mixed_geometry() {
             assert_eq!(id["part"], expected_net_id.2);
         }
     }
+    // A grouped F015 frame preserves two independent bounded logical pages.
+    let net_reference = json!({"category":"nets","index":parent,"id":{
+        "source_index":0,"kind":expected_net_id.0,
+        "source_object":expected_net_id.1,"part":expected_net_id.2}});
+    let mut grouped = BTreeSet::new();
+    let mut offset = 0;
+    loop {
+        sequence += 1;
+        let request = format!("{sequence:032x}");
+        let frame = json!({"protocol":"BSI_NATIVE_SESSION_V1","session":session,
+            "document":document,"generation":generation,"sha256":digest,"request":request,
+            "action":"query","category":category,"offset":offset,"limit":1,
+            "net_reference":net_reference,"highlight_batch":true});
+        writeln!(input, "{frame}").unwrap();
+        input.flush().unwrap();
+        let reply = read();
+        assert_eq!(reply["request"], request);
+        assert_eq!(reply["net_reference"], net_reference);
+        assert_eq!(reply["offset"], offset);
+        assert_eq!(reply["total"], expected.len());
+        let following = &reply["following"];
+        if offset == 0 {
+            assert_eq!(reply["next"], 1);
+            assert_eq!(following["offset"], 1);
+            assert_eq!(following["total"], expected.len());
+            assert_eq!(following["next"], 2);
+        } else {
+            assert!(following.is_null());
+        }
+        for page in [&reply, following] {
+            if page.is_null() {
+                continue;
+            }
+            let rows = page["rows"].as_array().unwrap();
+            assert_eq!(rows.len(), 1);
+            let id = &rows[0]["reference"]["id"];
+            assert_eq!(id["source_index"], 0);
+            assert!(grouped.insert((
+                id["kind"].as_str().unwrap().to_owned(),
+                id["source_object"].as_str().unwrap().to_owned(),
+                id["part"].as_str().unwrap().to_owned(),
+            )));
+        }
+        let next = if following.is_null() {
+            &reply["next"]
+        } else {
+            &following["next"]
+        };
+        if next.is_null() {
+            break;
+        }
+        offset = next.as_u64().unwrap() as usize;
+    }
+    assert_eq!(grouped, expected);
     drop(input);
     assert!(child.wait().unwrap().success());
     drop(conn);
@@ -531,6 +585,8 @@ fn f014_duplicate_unicode_pagination_and_invalid_search_frames() {
         assert_eq!(id["part"], expected[0].2);
     }
     drop(conn);
+    let mut bad_batch = frame("exact", "DUP", 0, 1);
+    bad_batch["highlight_batch"] = json!(true);
     let mut bad_net_ref = member_frame(&duplicate_refs[0], 0);
     bad_net_ref["net_reference"]["id"] = duplicate_refs[1]["id"].clone();
     let mut bad_net_category = member_frame(&duplicate_refs[0], 0);
@@ -547,6 +603,7 @@ fn f014_duplicate_unicode_pagination_and_invalid_search_frames() {
         frame("exact", "DUP", 0, 129),
         bad_net_ref,
         bad_net_category,
+        bad_batch,
     ] {
         let mut child = spawn();
         let mut input = child.stdin.take().unwrap();

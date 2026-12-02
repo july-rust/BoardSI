@@ -756,9 +756,13 @@ static int runF011LargeArtworkSelftest(const QString &nativeBinary) {
                 QElapsedTimer clock;clock.start();
                 searchText->setText("CLK");searchMode->setCurrentIndex(searchMode->findData("exact"));search->click();
                 if(!wait([&]{return query->isEnabled();},maxGap,maxBytes,rss,qtRss,clock) ||
-                   fields->topLevelItemCount()!=1)return 1;
+                   fields->topLevelItemCount()!=1) {
+                    qWarning().noquote()<<"F015 initial search"<<count<<status->text();return 1;
+                }
                 fields->setCurrentItem(fields->topLevelItem(0));
-                if(!highlight->isEnabled())return 1;
+                if(!highlight->isEnabled()) {
+                    qWarning().noquote()<<"F015 initial button"<<count<<status->text();return 1;
+                }
                 if(count==100000) {
                     highlight->click();
                     if(!highlightStatus->text().startsWith("NOT_RENDERED") ||
@@ -775,7 +779,9 @@ static int runF011LargeArtworkSelftest(const QString &nativeBinary) {
                     QVector<qint64> times;QJsonArray samples;
                     maxGap=0;maxBytes=0;rss=0;qtRss=0;
                     for(int n=0;n<30;++n) {
-                        if(!highlight->isEnabled())return 1;
+                        if(!highlight->isEnabled()) {
+                            qWarning().noquote()<<"F015 repeat button"<<count<<n<<highlightStatus->text();return 1;
+                        }
                         nativeView->resetPaintTiming();
                         clock.restart();highlight->click();
                         if(!wait([&]{return fitNet->isEnabled() && nativeView->netHighlightPaintedForTest();},
@@ -792,27 +798,40 @@ static int runF011LargeArtworkSelftest(const QString &nativeBinary) {
                             observed.insert(id.value("kind").toString()+"/"+id.value("source_object").toString());
                         }
                         if(observed!=expected || nativeView->netHighlightForTest().size()!=count ||
-                           !highlightStatus->text().contains(QString("Stored members %1").arg(count)))return 1;
+                           !highlightStatus->text().contains(QString("Stored members %1").arg(count))) {
+                            qWarning().noquote()<<"F015 exact oracle"<<count<<n<<observed.size()<<highlightStatus->text();return 1;
+                        }
                         clearHighlight->click();
                         if(!nativeView->netHighlightForTest().isEmpty() || fitNet->isEnabled())return 1;
                     }
                     clock.restart();highlight->click();
-                    if(!wait([&]{return fitNet->isEnabled();},maxGap,maxBytes,rss,qtRss,clock))return 1;
+                    if(!wait([&]{return fitNet->isEnabled() && nativeView->netHighlightPaintedForTest();},
+                             maxGap,maxBytes,rss,qtRss,clock)) {
+                        qWarning().noquote()<<"F015 pre-fit wait"<<count<<highlightStatus->text();return 1;
+                    }
                     fitNet->click();
                     const auto fitted=view->mapToScene(view->viewport()->rect()).boundingRect();
-                    for(auto *item:nativeView->netHighlightForTest())
-                        if(item->isVisible() && !fitted.contains(item->sceneBoundingRect()))return 1;
+                    for(auto *item:nativeView->netHighlightForTest()) {
+                        if(item->isVisible() && !fitted.contains(item->sceneBoundingRect())) {
+                            qWarning().noquote()<<"F015 fit containment"<<count<<fitted<<item->sceneBoundingRect()
+                                <<view->viewport()->size()<<highlightStatus->text();return 1;
+                        }
+                    }
                     // Hide front traces while vias remain visible on both layers.
                     const int back=filter->findText("B.Cu");
                     if(back<0)return 1;
                     filter->setCurrentIndex(back);
-                    if(!highlightStatus->text().contains(QString("highlighted primitives %1").arg(viaIds.size())))return 1;
+                    if(!highlightStatus->text().contains(QString("highlighted primitives %1").arg(viaIds.size()))) {
+                        qWarning().noquote()<<"F015 hidden layer count"<<count<<highlightStatus->text();return 1;
+                    }
                     filter->setCurrentIndex(0);
                     clearHighlight->click();
                     // A clear immediately after request must suppress the late receipt.
                     clock.restart();highlight->click();clearHighlight->click();
                     if(!wait([&]{return query->isEnabled();},maxGap,maxBytes,rss,qtRss,clock) ||
-                       !nativeView->netHighlightForTest().isEmpty() || fitNet->isEnabled())return 1;
+                       !nativeView->netHighlightForTest().isEmpty() || fitNet->isEnabled()) {
+                        qWarning().noquote()<<"F015 in-flight clear"<<count<<highlightStatus->text();return 1;
+                    }
                     QFile afterFile(file);
                     if(!afterFile.open(QIODevice::ReadOnly))return 1;
                     QCryptographicHash afterHash(QCryptographicHash::Sha256);
@@ -1397,6 +1416,24 @@ static int runF011LargeArtworkSelftest(const QString &nativeBinary) {
         f015Lifecycle["close_reopen"]=true;
         if(digestOf()!=digest)return 1;
         f015Lifecycle["unchanged_sha"]=true;
+        // A same-content file replacement is still a different file identity.
+        // Windows holds an actual deny-write/delete handle; Unix must reject
+        // the replacement and clear the already published highlight.
+        const auto displaced=dir.filePath("f015-displaced.bsi");
+#ifdef Q_OS_WIN
+        if(QFile::rename(file,displaced) || digestOf()!=digest || !exact("a",2)) {
+            qWarning().noquote()<<"F015 Windows read guard did not preserve snapshot";return 1;
+        }
+        f015Lifecycle["file_replacement"]="DENIED_BY_READ_GUARD";
+#else
+        if(!QFile::rename(file,displaced) || !QFile::copy(displaced,file) || digestOf()!=digest ||
+           !until([&]{return !search->isEnabled() && empty();})) {
+            qWarning().noquote()<<"F015 file replacement did not invalidate Highlight"<<status->text();return 1;
+        }
+        panel->forget();
+        if(!until([&]{return inspector->inspectionIdleForTest();}) || !open() || !retry())return 1;
+        f015Lifecycle["file_replacement"]="INVALIDATED_ON_REPLACE";
+#endif
     }
     panel->forget();
     const QJsonObject evidence{{"schema","boardsi-f011-qualification-v1"},{"pass",true},
