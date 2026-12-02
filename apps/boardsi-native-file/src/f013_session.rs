@@ -299,6 +299,65 @@ impl<'a> ObjectIndex<'a> {
         Ok(Some((members.len(), rows)))
     }
 
+    // Compact transport only for F015. Every row preserves the canonical
+    // source index, kind (via category), object index, source object and part.
+    // No stored membership is skipped and no previous result is cached.
+    fn highlight_pages(
+        &self,
+        parent: usize,
+        offset: usize,
+        limit: usize,
+        budget: usize,
+    ) -> Result<(usize, Vec<Value>), String> {
+        let net = self.board.nets.get(parent).ok_or("BSI_F015_PARENT")?;
+        let members = self.nets.get(&net.meta.id).map_or(&[][..], Vec::as_slice);
+        if offset > members.len() || !(1..=128).contains(&limit) {
+            return Err("BSI_F015_PAGE".into());
+        }
+        let mut pages = Vec::new();
+        let mut position = offset;
+        let mut used = 0usize;
+        for _ in 0..8 {
+            let start = position;
+            let mut rows = Vec::new();
+            for &(category, index, id, basis) in members.iter().skip(position).take(limit) {
+                let source_index = self
+                    .board
+                    .sources
+                    .iter()
+                    .position(|source| source.id == id.source)
+                    .ok_or("BSI_F015_SOURCE")?;
+                if basis != "stored_net" {
+                    return Err("BSI_F015_BASIS".into());
+                }
+                let row = json!([category, index, source_index, id.source_object, id.part]);
+                let size = row.to_string().len() + 1;
+                if size > 32_000 {
+                    return Err("BSI_F015_ROW_LIMIT".into());
+                }
+                if used + size > budget {
+                    break;
+                }
+                used += size;
+                rows.push(row);
+                position += 1;
+            }
+            if rows.is_empty() && start < members.len() {
+                if pages.is_empty() {
+                    return Err("BSI_F015_FRAME_LIMIT".into());
+                }
+                break;
+            }
+            pages.push(json!({"offset":start,"total":members.len(),
+                "next":if position < members.len() { Some(position) } else { None },
+                "rows":rows}));
+            if position == members.len() {
+                break;
+            }
+        }
+        Ok((members.len(), pages))
+    }
+
     fn lookup(&self, raw: &Value) -> Result<Value, String> {
         let source = raw["source_index"]
             .as_u64()
@@ -616,7 +675,51 @@ pub(super) fn run(args: &[OsString]) -> Result<(), String> {
             .as_ref()
             .or_else(|| frame.get("selection").filter(|v| !v.is_null()))
             .map(Value::to_string);
-        let mut result = if category == "net-search" {
+        let net_reference = frame.get("net_reference");
+        let highlight_batch = match frame.get("highlight_batch") {
+            None => false,
+            Some(Value::Bool(true)) if net_reference.is_some() => true,
+            _ => return Err("BSI_F015_BATCH_REQUEST".into()),
+        };
+        if let Some(reference) = net_reference {
+            let parent = reference["index"]
+                .as_u64()
+                .and_then(|v| usize::try_from(v).ok())
+                .ok_or("BSI_F015_NET_REFERENCE")?;
+            let net = index
+                .board
+                .nets
+                .get(parent)
+                .ok_or("BSI_F015_NET_REFERENCE")?;
+            if *reference
+                != super::f012_inspection::artwork_ref(index.board, "nets", parent, &net.meta.id)
+                || category != format!("net-members:{parent}")
+                || selection.is_some()
+                || direct.is_some()
+            {
+                return Err("BSI_F015_NET_REFERENCE".into());
+            }
+        }
+        let mut result = if highlight_batch {
+            let reference = net_reference.ok_or("BSI_F015_NET_REFERENCE")?;
+            let parent = reference["index"]
+                .as_u64()
+                .and_then(|v| usize::try_from(v).ok())
+                .ok_or("BSI_F015_PARENT")?;
+            // Reserve the actual echoed reference and 4096 bytes for all
+            // page/envelope fields. send() independently enforces the cap.
+            let budget = MAX_RESPONSE
+                .checked_sub(reference.to_string().len() + 4096)
+                .ok_or("BSI_F015_FRAME_LIMIT")?;
+            let (total, pages) = index.highlight_pages(parent, offset, limit, budget)?;
+            let mut pages = pages.into_iter();
+            let first = pages.next().ok_or("BSI_F015_PAGE")?;
+            json!({"protocol":"BSI_NATIVE_INSPECT_V1","request":request,
+                "sha256":digest,"category":category,"offset":offset,"total":total,
+                "next":first["next"],"selection":null,"rows":first["rows"],
+                "encoding":"BSI_F015_COMPACT_V1","following":pages.collect::<Vec<_>>(),
+                "physical_si":"NOT_RUN","physical_contact":"NOT_VERIFIED"})
+        } else if category == "net-search" {
             if selection.is_some() || direct.is_some() {
                 return Err("BSI_F014_SEARCH_SELECTION".into());
             }
@@ -653,12 +756,15 @@ pub(super) fn run(args: &[OsString]) -> Result<(), String> {
                 selection.as_deref(),
             )?
         };
-        if stamp(path)? != initial {
-            return Err("BSI_SOURCE_CHANGED".into());
+        if let Some(reference) = net_reference {
+            result["net_reference"] = reference.clone();
         }
         result["session"] = json!(session);
         result["document"] = json!(document);
         result["generation"] = json!(generation);
+        if stamp(path)? != initial {
+            return Err("BSI_SOURCE_CHANGED".into());
+        }
         send(&mut output, &result)?;
     }
     Ok(())

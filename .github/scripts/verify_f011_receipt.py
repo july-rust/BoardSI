@@ -115,6 +115,30 @@ def main() -> None:
         "cancel": True, "timeout": True, "crash": True,
         "close_reopen": True, "unchanged_sha": True,
     }, data["f014_lifecycle"]
+    highlights = data["f015_highlight"]
+    assert [(r["count"], r["samples"]) for r in highlights] == [
+        (10000, 30), (128, 30), (1000, 30)
+    ], highlights
+    for r in highlights:
+        timings = sorted(r["warm_ms"])
+        assert len(timings) == 30 and all(t >= 0 for t in timings), r
+        assert r["p95_ms"] == timings[28] <= 500, r
+        assert r["maximum_ms"] == timings[-1] <= 1000, r
+        assert 0 <= r["max_timer_gap_ms"] <= 100, r
+        assert 0 < r["max_response_bytes"] < 60000, r
+        assert 0 < r["worker_sampled_rss_bytes"] <= 1073741824, r
+        assert 0 < r["qt_peak_or_sampled_rss_bytes"] <= 1073741824, r
+        assert r["same_worker"] is True and r["exact_oracle"] is True, r
+        assert r["unchanged_sha"] is True, r
+    assert data["f015_lifecycle"] == {
+        "duplicate_latest_nonmember_multi_primitive": True,
+        "queued_selection_invalidation": True,
+        "cancel": True, "timeout": True, "crash": True,
+        "close_reopen": True, "unchanged_sha": True,
+        "file_replacement": ("DENIED_BY_READ_GUARD" if data["host_os"] == "windows"
+                             else "INVALIDATED_ON_REPLACE"),
+    }, data["f015_lifecycle"]
+    print("F015 bounded Native Net Highlight receipt verified")
     print("F014 exact-head distinct-Net search performance and lifecycle receipt verified")
     print("F013 exact-head cold/warm and lifecycle receipt verified")
     print("F011 exact-head durable qualification receipt verified")

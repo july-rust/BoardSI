@@ -500,6 +500,68 @@ fn run() -> Result<Value, String> {
             std::thread::park();
         }
     }
+    // F015 synthetic duplicate-name and multi-primitive oracle. No CAD
+    // dialect or on-disk format extension; only qualification builds expose it.
+    #[cfg(feature = "f0031-qualification")]
+    if args.len() == 2 && arg_text(&args, 0)? == "f015-seed" {
+        let path = arg_path(&args, 1)?;
+        let template = br#"(kicad_pcb (version 20241229) (generator "F015 synthetic fixture")
+          (layers (0 "F.Cu" signal) (2 "B.Cu" signal))
+          (net 0 "") (net 1 "CLK")
+          (segment (start 0 0) (end 1 0) (width 0.1)
+           (layer "F.Cu") (net 1)
+           (uuid "223e4567-e89b-12d3-a456-426614174000")))"#;
+        let mut board = boardsi_import::kicad9_source::into_native_canonical(template)
+            .map_err(|e| format!("BSI_F015_FIXTURE_TEMPLATE:{}", e.code))?;
+        let net_template = board
+            .nets
+            .iter()
+            .find(|n| n.name == "CLK")
+            .ok_or_else(|| fail("BSI_F015_FIXTURE_NET"))?
+            .clone();
+        let trace_template = board
+            .traces
+            .first()
+            .ok_or_else(|| fail("BSI_F015_FIXTURE_TRACE"))?
+            .clone();
+        let back = board
+            .stackup
+            .layers
+            .iter()
+            .find(|l| l.name == "B.Cu")
+            .ok_or_else(|| fail("BSI_F015_FIXTURE_LAYER"))?
+            .meta
+            .id
+            .clone();
+        for suffix in ["a", "b"] {
+            let mut net = net_template.clone();
+            net.meta.id.source_object = format!("f015-net-{suffix}");
+            net.name = "DUP".into();
+            let mut trace = trace_template.clone();
+            trace.meta.id.source_object = format!("f015-trace-{suffix}");
+            trace.net = Some(net.meta.id.clone());
+            let y = if suffix == "a" { 2_000_000 } else { 4_000_000 };
+            trace.centreline[0].ticks[1] = y;
+            trace.centreline[1].ticks[1] = y;
+            if suffix == "a" {
+                let mut third = trace.centreline[1].clone();
+                third.ticks[1] += 1_000_000;
+                trace.centreline.push(third);
+            } else {
+                trace.layer = back.clone();
+            }
+            board.nets.push(net);
+            board.traces.push(trace);
+        }
+        let mut unowned = trace_template;
+        unowned.meta.id.source_object = "f015-trace-unowned".into();
+        unowned.net = None;
+        unowned.centreline[0].ticks[1] = 6_000_000;
+        unowned.centreline[1].ticks[1] = 6_000_000;
+        board.traces.push(unowned);
+        save(&path, &board).map_err(native_error)?;
+        return receipt("f015-seed", &path, false);
+    }
     // CI-only deterministic Native fixture, not a CAD parser expansion or
     // vendor-source claim. The source adapter supplies a small valid template;
     // synthetic copies deliberately exercise the persistence/display path.

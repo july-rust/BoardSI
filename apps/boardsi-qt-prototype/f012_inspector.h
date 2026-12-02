@@ -52,6 +52,83 @@ class F012Inspector final : public QWidget {
     QLabel *navigationStatus_;
     QString activeSearchText_, activeSearchMode_, pendingSearchText_, pendingSearchMode_;
     std::function<QString(const QJsonObject &)> navigateObject_;
+    QPushButton *highlight_, *fitNet_, *clearHighlight_;
+    QLabel *highlightStatus_;
+    QJsonObject pendingHighlight_, highlightRequest_, committedHighlight_;
+    QString highlightName_, pendingHighlightName_;
+    int highlightTotal_=-1, savedSearchOffset_=0, savedSearchNext_=-1;
+    int highlightLastCategory_=-1, highlightLastIndex_=-1;
+    qsizetype highlightMaxBytes_=0;
+    bool highlightCommitted_=false;
+    std::function<bool()> beginHighlight_;
+    std::function<bool(const QJsonArray &)> appendHighlight_;
+    std::function<QString(int)> commitHighlight_;
+    std::function<void()> clearHighlightArtwork_;
+    std::function<bool()> fitHighlight_;
+    void clearNetHighlight() {
+        pendingHighlight_=QJsonObject();pendingHighlightName_.clear();
+        if(!highlightRequest_.isEmpty() && completing_)valid_=false;
+        highlightCommitted_=false;committedHighlight_=QJsonObject();highlightTotal_=-1;
+        if(clearHighlightArtwork_)clearHighlightArtwork_();
+        highlightStatus_->clear();
+    }
+    void restoreSearchPage() {
+        if(highlightRequest_.isEmpty())return;
+        highlightRequest_=QJsonObject();
+        category_="net-search";offset_=savedSearchOffset_;
+        nextOffset_=fields_->topLevelItemCount()>0?savedSearchNext_:-1;
+    }
+    QJsonObject selectedNet() const {
+        if(categoryBox_->currentData()!="net-search" || publishing_ ||
+           (category_!="net-search" && highlightRequest_.isEmpty()))return {};
+        const auto *item=fields_->currentItem();
+        if(!item)return {};
+        const auto ref=item->data(0,Qt::UserRole).value<QJsonObject>();
+        return ref.value("category")=="nets" && ref.value("id").toObject().value("kind")=="Net"
+            && ref.value("index").toInt(-1)>=0 ? ref : QJsonObject();
+    }
+    void startHighlight() {
+        if(completing_ || stopping_ || pendingHighlight_.isEmpty() ||
+           path_.isEmpty() || changed_ || suspended_)return;
+        const auto ref=pendingHighlight_;
+        if(ref!=selectedNet()) {clearNetHighlight();controls();return;}
+        const auto id=ref.value("id").toObject();
+        highlightName_=pendingHighlightName_+QString(" [Net #%1 / source %2 / %3 / %4]")
+            .arg(ref.value("index").toInt()).arg(id.value("source_index").toInt(-1))
+            .arg(id.value("source_object").toString(),id.value("part").toString());
+        pendingHighlight_=QJsonObject();pendingHighlightName_.clear();
+        highlightTotal_=-1;highlightCommitted_=false;
+        highlightLastCategory_=-1;highlightLastIndex_=-1;highlightMaxBytes_=0;
+        if(!beginHighlight_ || !beginHighlight_()) {
+            highlightStatus_->setText("NOT_RENDERED / no accepted Artwork; use stored membership inspection");
+            controls();return;
+        }
+        savedSearchOffset_=offset_;savedSearchNext_=nextOffset_;
+        highlightRequest_=ref;
+        selection_=QJsonObject();offset_=0;nextOffset_=-1;
+        category_="net-members:"+QString::number(ref.value("index").toInt());
+        request_=QUuid::createUuid().toString(QUuid::Id128);
+        valid_=true;completing_=true;output_.clear();
+        highlightStatus_->setText("RUNNING / stored Net membership");
+        timeout_.start(timeoutMs_);
+#ifdef BOARDSI_RUNTIME_TEST
+        if(ready_ && qEnvironmentVariable("BOARDSI_F012_QUAL_MODE")=="pause-before-inspect") {
+            restartForFault_=true;stopping_=true;ready_=false;worker_->kill();
+        } else
+#endif
+        if(ready_ && worker_->state()==QProcess::Running)sendPage();
+        else launchSession();
+        controls();
+    }
+    void queueHighlight() {
+        const auto ref=selectedNet();
+        if(ref.isEmpty())return;
+        const auto name=fields_->currentItem()->text(1);
+        clearNetHighlight();
+        pendingHighlight_=ref;pendingHighlightName_=name;
+        if(!completing_)startHighlight();
+        controls();
+    }
     QPlainTextEdit *details_;
     QTreeWidget *fields_;
     QSpinBox *parentIndex_, *childIndex_, *startIndex_;
@@ -202,8 +279,13 @@ class F012Inspector final : public QWidget {
         netSearchMode_->setEnabled(searchable);
         netSearch_->setEnabled(searchable);
         netClear_->setEnabled(searchable);
+        highlight_->setEnabled(searchable && (!busy || !highlightRequest_.isEmpty()) && !selectedNet().isEmpty());
+        fitNet_->setEnabled(searchable && highlightCommitted_ && !committedHighlight_.isEmpty() &&
+                            selectedNet()==committedHighlight_);
+        clearHighlight_->setEnabled(searchable && (highlightCommitted_ || !highlightRequest_.isEmpty() || !pendingHighlight_.isEmpty()));
     }
     void invalidate() {
+        clearNetHighlight();restoreSearchPage();
         pendingSearchText_.clear();pendingSearchMode_.clear();
         abortPublication();
         valid_=false;ready_=false;restartForFault_=false;
@@ -230,6 +312,10 @@ class F012Inspector final : public QWidget {
                           {"document",document_},{"generation",generation_},{"sha256",digest_},{"request",request_},{"action","query"},
                           {"category",category_},{"offset",offset_},
                           {"limit",selection_.isEmpty()?128:1}};
+        if(!highlightRequest_.isEmpty()) {
+            frame.insert("net_reference",highlightRequest_);
+            frame.insert("highlight_batch",true);
+        }
         if(category_=="net-search") {
             frame.insert("search_text",activeSearchText_);
             frame.insert("search_mode",activeSearchMode_);
@@ -322,6 +408,9 @@ class F012Inspector final : public QWidget {
            result.value("document")!=document_ || result.value("generation")!=generation_ ||
            result.value("request")!=request_ || result.value("sha256")!=digest_ ||
            result.value("category")!=category_ || result.value("offset").toInt(-1)!=offset_ ||
+           (!highlightRequest_.isEmpty() && result.value("net_reference").toObject()!=highlightRequest_) ||
+           (highlightRequest_.isEmpty() ? (result.contains("following") || result.contains("encoding")) :
+                result.value("encoding")!="BSI_F015_COMPACT_V1") ||
            (category_=="net-search" &&
              (result.value("search_text")!=activeSearchText_ ||
               result.value("search_mode")!=activeSearchMode_)) ||
@@ -333,7 +422,7 @@ class F012Inspector final : public QWidget {
            (end==total && !next.isNull())) {
             failSession("FAILED / native inspection receipt rejected");return;
         }
-        for(const auto &row:rows.toArray()) {
+        if(highlightRequest_.isEmpty())for(const auto &row:rows.toArray()) {
             const auto object=row.toObject();
             const auto reference=object.value("reference").toObject();
             if(!row.isObject() ||
@@ -345,6 +434,76 @@ class F012Inspector final : public QWidget {
                 failSession("FAILED / invalid inspection row");return;
             }
         }
+        if(!highlightRequest_.isEmpty()) {
+            if(!accepted) {
+                restoreSearchPage();timeout_.stop();
+                if(fields_->topLevelItemCount()==0)nextOffset_=-1;
+                startPendingSelection();controls();return;
+            }
+            QJsonArray memberRows;
+            int memberEnd=offset_;
+            const QStringList categories={"traces","arcs","areas","pads","vias","pins"};
+            const QStringList kinds={"Trace","Arc","Area","Pad","Via","Pin"};
+            const auto decode=[&](const QJsonArray &compact) {
+                for(const auto &value:compact) {
+                    const auto tuple=value.toArray();
+                    if(!value.isArray() || tuple.size()!=5 ||
+                       !tuple.at(0).isString() || !tuple.at(1).isDouble() ||
+                       !tuple.at(2).isDouble() || !tuple.at(3).isString() ||
+                       !tuple.at(4).isString())return false;
+                    const int category=categories.indexOf(tuple.at(0).toString());
+                    const int index=tuple.at(1).toInt(-1),sourceIndex=tuple.at(2).toInt(-1);
+                    if(category<0 || index<0 || sourceIndex<0 ||
+                       category<highlightLastCategory_ ||
+                       (category==highlightLastCategory_ && index<=highlightLastIndex_))return false;
+                    highlightLastCategory_=category;highlightLastIndex_=index;
+                    const QJsonObject id{{"source_index",sourceIndex},{"kind",kinds.at(category)},
+                        {"source_object",tuple.at(3)},{"part",tuple.at(4)}};
+                    memberRows.append(QJsonObject{{"reference",QJsonObject{
+                        {"category",tuple.at(0)},{"index",index},{"id",id}}},
+                        {"basis","stored_net"},{"physical_contact","NOT_VERIFIED"}});
+                    ++memberEnd;
+                }
+                return true;
+            };
+            const auto following=result.value("following");
+            if(total>2000000 || !following.isArray() || following.toArray().size()>7 ||
+               !decode(rows.toArray())) {
+                failSession("FAILED / Net highlight compact receipt");return;
+            }
+            for(const auto &page:following.toArray()) {
+                const auto obj=page.toObject();
+                const auto extra=obj.value("rows");
+                const auto extraNext=obj.value("next");
+                const int extraSize=int(extra.toArray().size());
+                if(!page.isObject() || memberEnd>=total ||
+                   obj.value("offset").toInt(-1)!=memberEnd ||
+                   obj.value("total").toInt(-1)!=total || !extra.isArray() ||
+                   extraSize<1 || extraSize>128 || extraSize>total-memberEnd ||
+                   (memberEnd+extraSize<total && extraNext.toInt(-1)!=memberEnd+extraSize) ||
+                   (memberEnd+extraSize==total && !extraNext.isNull()) ||
+                   !decode(extra.toArray())) {
+                    failSession("FAILED / Net highlight grouped receipt");return;
+                }
+            }
+            highlightMaxBytes_=qMax(highlightMaxBytes_,lastBytes_);
+            if(total>2000000 || (highlightTotal_>=0 && total!=highlightTotal_) ||
+               !appendHighlight_ || !commitHighlight_ || !appendHighlight_(memberRows)) {
+                failSession("FAILED / Net highlight membership receipt");return;
+            }
+            highlightTotal_=total;
+            if(memberEnd<total) {
+                offset_=memberEnd;request_=QUuid::createUuid().toString(QUuid::Id128);
+                completing_=true;valid_=true;sendPage();controls();return;
+            }
+            if(selectedNet()!=highlightRequest_) {
+                clearNetHighlight();restoreSearchPage();timeout_.stop();controls();return;
+            }
+            timeout_.stop();committedHighlight_=highlightRequest_;restoreSearchPage();
+            highlightCommitted_=true;
+            highlightStatus_->setText(highlightName_+" / "+commitHighlight_(total));
+            controls();return;
+        }
         if(!accepted) {timeout_.stop();startPendingSelection();controls();return;}
         nextOffset_=selection_.isEmpty() && end<total?end:-1;
         const QString label=category_=="net-search" ?
@@ -355,6 +514,7 @@ class F012Inspector final : public QWidget {
     }
     void queueNetSearch() {
         if(path_.isEmpty() || changed_ || suspended_ || stopping_)return;
+        clearNetHighlight();
         const auto text=netSearchText_->text();
         pendingSearchText_.clear();pendingSearchMode_.clear();
         pendingSelection_=QJsonObject();nextOffset_=-1;clearDetails();
@@ -375,6 +535,7 @@ class F012Inspector final : public QWidget {
             categoryBox_->setCurrentIndex(categoryBox_->findData("net-search"));
             startPage(0);return;
         }
+        if(!pendingHighlight_.isEmpty()) {startHighlight();return;}
         if(pendingSelection_.isEmpty())return;
         const auto ref=pendingSelection_;
         pendingSelection_=QJsonObject();
@@ -400,6 +561,7 @@ class F012Inspector final : public QWidget {
             abortPublication();
             restartForFault_=false;completing_=false;valid_=false;timeout_.stop();
             if(!expected) {
+                clearNetHighlight();restoreSearchPage();
                 clearDetails();nextOffset_=-1;
                 status_->setText("FAILED / inspection session stopped");
             }
@@ -499,6 +661,18 @@ public:
         navigationStatus_=new QLabel(this);
         navigationStatus_->setObjectName("f014NavigationStatus");
         navigationStatus_->setWordWrap(true);
+        highlight_=new QPushButton("Highlight Net",this);
+        highlight_->setObjectName("f015HighlightNet");
+        fitNet_=new QPushButton("Fit Selected Net",this);
+        fitNet_->setObjectName("f015FitNet");
+        clearHighlight_=new QPushButton("Clear Highlight",this);
+        clearHighlight_->setObjectName("f015ClearHighlight");
+        highlightStatus_=new QLabel(this);
+        highlightStatus_->setObjectName("f015HighlightStatus");
+        highlightStatus_->setWordWrap(true);
+        highlightStatus_->setTextFormat(Qt::PlainText);
+        auto *highlightBar=new QHBoxLayout;
+        highlightBar->addWidget(highlight_);highlightBar->addWidget(fitNet_);highlightBar->addWidget(clearHighlight_);
         searchBar->addWidget(netSearchText_,1);searchBar->addWidget(netSearchMode_);
         searchBar->addWidget(netSearch_);searchBar->addWidget(netClear_);
         auto *tabs=new QTabWidget(this);
@@ -512,6 +686,23 @@ public:
         indices->addWidget(new QLabel("Start index",this));indices->addWidget(startIndex_);
         indices->addStretch();
         layout->addLayout(searchBar);
+        layout->addLayout(highlightBar);layout->addWidget(highlightStatus_);
+        connect(fields_,&QTreeWidget::currentItemChanged,this,[this]{
+            const auto ref=selectedNet();
+            // A different search row invalidates the old visual target. Object
+            // picking outside the search category remains independent.
+            if((!pendingHighlight_.isEmpty() && ref!=pendingHighlight_) ||
+               (!highlightRequest_.isEmpty() && ref!=highlightRequest_) ||
+               (!ref.isEmpty() && !committedHighlight_.isEmpty() && ref!=committedHighlight_))
+                clearNetHighlight();
+            controls();
+        });
+        connect(highlight_,&QPushButton::clicked,this,[this]{queueHighlight();});
+        connect(clearHighlight_,&QPushButton::clicked,this,[this]{clearNetHighlight();controls();});
+        connect(fitNet_,&QPushButton::clicked,this,[this]{
+            if(highlightCommitted_ && selectedNet()==committedHighlight_ && fitHighlight_ && !fitHighlight_())
+                highlightStatus_->setText(highlightName_+" / No visible stored Net Artwork to fit");
+        });
         layout->addLayout(bar);layout->addLayout(indices);layout->addWidget(status_);
         layout->addWidget(navigationStatus_);layout->addWidget(tabs);
         connect(netSearch_,&QPushButton::clicked,this,[this]{queueNetSearch();});
@@ -578,6 +769,7 @@ public:
     }
     ~F012Inspector() override {
         QObject::disconnect(worker_,nullptr,this,nullptr);
+        clearHighlightArtwork_={};
         invalidate();
     }
     bool workerStopping() const {return stopping_ && worker_->state()!=QProcess::NotRunning;}
@@ -594,12 +786,26 @@ public:
     void killInspectionWorkerForTest() {if(worker_->state()!=QProcess::NotRunning)worker_->kill();}
     bool inspectionIdleForTest() const {return !completing_ && worker_->state()==QProcess::NotRunning;}
     bool inspectionSessionReadyForTest() const {return ready_ && !changed_ && worker_->state()==QProcess::Running;}
+    qsizetype highlightMaxBytesForTest() const {return highlightMaxBytes_;}
 #endif
+    void setNetHighlightCallbacks(std::function<bool()> begin,
+                                  std::function<bool(const QJsonArray &)> append,
+                                  std::function<QString(int)> commit,
+                                  std::function<void()> clear,
+                                  std::function<bool()> fit) {
+        beginHighlight_=std::move(begin);appendHighlight_=std::move(append);
+        commitHighlight_=std::move(commit);clearHighlightArtwork_=std::move(clear);
+        fitHighlight_=std::move(fit);
+    }
+    void refreshHighlightStatus(const QString &message) {
+        if(highlightCommitted_)highlightStatus_->setText(highlightName_+" / "+message);
+    }
     void setObjectNavigation(std::function<QString(const QJsonObject &)> navigate) {
         navigateObject_=std::move(navigate);
     }
     void inspectSelection(const QJsonObject &selection) {
         if(path_.isEmpty() || changed_ || suspended_)return;
+        if(!highlightRequest_.isEmpty())clearNetHighlight();
         pendingSearchText_.clear();pendingSearchMode_.clear();
         // Every selection transition invalidates any superseded selection result,
         // including an empty or multi-selection. Keep at most the newest request.
@@ -618,6 +824,7 @@ public:
         controls();
     }
     void cancelSelection() {
+        clearNetHighlight();
         pendingSearchText_.clear();pendingSearchMode_.clear();
         pendingSelection_=QJsonObject();
         nextOffset_=-1;clearDetails();
@@ -633,6 +840,7 @@ public:
     }
     void adoptSession(QProcess *incoming,const QString &path,const QString &digest,
                       const QString &document,const QString &session,const QString &generation) {
+        clearNetHighlight();restoreSearchPage();
         abortPublication();
         pendingSelection_=QJsonObject();timeout_.stop();
         valid_=false;completing_=false;stopping_=false;restartForFault_=false;
