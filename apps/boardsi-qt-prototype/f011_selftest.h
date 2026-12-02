@@ -765,13 +765,43 @@ static int runF011LargeArtworkSelftest(const QString &nativeBinary) {
                        !navigation->text().startsWith("Selected stored object"))return 1;
                 } else if(!navigation->text().startsWith("NOT_RENDERED") ||
                           !view->scene()->selectedItems().isEmpty())return 1;
+                if(count==128) {
+                    // Hide the first stored Trace's actual layer and repeat
+                    // navigation. Inspection stays exact, no hidden selection.
+                    const auto selected=view->scene()->selectedItems();
+                    const auto actualLayer=selected.front()->data(0).toString();
+                    int other=-1;
+                    for(int k=1;k<filter->count();++k)
+                        if(filter->itemText(k)!=actualLayer) {other=k;break;}
+                    if(other<0)return 1;
+                    filter->setCurrentIndex(other);
+                    if(!waitSearch())return 1;
+                    searchText->setText("CLK");search->click();
+                    if(!waitSearch() || fields->topLevelItemCount()!=1)return 1;
+                    fields->itemDoubleClicked(fields->topLevelItem(0),0);
+                    if(!waitSearch() || fields->topLevelItemCount()==0)return 1;
+                    fields->itemDoubleClicked(fields->topLevelItem(0),0);
+                    if(!waitSearch() || !navigation->text().contains("hidden or unselectable") ||
+                       !view->scene()->selectedItems().isEmpty())return 1;
+                    filter->setCurrentIndex(0);
+                }
                 // Submit a second search before processing the first reply.
                 searchText->setText("CLK");search->click();
                 searchText->setText("absent-F014");search->click();
                 if(!waitSearch() || !status->text().startsWith("Net Search /") ||
                    QJsonDocument::fromJson(raw->toPlainText().toUtf8()).array().size()!=0)return 1;
+                // Clear during a live request, then wait for its stale reply.
+                searchText->setText("CLK");search->click();clear->click();
+                if(!waitSearch() || !raw->toPlainText().isEmpty() ||
+                   !searchText->text().isEmpty())return 1;
+                // Reject empty input without a reload, then recover.
+                search->click();
+                if(!status->text().contains("1–512 UTF-8 bytes") ||
+                   inspector->inspectionWorkerPidForTest()!=initialPid)return 1;
+                searchText->setText(QString(513,QChar('a')));search->click();
+                if(!status->text().contains("1–512 UTF-8 bytes") ||
+                   inspector->inspectionWorkerPidForTest()!=initialPid)return 1;
                 clear->click();
-                if(!raw->toPlainText().isEmpty() || !searchText->text().isEmpty())return 1;
                 {
                     const QSignalBlocker block(view->scene());
                     view->scene()->clearSelection();
