@@ -52,7 +52,7 @@ class F012Inspector final : public QWidget {
     QLabel *navigationStatus_;
     QString activeSearchText_, activeSearchMode_, pendingSearchText_, pendingSearchMode_;
     std::function<QString(const QJsonObject &)> navigateObject_;
-    QPushButton *highlight_, *fitNet_, *clearHighlight_;
+    QPushButton *highlight_, *fitNet_, *restoreNetView_, *clearHighlight_;
     QLabel *highlightStatus_;
     QJsonObject pendingHighlight_, highlightRequest_, committedHighlight_;
     QString highlightName_, pendingHighlightName_;
@@ -64,7 +64,8 @@ class F012Inspector final : public QWidget {
     std::function<bool(const QJsonArray &)> appendHighlight_;
     std::function<QString(int)> commitHighlight_;
     std::function<void()> clearHighlightArtwork_;
-    std::function<bool()> fitHighlight_;
+    std::function<bool()> fitHighlight_, canRestoreNetView_;
+    std::function<void()> restoreNetViewAction_;
     void clearNetHighlight() {
         pendingHighlight_=QJsonObject();pendingHighlightName_.clear();
         if(!highlightRequest_.isEmpty() && completing_)valid_=false;
@@ -280,8 +281,10 @@ class F012Inspector final : public QWidget {
         netSearch_->setEnabled(searchable);
         netClear_->setEnabled(searchable);
         highlight_->setEnabled(searchable && (!busy || !highlightRequest_.isEmpty()) && !selectedNet().isEmpty());
-        fitNet_->setEnabled(searchable && highlightCommitted_ && !committedHighlight_.isEmpty() &&
-                            selectedNet()==committedHighlight_);
+        const bool sameHighlight=searchable && highlightCommitted_ && !committedHighlight_.isEmpty() &&
+                                 selectedNet()==committedHighlight_;
+        fitNet_->setEnabled(sameHighlight);
+        restoreNetView_->setEnabled(sameHighlight && restoreNetViewAction_ && canRestoreNetView_ && canRestoreNetView_());
         clearHighlight_->setEnabled(searchable && (highlightCommitted_ || !highlightRequest_.isEmpty() || !pendingHighlight_.isEmpty()));
     }
     void invalidate() {
@@ -665,6 +668,9 @@ public:
         highlight_->setObjectName("f015HighlightNet");
         fitNet_=new QPushButton("Fit Selected Net",this);
         fitNet_->setObjectName("f015FitNet");
+        restoreNetView_=new QPushButton("Restore Pre-Fit View",this);
+        restoreNetView_->setObjectName("f016RestoreNetView");
+        restoreNetView_->setToolTip("Restore the zoom and center from before the first successful Fit for this highlight.");
         clearHighlight_=new QPushButton("Clear Highlight",this);
         clearHighlight_->setObjectName("f015ClearHighlight");
         highlightStatus_=new QLabel(this);
@@ -672,7 +678,8 @@ public:
         highlightStatus_->setWordWrap(true);
         highlightStatus_->setTextFormat(Qt::PlainText);
         auto *highlightBar=new QHBoxLayout;
-        highlightBar->addWidget(highlight_);highlightBar->addWidget(fitNet_);highlightBar->addWidget(clearHighlight_);
+        highlightBar->addWidget(highlight_);highlightBar->addWidget(fitNet_);
+        highlightBar->addWidget(restoreNetView_);highlightBar->addWidget(clearHighlight_);
         searchBar->addWidget(netSearchText_,1);searchBar->addWidget(netSearchMode_);
         searchBar->addWidget(netSearch_);searchBar->addWidget(netClear_);
         auto *tabs=new QTabWidget(this);
@@ -702,6 +709,13 @@ public:
         connect(fitNet_,&QPushButton::clicked,this,[this]{
             if(highlightCommitted_ && selectedNet()==committedHighlight_ && fitHighlight_ && !fitHighlight_())
                 highlightStatus_->setText(highlightName_+" / No visible stored Net Artwork to fit");
+            controls();
+        });
+        connect(restoreNetView_,&QPushButton::clicked,this,[this]{
+            if(!changed_ && !suspended_ && !stopping_ && highlightCommitted_ &&
+               selectedNet()==committedHighlight_ && canRestoreNetView_ && canRestoreNetView_() &&
+               restoreNetViewAction_)restoreNetViewAction_();
+            controls();
         });
         layout->addLayout(bar);layout->addLayout(indices);layout->addWidget(status_);
         layout->addWidget(navigationStatus_);layout->addWidget(tabs);
@@ -792,10 +806,14 @@ public:
                                   std::function<bool(const QJsonArray &)> append,
                                   std::function<QString(int)> commit,
                                   std::function<void()> clear,
-                                  std::function<bool()> fit) {
+                                  std::function<bool()> fit,
+                                  std::function<bool()> canRestore,
+                                  std::function<void()> restore) {
         beginHighlight_=std::move(begin);appendHighlight_=std::move(append);
         commitHighlight_=std::move(commit);clearHighlightArtwork_=std::move(clear);
         fitHighlight_=std::move(fit);
+        canRestoreNetView_=std::move(canRestore);restoreNetViewAction_=std::move(restore);
+        controls();
     }
     void refreshHighlightStatus(const QString &message) {
         if(highlightCommitted_)highlightStatus_->setText(highlightName_+" / "+message);
