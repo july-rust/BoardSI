@@ -132,6 +132,7 @@ def main() -> None:
         assert r["unchanged_sha"] is True, r
     assert data["f015_lifecycle"] == {
         "duplicate_latest_nonmember_multi_primitive": True,
+        "queued_selection_invalidation": True,
         "cancel": True, "timeout": True, "crash": True,
         "close_reopen": True, "unchanged_sha": True,
         "file_replacement": ("DENIED_BY_READ_GUARD" if data["host_os"] == "windows"

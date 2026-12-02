@@ -1379,6 +1379,27 @@ static int runF011LargeArtworkSelftest(const QString &nativeBinary) {
         if(!until([&]{return fitNet->isEnabled() && nativeView->netHighlightPaintedForTest();}) ||
            !exact("b",1))return 1;
         f015Lifecycle["duplicate_latest_nonmember_multi_primitive"]=true;
+        // A in flight -> queue B -> select A without another Highlight.
+        // No nested event processing between clicks: the old response cannot
+        // drain until the final selection has already invalidated queued B.
+        clearHighlight->click();
+        if(!findNet("a"))return 1;
+        highlight->click();
+        if(!findNet("b"))return 1;
+        highlight->click();
+        if(!findNet("a"))return 1;
+        if(!until([&]{return query->isEnabled();}) ||
+           !nativeView->netHighlightForTest().isEmpty() || fitNet->isEnabled() ||
+           !highlightStatus->text().isEmpty()) {
+            qWarning().noquote()<<"F015 stale queued target after A/B/A"<<highlightStatus->text();return 1;
+        }
+        // A cleared search-row selection must also suppress an in-flight reply.
+        highlight->click();
+        fields->setCurrentItem(nullptr);
+        if(!until([&]{return query->isEnabled();}) ||
+           !nativeView->netHighlightForTest().isEmpty() || fitNet->isEnabled())return 1;
+        if(!retry())return 1;
+        f015Lifecycle["queued_selection_invalidation"]=true;
         const auto pause=[&](const QString &tag) {
             if(!findNet("a"))return false;
             const auto marker=dir.filePath("f015-"+tag+".signal");

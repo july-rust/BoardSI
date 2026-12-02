@@ -91,6 +91,7 @@ class F012Inspector final : public QWidget {
         if(completing_ || stopping_ || pendingHighlight_.isEmpty() ||
            path_.isEmpty() || changed_ || suspended_)return;
         const auto ref=pendingHighlight_;
+        if(ref!=selectedNet()) {clearNetHighlight();controls();return;}
         const auto id=ref.value("id").toObject();
         highlightName_=pendingHighlightName_+QString(" [Net #%1 / source %2 / %3 / %4]")
             .arg(ref.value("index").toInt()).arg(id.value("source_index").toInt(-1))
@@ -495,6 +496,9 @@ class F012Inspector final : public QWidget {
                 offset_=memberEnd;request_=QUuid::createUuid().toString(QUuid::Id128);
                 completing_=true;valid_=true;sendPage();controls();return;
             }
+            if(selectedNet()!=highlightRequest_) {
+                clearNetHighlight();restoreSearchPage();timeout_.stop();controls();return;
+            }
             timeout_.stop();committedHighlight_=highlightRequest_;restoreSearchPage();
             highlightCommitted_=true;
             highlightStatus_->setText(highlightName_+" / "+commitHighlight_(total));
@@ -687,9 +691,9 @@ public:
             const auto ref=selectedNet();
             // A different search row invalidates the old visual target. Object
             // picking outside the search category remains independent.
-            if(!ref.isEmpty() &&
-               ((!committedHighlight_.isEmpty() && ref!=committedHighlight_) ||
-                (!highlightRequest_.isEmpty() && ref!=highlightRequest_)))
+            if((!pendingHighlight_.isEmpty() && ref!=pendingHighlight_) ||
+               (!highlightRequest_.isEmpty() && ref!=highlightRequest_) ||
+               (!ref.isEmpty() && !committedHighlight_.isEmpty() && ref!=committedHighlight_))
                 clearNetHighlight();
             controls();
         });
