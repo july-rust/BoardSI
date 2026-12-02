@@ -1,6 +1,6 @@
 # F_014 — Native .bsi Net Search and Object Navigation
 
-**Status: candidate implementation; qualification pending.** Baseline e31cfd7a52b1a2007f2421969f7c977353be26cf, F013 final receipt PR #684. This document records scope and intended tests, not passing evidence.
+**Status: candidate implementation; final exact-head qualification pending.** Baseline e31cfd7a52b1a2007f2421969f7c977353be26cf, F013 final receipt PR #684. This document records scope and intended tests, not passing evidence.
 
 ## Contract
 
@@ -13,13 +13,20 @@
 
 | Gate | Required evidence | Current status |
 |---|---|---|
-| Q01 | Exact/partial, no match, duplicate spelling, Unicode, input/byte/page boundary and SQL oracle | Candidate tests added; NOT_RUN |
-| Q02 | Independent stored membership and full ObjectId | Existing F013 regression extended; NOT_RUN |
-| Q03 | Actual Qt member navigation and exact selected reference | Candidate Qt tests added; NOT_RUN |
-| Q04 | Hidden and NOT_RENDERED, missing reference | NOT_VERIFIED |
-| Q05 | Latest, cancel, close, reopen, file change and worker fault | Candidate latest/clear test added; remaining qualification NOT_RUN |
-| Q06 | Source-free search | Candidate real Worker test removes CAD source; NOT_RUN |
-| Q07 | 1k/10k/100k **Net count** and 100 requests each, P95 <=500 ms, max <=1000 ms, Qt gap <=100 ms, <60k bytes, <=1 GiB per process; F013 gates unchanged | NOT_RUN; existing F013 structural fixture is not a 100k-net search benchmark |
+| Q01 | Exact/partial, no match, duplicate spelling, Unicode, input/byte/page boundary and SQL oracle | Expanded real Worker and unit tests; final NOT_RUN |
+| Q02 | Independent stored membership and full ObjectId | Existing F013 regression extended; final NOT_RUN |
+| Q03 | Actual Qt member navigation and exact selected reference | Initial 4 OS Qt navigation PASS; final NOT_RUN |
+| Q04 | Hidden and NOT_RENDERED, missing reference | Initial NOT_RENDERED PASS; hidden-layer test added, final NOT_RUN |
+| Q05 | Latest, cancel, close, reopen, file change and worker fault | Initial latest request PASS; search-specific clear, cancel, timeout, crash, close/reopen tests added; final NOT_RUN |
+| Q06 | Source-free search | Candidate real Worker test removes CAD source; final NOT_RUN |
+| Q07 | 1k/10k/100k **Net count** and 100 requests each, P95 <=500 ms, max <=1000 ms, Qt gap <=100 ms, <60k bytes, <=1 GiB per process; F013 gates unchanged | Dedicated synthetic 1k/10k/100k stored-Net fixtures, 100 warm searches each, independent receipt verifier added; final NOT_RUN |
 | Q08 | F001–F013 regression and actual four-platform Qt; exact HEAD independent Codex and protected-main CI | NOT_RUN |
 
 Local checkout/build unavailable in authoring environment. Candidate tests must be compiled and executed by CI; no native platform acceptance or completion claim. Physical SI, GPU qualification, full connectivity, broader CAD import and F015 are excluded. Exact final HEAD, workflow receipts, review, verified squash and main Push must be recorded before COMPLETE.
+
+## Initial PR #686 evidence (2026-12-02 KST)
+
+- Initial head `26f8e1d6bf3b24288a50b7fa87ab984112c5dfb5`: 10/14 workflows SUCCESS, 4 failed. [Numerical core log](https://github.com/july-rust/BoardSI/actions/runs/46796455027) and F003/F004 logs identify rustfmt failure at the new query/mode extraction. Corrected in `799926614b15373a1348fcf8ef507e404081477d`. No test thresholds changed. Initial Windows x64 numerical job was cancelled; no PASS claimed for that job.
+- [Qt runtime](https://github.com/july-rust/BoardSI/actions/runs/46796455065): four real platform jobs succeeded. Actual F014 search, membership, navigation and latest-query PASS for 128 rendered and 100k structural mixed-geometry fixtures in jobs [Windows x64](https://github.com/july-rust/BoardSI/actions/runs/46796455065/job/143172517437), [Windows ARM64](https://github.com/july-rust/BoardSI/actions/runs/46796455065/job/143172517519), [macOS ARM64](https://github.com/july-rust/BoardSI/actions/runs/46796455065/job/143172517473), [Linux provisional](https://github.com/july-rust/BoardSI/actions/runs/46796455065/job/143172517507). These fixtures do not have 100k distinct Nets.
+- [Initial exact Codex receipt](https://github.com/july-rust/BoardSI/pull/686#issuecomment-7333069299) found no major issues; no unresolved threads. Superseded by subsequent test/formatting changes; new exact-head review is required.
+- Added distinct-Net fixture, actual Qt performance samples, durable verifier, hidden-layer and input boundary cases, real search lifecycle/fault tests, and a real Native duplicate/Unicode/pagination/invalid-frame test. Their execution and final protected main receipt remain required. No completion claim.
