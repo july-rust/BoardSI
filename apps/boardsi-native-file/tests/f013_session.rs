@@ -356,3 +356,135 @@ fn independent_sql_membership_oracle_and_mixed_geometry() {
     assert_eq!(fs::read(&native).unwrap(), before);
     fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn f014_duplicate_unicode_pagination_and_invalid_search_frames() {
+    let dir = std::env::temp_dir().join(format!(
+        "boardsi-f014-{}-{}",
+        std::process::id(),
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    fs::create_dir(&dir).unwrap();
+    let native = dir.join("names.bsi");
+    let source = br#"(kicad_pcb (version 20241229) (generator "F014 oracle")
+      (layers (0 "F.Cu" signal) (2 "B.Cu" signal))
+      (net 0 "") (net 1 "CLK")
+      (segment (start 0 0) (end 0.25 0) (width 0.1)
+       (layer "F.Cu") (net 1)
+       (uuid "223e4567-e89b-12d3-a456-426614174000")))"#;
+    let mut board = boardsi_import::kicad9_source::into_native_canonical(source).unwrap();
+    let template = board.nets.iter().find(|n| n.name == "CLK").unwrap().clone();
+    for (id, name) in [
+        ("f014-duplicate-a", "DUP"),
+        ("f014-duplicate-b", "DUP"),
+        ("f014-lowercase", "dup"),
+        ("f014-unicode", "信号 / A"),
+        ("f014-space", " DUP "),
+    ] {
+        let mut net = template.clone();
+        net.meta.id.source_object = id.into();
+        net.name = name.into();
+        board.nets.push(net);
+    }
+    boardsi_native::save(&native, &board).unwrap();
+    let before = fs::read(&native).unwrap();
+    let digest = format!("{:x}", Sha256::digest(&before));
+    let document = "33333333333333333333333333333333";
+    let session = "44444444444444444444444444444444";
+    let generation = "55555555555555555555555555555555";
+    let bin = env!("CARGO_BIN_EXE_boardsi-native-file");
+    let spawn = || {
+        Command::new(bin)
+            .arg("inspect-session")
+            .arg(&native)
+            .args([digest.as_str(), document, session, generation])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap()
+    };
+    let frame = |mode: &str, query: &str, offset: usize, limit: usize| {
+        json!({"protocol":"BSI_NATIVE_SESSION_V1","session":session,
+            "document":document,"generation":generation,"sha256":digest,
+            "request":"11111111111111111111111111111111","action":"query",
+            "category":"net-search","offset":offset,"limit":limit,
+            "search_text":query,"search_mode":mode})
+    };
+    let read = |output: &mut BufReader<std::process::ChildStdout>| {
+        let mut line = String::new();
+        assert!(output.read_line(&mut line).unwrap() > 0);
+        assert!(line.len() < 60_000);
+        serde_json::from_str::<Value>(&line).unwrap()
+    };
+    let mut child = spawn();
+    let mut input = child.stdin.take().unwrap();
+    let mut output = BufReader::new(child.stdout.take().unwrap());
+    assert_eq!(read(&mut output)["native_loads"], 1);
+    for (mode, query, ids) in [
+        ("exact", "DUP", vec!["f014-duplicate-a", "f014-duplicate-b"]),
+        (
+            "partial",
+            "DUP",
+            vec!["f014-space", "f014-duplicate-a", "f014-duplicate-b"],
+        ),
+        ("exact", "dup", vec!["f014-lowercase"]),
+        ("partial", "信号", vec!["f014-unicode"]),
+        ("exact", " DUP ", vec!["f014-space"]),
+        ("exact", "missing", vec![]),
+    ] {
+        let mut actual = Vec::new();
+        for offset in 0..=ids.len() {
+            let request = frame(mode, query, offset, 1);
+            writeln!(input, "{request}").unwrap();
+            input.flush().unwrap();
+            let reply = read(&mut output);
+            assert_eq!(reply["total"], ids.len());
+            assert_eq!(reply["offset"], offset);
+            assert_eq!(reply["search_mode"], mode);
+            assert_eq!(reply["search_text"], query);
+            if offset == ids.len() {
+                assert!(reply["rows"].as_array().unwrap().is_empty());
+                assert!(reply["next"].is_null());
+            } else {
+                let row = &reply["rows"][0];
+                let id = &row["reference"]["id"];
+                assert_eq!(id["kind"], "Net");
+                assert_eq!(id["source_index"], 0);
+                actual.push(id["source_object"].as_str().unwrap().to_owned());
+                if offset + 1 < ids.len() {
+                    assert_eq!(reply["next"], offset + 1);
+                } else {
+                    assert!(reply["next"].is_null());
+                }
+            }
+        }
+        assert_eq!(actual, ids);
+    }
+    drop(input);
+    assert!(child.wait().unwrap().success());
+    let overlong = "信".repeat(171);
+    for request in [
+        frame("exact", "", 0, 1),
+        frame("regex", "DUP", 0, 1),
+        frame("exact", &overlong, 0, 1),
+        frame("exact", "DUP", 3, 1),
+        frame("exact", "DUP", 0, 0),
+        frame("exact", "DUP", 0, 129),
+    ] {
+        let mut child = spawn();
+        let mut input = child.stdin.take().unwrap();
+        let mut output = BufReader::new(child.stdout.take().unwrap());
+        assert_eq!(read(&mut output)["native_loads"], 1);
+        writeln!(input, "{request}").unwrap();
+        input.flush().unwrap();
+        drop(input);
+        let mut line = String::new();
+        assert_eq!(output.read_line(&mut line).unwrap(), 0);
+        assert!(!child.wait().unwrap().success());
+    }
+    assert_eq!(fs::read(&native).unwrap(), before);
+    fs::remove_dir_all(dir).unwrap();
+}
