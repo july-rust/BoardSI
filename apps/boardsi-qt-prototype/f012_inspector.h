@@ -150,6 +150,12 @@ class F012Inspector final : public QWidget {
             const auto row=publicationRows_.at(i).toObject();
             item->setText(0,QString("%1 #%2").arg(category_).arg(offset_+i));
             item->setText(1,row.value("name").toString());
+            if(category_.startsWith("net-members:")) {
+                const auto ref=row.value("reference").toObject();
+                item->setText(0,ref.value("category").toString()+" #"+
+                                QString::number(ref.value("index").toInt(-1)));
+                item->setText(1,ref.value("id").toObject().value("source_object").toString());
+            }
             if(row.value("reference").isObject())
                 item->setData(0,Qt::UserRole,QVariant::fromValue(row.value("reference").toObject()));
             deferChildren(item,QJsonValue(row));
@@ -482,7 +488,6 @@ public:
         netSearchText_=new QLineEdit(this);
         netSearchText_->setObjectName("f014NetSearchText");
         netSearchText_->setPlaceholderText("Net name (case-sensitive)");
-        netSearchText_->setMaxLength(512);
         netSearchMode_=new QComboBox(this);
         netSearchMode_->setObjectName("f014NetSearchMode");
         netSearchMode_->addItem("Partial","partial");
@@ -512,7 +517,8 @@ public:
         connect(netSearch_,&QPushButton::clicked,this,[this]{queueNetSearch();});
         connect(netSearchText_,&QLineEdit::returnPressed,this,[this]{queueNetSearch();});
         connect(netClear_,&QPushButton::clicked,this,[this]{
-            netSearchText_->clear();activeSearchText_.clear();activeSearchMode_.clear();
+            // Keep the active request snapshot until any in-flight reply drains.
+            netSearchText_->clear();
             cancelSelection();
         });
         connect(categoryBox_,QOverload<int>::of(&QComboBox::currentIndexChanged),this,[this](int) {
@@ -545,7 +551,7 @@ public:
             } else inspectSelection(ref);
         });
         connect(query_,&QPushButton::clicked,this,[this]{
-            if(categoryBox_->currentData()=="net-search")queueNetSearch();
+            if(categoryBox_->currentData().toString()=="net-search")queueNetSearch();
             else startPage(startIndex_->value());
         });
         connect(next_,&QPushButton::clicked,this,[this]{if(nextOffset_>=0)startPage(nextOffset_);});
