@@ -948,6 +948,125 @@ static int runF011LargeArtworkSelftest(const QString &nativeBinary) {
             }
         }
     }
+    // Independent deterministic distinct-Net workload, not a geometry count.
+    QJsonArray f014Search;
+    auto *searchText=panel->findChild<QLineEdit *>("f014NetSearchText");
+    auto *searchMode=panel->findChild<QComboBox *>("f014NetSearchMode");
+    auto *search=panel->findChild<QPushButton *>("f014NetSearch");
+    auto *clearSearch=panel->findChild<QPushButton *>("f014NetClear");
+    auto *nextSearch=panel->findChild<QPushButton *>("f012InspectionNext");
+    if(!searchText || !searchMode || !search || !clearSearch || !nextSearch)return 1;
+    for(const int netCount:{1000,10000,100000}) {
+        panel->forget();
+        const auto file=dir.filePath(QString("f014-nets-%1.bsi").arg(netCount));
+        QProcess seed;
+        auto env=QProcessEnvironment::systemEnvironment();
+        env.remove("BOARDSI_ARTWORK_REQUEST");
+        seed.setProcessEnvironment(env);
+        seed.start(nativeBinary,{"f014-net-seed",file,QString::number(netCount)});
+        if(!seed.waitForStarted(15000) || !seed.waitForFinished(240000) ||
+           seed.exitStatus()!=QProcess::NormalExit || seed.exitCode()!=0) {
+            qWarning().noquote()<<"F014 Net seed failure"<<netCount<<seed.readAllStandardError();
+            return 1;
+        }
+        const auto receipt=QJsonDocument::fromJson(seed.readAllStandardOutput()).object();
+        if(receipt.value("nets").toInt()!=netCount)return 1;
+        qint64 cold=0,coldGap=0;
+        if(!window.openNativeCandidate(file) || !finish(cold,coldGap))return 1;
+        if(!toggle->isChecked())toggle->click();
+        if(!query->isEnabled() || !inspector->inspectionSessionReadyForTest())return 1;
+        const auto pid=inspector->inspectionWorkerPidForTest();
+        if(pid<=0)return 1;
+        const auto digestBefore=[&](){
+            QFile f(file);
+            if(!f.open(QIODevice::ReadOnly))return QByteArray();
+            QCryptographicHash h(QCryptographicHash::Sha256);
+            if(!h.addData(&f))return QByteArray();
+            return h.result();
+        }();
+        if(digestBefore.size()!=32)return 1;
+        QVector<qint64> times;
+        qint64 maxGap=0,maxBytes=0,maxWorker=0,maxQt=0;
+        auto timedSearch=[&](QPushButton *button,qint64 &elapsed) {
+            QElapsedTimer timer;timer.start();
+            QEventLoop loop;QTimer poll;poll.setTimerType(Qt::PreciseTimer);poll.setInterval(5);
+            qint64 last=0;
+            QObject::connect(&poll,&QTimer::timeout,&loop,[&]{
+                const auto now=timer.elapsed();
+                maxGap=qMax(maxGap,now-last);last=now;
+                if(query->isEnabled() || now>1000)loop.quit();
+            });
+            button->click();
+            if(!query->isEnabled()) {poll.start();loop.exec();poll.stop();}
+            elapsed=timer.elapsed();
+            maxGap=qMax(maxGap,elapsed-last);
+            maxBytes=qMax(maxBytes,qint64(inspector->inspectionBytesForTest()));
+            const auto worker=f011ResidentSample(pid);
+            const auto qt=f011ResidentSample(QCoreApplication::applicationPid());
+            if(worker<=0 || qt<=0)return false;
+            maxWorker=qMax(maxWorker,worker);maxQt=qMax(maxQt,qt);
+            return query->isEnabled() && elapsed<=1000 &&
+                status->text().startsWith("Net Search /") &&
+                inspector->inspectionWorkerPidForTest()==pid;
+        };
+        for(int i=0;i<100;++i) {
+            const int target=1+(i*7919)%(netCount-1);
+            const auto name=QString("F014_NET_%1").arg(target,6,10,QChar('0'));
+            const int mode=i%4;
+            searchMode->setCurrentIndex(searchMode->findData(mode==0 || mode==3?"exact":"partial"));
+            searchText->setText(mode==0?name:mode==1?"F014_NET_":mode==2?name.mid(5):"absent-F014");
+            qint64 elapsed=0;
+            if(!timedSearch(search,elapsed)) {
+                qWarning().noquote()<<"F014 warm search failed"<<netCount<<i<<elapsed<<status->text();
+                return 1;
+            }
+            times.append(elapsed);
+            const auto page=QJsonDocument::fromJson(raw->toPlainText().toUtf8()).array();
+            const int expected=mode==3?0:mode==1?netCount-1:1;
+            const int size=page.size();
+            if(size>128 || (expected==0?size!=0:size<=0) ||
+               !status->text().contains(QString("of %1 stored names").arg(expected)))return 1;
+            if(mode==1 && size!=qMin(128,expected))return 1;
+            if((mode==0 || mode==2) && size!=1)return 1;
+            for(int j=0;j<size;++j) {
+                const int number=mode==1?j+1:target;
+                const auto row=page.at(j).toObject();
+                const auto ref=row.value("reference").toObject();
+                if(row.value("name").toString()!=QString("F014_NET_%1").arg(number,6,10,QChar('0')) ||
+                   ref.value("category")!="nets" ||
+                   ref.value("id").toObject().value("kind")!="Net" ||
+                   ref.value("id").toObject().value("source_object").toString()!=
+                       QString("f014-net-%1").arg(number,6,10,QChar('0')))return 1;
+            }
+            if(mode==1 && i==1) {
+                if(!nextSearch->isEnabled() || !timedSearch(nextSearch,elapsed))return 1;
+                const auto nextPage=QJsonDocument::fromJson(raw->toPlainText().toUtf8()).array();
+                if(nextPage.isEmpty() || nextPage.at(0).toObject().value("name").toString()!=
+                    QString("F014_NET_%1").arg(size+1,6,10,QChar('0')))return 1;
+            }
+        }
+        std::sort(times.begin(),times.end());
+        if(times.size()!=100 || times.at(94)>500 || times.back()>1000 ||
+           maxGap>100 || maxBytes<=0 || maxBytes>=60000 ||
+           maxWorker>1073741824LL || maxQt>1073741824LL)return 1;
+        clearSearch->click();
+        if(!raw->toPlainText().isEmpty())return 1;
+        QFile f(file);
+        if(!f.open(QIODevice::ReadOnly))return 1;
+        QCryptographicHash hash(QCryptographicHash::Sha256);
+        if(!hash.addData(&f) || hash.result()!=digestBefore)return 1;
+        f.close();
+        QJsonArray samples;
+        for(const auto time:times)samples.append(time);
+        const QJsonObject row{{"net_count",netCount},{"samples",100},{"warm_ms",samples},
+            {"p95_ms",times.at(94)},{"maximum_ms",times.back()},{"max_timer_gap_ms",maxGap},
+            {"max_response_bytes",maxBytes},{"worker_sampled_rss_bytes",maxWorker},
+            {"qt_peak_or_sampled_rss_bytes",maxQt},{"same_worker",true},{"exact_oracle",true},
+            {"unchanged_sha",true},{"cold_open_ms",cold},{"cold_open_timer_gap_ms",coldGap}};
+        f014Search.append(row);
+        qInfo().noquote()<<"F014 distinct-Net search receipt"<<QJsonDocument(row).toJson(QJsonDocument::Compact);
+    }
+    panel->forget();
     const QJsonObject evidence{{"schema","boardsi-f011-qualification-v1"},{"pass",true},
         {"host_arch",QSysInfo::currentCpuArchitecture()},
         {"host_os",QSysInfo::productType()},
@@ -955,7 +1074,7 @@ static int runF011LargeArtworkSelftest(const QString &nativeBinary) {
         {"cases",measurements},{"transport_ab",transportAB},{"close_reopen",closeSamples},
         {"f012_inspection",inspectionMeasurements},{"f012_lifecycle",inspectionLifecycle},
         {"f013_performance",f013Performance},{"f013_stress",f013Stress},{"f013_ab",f013AB},
-        {"f013_mixed",f013Mixed},
+        {"f013_mixed",f013Mixed},{"f014_search",f014Search},
         {"physical_si","NOT_RUN"}};
     QSaveFile proof("qt-f011-qualification.json");
     const auto encoded=QJsonDocument(evidence).toJson(QJsonDocument::Indented);
