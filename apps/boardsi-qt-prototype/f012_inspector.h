@@ -9,6 +9,9 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QLabel>
+#include <QLineEdit>
+#include <functional>
+#include <utility>
 #include <QPlainTextEdit>
 #include <QProcess>
 #include <QProcessEnvironment>
@@ -43,6 +46,12 @@ class F012Inspector final : public QWidget {
     QJsonObject selection_, pendingSelection_;
     bool completing_=false;
     QComboBox *categoryBox_;
+    QLineEdit *netSearchText_;
+    QComboBox *netSearchMode_;
+    QPushButton *netSearch_, *netClear_;
+    QLabel *navigationStatus_;
+    QString activeSearchText_, activeSearchMode_, pendingSearchText_, pendingSearchMode_;
+    std::function<QString(const QJsonObject &)> navigateObject_;
     QPlainTextEdit *details_;
     QTreeWidget *fields_;
     QSpinBox *parentIndex_, *childIndex_, *startIndex_;
@@ -64,6 +73,7 @@ class F012Inspector final : public QWidget {
         details_->setUpdatesEnabled(true);fields_->setUpdatesEnabled(true);
     }
     void clearDetails() {
+        navigationStatus_->clear();
         if(publishing_) {abortPublication();return;}
         details_->clear();fields_->clear();
     }
@@ -171,7 +181,7 @@ class F012Inspector final : public QWidget {
         maxPublicationSliceMs_=qMax(maxPublicationSliceMs_,clock.elapsed());
     }
     void controls() {
-        const bool busy=stopping_ || completing_ || !pendingSelection_.isEmpty();
+        const bool busy=stopping_ || completing_ || !pendingSelection_.isEmpty() || !pendingSearchText_.isEmpty();
         const bool available=!path_.isEmpty() && !changed_ && !suspended_ && !busy;
         categoryBox_->setEnabled(available);
         const bool nested=categoryBox_->currentData().toString().endsWith(":");
@@ -181,8 +191,14 @@ class F012Inspector final : public QWidget {
         query_->setEnabled(available);
         next_->setEnabled(available && nextOffset_>=0);
         cancel_->setEnabled(busy);
+        const bool searchable=!path_.isEmpty() && !changed_ && !suspended_ && !stopping_;
+        netSearchText_->setEnabled(searchable);
+        netSearchMode_->setEnabled(searchable);
+        netSearch_->setEnabled(searchable);
+        netClear_->setEnabled(searchable);
     }
     void invalidate() {
+        pendingSearchText_.clear();pendingSearchMode_.clear();
         abortPublication();
         valid_=false;ready_=false;restartForFault_=false;
         timeout_.stop();output_.clear();
@@ -208,6 +224,10 @@ class F012Inspector final : public QWidget {
                           {"document",document_},{"generation",generation_},{"sha256",digest_},{"request",request_},{"action","query"},
                           {"category",category_},{"offset",offset_},
                           {"limit",selection_.isEmpty()?128:1}};
+        if(category_=="net-search") {
+            frame.insert("search_text",activeSearchText_);
+            frame.insert("search_mode",activeSearchMode_);
+        }
         if(!selection_.isEmpty()) {
             frame.insert("selection",selection_);
             if(selection_.value("id").isObject()) {
@@ -262,6 +282,11 @@ class F012Inspector final : public QWidget {
             category_.chop(1);
             category_+=QString::number(parentIndex_->value())+":"+QString::number(childIndex_->value());
         } else if(category_.endsWith(":"))category_+=QString::number(parentIndex_->value());
+        if(category_=="net-search" &&
+           (activeSearchText_.isEmpty() || activeSearchText_.toUtf8().size()>512)) {
+            clearDetails();status_->setText("Enter a Net name (1–512 UTF-8 bytes)");
+            controls();return;
+        }
         request_=QUuid::createUuid().toString(QUuid::Id128);
         valid_=true;completing_=true;
         clearDetails();
@@ -291,6 +316,9 @@ class F012Inspector final : public QWidget {
            result.value("document")!=document_ || result.value("generation")!=generation_ ||
            result.value("request")!=request_ || result.value("sha256")!=digest_ ||
            result.value("category")!=category_ || result.value("offset").toInt(-1)!=offset_ ||
+           (category_=="net-search" &&
+             (result.value("search_text")!=activeSearchText_ ||
+              result.value("search_mode")!=activeSearchMode_)) ||
            result.value("physical_si")!="NOT_RUN" || result.value("physical_contact")!="NOT_VERIFIED" ||
            (selection_.isEmpty() ? !result.value("selection").isNull() :
               result.value("selection").toObject()!=selection_) ||
@@ -300,19 +328,48 @@ class F012Inspector final : public QWidget {
             failSession("FAILED / native inspection receipt rejected");return;
         }
         for(const auto &row:rows.toArray()) {
-            if(!row.isObject()) {
+            const auto object=row.toObject();
+            const auto reference=object.value("reference").toObject();
+            if(!row.isObject() ||
+               (category_=="net-search" &&
+                (!object.value("name").isString() || reference.value("category")!="nets" ||
+                 reference.value("index").toInt(-1)<0 ||
+                 !reference.value("id").isObject() ||
+                 reference.value("id").toObject().value("kind")!="Net"))) {
                 failSession("FAILED / invalid inspection row");return;
             }
         }
         if(!accepted) {timeout_.stop();startPendingSelection();controls();return;}
         nextOffset_=selection_.isEmpty() && end<total?end:-1;
-        publishDetails(rows.toArray(),QString("Native snapshot / %1–%2 of %3 / physical SI NOT_RUN")
-                         .arg(size?offset_+1:offset_).arg(end).arg(total));
+        const QString label=category_=="net-search" ?
+            QString("Net Search / %1–%2 of %3 stored names / physical SI NOT_RUN") :
+            QString("Native snapshot / %1–%2 of %3 / physical SI NOT_RUN");
+        publishDetails(rows.toArray(),label.arg(size?offset_+1:offset_).arg(end).arg(total));
         controls();
     }
+    void queueNetSearch() {
+        if(path_.isEmpty() || changed_ || suspended_ || stopping_)return;
+        const auto text=netSearchText_->text();
+        pendingSearchText_.clear();pendingSearchMode_.clear();
+        pendingSelection_=QJsonObject();nextOffset_=-1;clearDetails();
+        if(completing_)valid_=false;
+        if(text.isEmpty() || text.toUtf8().size()>512) {
+            status_->setText("Enter a Net name (1–512 UTF-8 bytes)");
+            controls();return;
+        }
+        pendingSearchText_=text;pendingSearchMode_=netSearchMode_->currentData().toString();
+        status_->setText("RUNNING / latest Net Search");
+        startPendingSelection();controls();
+    }
     void startPendingSelection() {
-        if(completing_ || stopping_ ||
-           pendingSelection_.isEmpty() || changed_ || suspended_ || path_.isEmpty())return;
+        if(completing_ || stopping_ || changed_ || suspended_ || path_.isEmpty())return;
+        if(!pendingSearchText_.isEmpty()) {
+            activeSearchText_=pendingSearchText_;activeSearchMode_=pendingSearchMode_;
+            pendingSearchText_.clear();pendingSearchMode_.clear();
+            categoryBox_->setCurrentIndex(categoryBox_->findData("net-search"));
+            startPage(0);return;
+        }
+        if(pendingSelection_.isEmpty())return;
         const auto ref=pendingSelection_;
         pendingSelection_=QJsonObject();
         const int boxIndex=categoryBox_->findData(ref.value("category").toString());
@@ -366,6 +423,9 @@ class F012Inspector final : public QWidget {
     void watchAcceptedPath(const QString &path,const QString &digest) {
         if(!watcher_.files().isEmpty())watcher_.removePaths(watcher_.files());
         path_=path;digest_=digest;nextOffset_=-1;lastBytes_=0;
+        activeSearchText_.clear();activeSearchMode_.clear();
+        pendingSearchText_.clear();pendingSearchMode_.clear();
+        netSearchText_->clear();
         changed_=!path_.isEmpty() && !watcher_.addPath(path_);
         clearDetails();
         status_->setText(path.isEmpty()?"No accepted Native document":
@@ -388,7 +448,7 @@ public:
                                       "drill-history:","padstack-history:","component-history:","pin-history:","outline-history:",
                                       "area-segments:","outline-segments:","area-cutouts:","outline-cutouts:",
                                       "area-cutout-segments::","outline-cutout-segments::","custom-pad-segments::",
-                                      "net-members:","layer-members:"};
+                                      "net-members:","layer-members:","net-search"};
         for(const auto &category:categories)categoryBox_->addItem(category,category);
         query_=new QPushButton("Inspect / First page",this);
         query_->setObjectName("f012InspectionQuery");
@@ -418,6 +478,24 @@ public:
         fields_->setHeaderLabels({"Field / exact unit","Stored value / evidence"});
         fields_->setUniformRowHeights(true);
         fields_->setColumnWidth(0,250);
+        auto *searchBar=new QHBoxLayout;
+        netSearchText_=new QLineEdit(this);
+        netSearchText_->setObjectName("f014NetSearchText");
+        netSearchText_->setPlaceholderText("Net name (case-sensitive)");
+        netSearchText_->setMaxLength(512);
+        netSearchMode_=new QComboBox(this);
+        netSearchMode_->setObjectName("f014NetSearchMode");
+        netSearchMode_->addItem("Partial","partial");
+        netSearchMode_->addItem("Exact","exact");
+        netSearch_=new QPushButton("Net Search",this);
+        netSearch_->setObjectName("f014NetSearch");
+        netClear_=new QPushButton("Clear",this);
+        netClear_->setObjectName("f014NetClear");
+        navigationStatus_=new QLabel(this);
+        navigationStatus_->setObjectName("f014NavigationStatus");
+        navigationStatus_->setWordWrap(true);
+        searchBar->addWidget(netSearchText_,1);searchBar->addWidget(netSearchMode_);
+        searchBar->addWidget(netSearch_);searchBar->addWidget(netClear_);
         auto *tabs=new QTabWidget(this);
         tabs->addTab(fields_,"Details");
         tabs->addTab(details_,"Exact JSON");
@@ -428,7 +506,15 @@ public:
         indices->addWidget(new QLabel("Child",this));indices->addWidget(childIndex_);
         indices->addWidget(new QLabel("Start index",this));indices->addWidget(startIndex_);
         indices->addStretch();
-        layout->addLayout(bar);layout->addLayout(indices);layout->addWidget(status_);layout->addWidget(tabs);
+        layout->addLayout(searchBar);
+        layout->addLayout(bar);layout->addLayout(indices);layout->addWidget(status_);
+        layout->addWidget(navigationStatus_);layout->addWidget(tabs);
+        connect(netSearch_,&QPushButton::clicked,this,[this]{queueNetSearch();});
+        connect(netSearchText_,&QLineEdit::returnPressed,this,[this]{queueNetSearch();});
+        connect(netClear_,&QPushButton::clicked,this,[this]{
+            netSearchText_->clear();activeSearchText_.clear();activeSearchMode_.clear();
+            cancelSelection();
+        });
         connect(categoryBox_,QOverload<int>::of(&QComboBox::currentIndexChanged),this,[this](int) {
             startIndex_->setValue(0);
             nextOffset_=-1;clearDetails();
@@ -443,9 +529,25 @@ public:
         connect(fields_,&QTreeWidget::itemExpanded,this,[](QTreeWidgetItem *item){expandFields(item);});
         connect(fields_,&QTreeWidget::itemDoubleClicked,this,[this](QTreeWidgetItem *item,int){
             const auto ref=item->data(0,Qt::UserRole).value<QJsonObject>();
-            if(!ref.isEmpty())inspectSelection(ref);
+            if(ref.isEmpty() || completing_ || stopping_ || changed_ || suspended_)return;
+            if(category_=="net-search" && ref.value("category")=="nets" &&
+               ref.value("id").isObject()) {
+                const auto index=ref.value("index").toInt(-1);
+                if(index<0 || index>parentIndex_->maximum())return;
+                categoryBox_->setCurrentIndex(categoryBox_->findData("net-members:"));
+                parentIndex_->setValue(index);
+                startPage(0);return;
+            }
+            if(category_.startsWith("net-members:") && navigateObject_) {
+                const auto message=navigateObject_(ref);
+                inspectSelection(ref);
+                navigationStatus_->setText(message);
+            } else inspectSelection(ref);
         });
-        connect(query_,&QPushButton::clicked,this,[this]{startPage(startIndex_->value());});
+        connect(query_,&QPushButton::clicked,this,[this]{
+            if(categoryBox_->currentData()=="net-search")queueNetSearch();
+            else startPage(startIndex_->value());
+        });
         connect(next_,&QPushButton::clicked,this,[this]{if(nextOffset_>=0)startPage(nextOffset_);});
         connect(cancel_,&QPushButton::clicked,this,[this]{
             pendingSelection_=QJsonObject();
@@ -487,8 +589,12 @@ public:
     bool inspectionIdleForTest() const {return !completing_ && worker_->state()==QProcess::NotRunning;}
     bool inspectionSessionReadyForTest() const {return ready_ && !changed_ && worker_->state()==QProcess::Running;}
 #endif
+    void setObjectNavigation(std::function<QString(const QJsonObject &)> navigate) {
+        navigateObject_=std::move(navigate);
+    }
     void inspectSelection(const QJsonObject &selection) {
         if(path_.isEmpty() || changed_ || suspended_)return;
+        pendingSearchText_.clear();pendingSearchMode_.clear();
         // Every selection transition invalidates any superseded selection result,
         // including an empty or multi-selection. Keep at most the newest request.
         pendingSelection_=QJsonObject();
@@ -506,6 +612,7 @@ public:
         controls();
     }
     void cancelSelection() {
+        pendingSearchText_.clear();pendingSearchMode_.clear();
         pendingSelection_=QJsonObject();
         nextOffset_=-1;clearDetails();
         if(completing_)valid_=false;
