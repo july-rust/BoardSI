@@ -620,8 +620,12 @@ pub(super) fn run(args: &[OsString]) -> Result<(), String> {
             if selection.is_some() || direct.is_some() {
                 return Err("BSI_F014_SEARCH_SELECTION".into());
             }
-            let query = frame["search_text"].as_str().ok_or("BSI_F014_SEARCH_TEXT")?;
-            let mode = frame["search_mode"].as_str().ok_or("BSI_F014_SEARCH_MODE")?;
+            let query = frame["search_text"]
+                .as_str()
+                .ok_or("BSI_F014_SEARCH_TEXT")?;
+            let mode = frame["search_mode"]
+                .as_str()
+                .ok_or("BSI_F014_SEARCH_MODE")?;
             let (total, rows) = index.net_search_page(query, mode, offset, limit)?;
             let end = offset + rows.len();
             json!({"protocol":"BSI_NATIVE_INSPECT_V1","request":request,
