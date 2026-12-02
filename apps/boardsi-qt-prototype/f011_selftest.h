@@ -1397,14 +1397,22 @@ static int runF011LargeArtworkSelftest(const QString &nativeBinary) {
         if(!restoreNet->isEnabled() || !findNet("b") || fitNet->isEnabled() ||
            restoreNet->isEnabled() || !nativeView->netHighlightForTest().isEmpty())return 1;
         f016ViewRestore["net_switch_discards_checkpoint"]=true;
+        // Switching Nets must not silently pan. Fit the entire board so
+        // the next paint assertion observes B rather than inspecting an
+        // offscreen highlight while the viewport is still zoomed to A.
+        fit->click();
         highlight->click();
         if(!until([&]{return fitNet->isEnabled() && nativeView->netHighlightPaintedForTest();}) ||
-           !exact("b",1))return 1;
+           !exact("b",1)) {
+            qWarning().noquote()<<"F016 Net B highlight after Fit to View"<<highlightStatus->text();
+            return 1;
+        }
         fitNet->click();
         if(!restoreNet->isEnabled())return 1;
         clearHighlight->click();
         if(restoreNet->isEnabled() || !findNet("a"))return 1;
         f016ViewRestore["clear_discards_checkpoint"]=true;
+        fit->click(); // Restore the full board for the existing F015 paint checks.
         highlight->click();
         if(!findNet("b"))return 1;
         highlight->click();
