@@ -104,7 +104,7 @@ static int runF011LargeArtworkSelftest(const QString &nativeBinary) {
     QJsonArray measurements,transportAB,closeSamples,inspectionMeasurements,f013Performance,f013AB,f013Mixed;
     QJsonObject f013Stress;
     QJsonArray f015Highlight;
-    QJsonObject f015Lifecycle;
+    QJsonObject f015Lifecycle,f016ViewRestore;
     QJsonObject inspectionLifecycle;
     qint64 workerRss=-1;
     auto finish=[&](qint64 &elapsedMs,qint64 &maxGap) {
@@ -737,25 +737,37 @@ static int runF011LargeArtworkSelftest(const QString &nativeBinary) {
                 auto *nativeView=static_cast<F011NativeArtworkView *>(view);
                 if(!searchText || !searchMode || !search || !fields || !highlight ||
                    !fitNet || !clearHighlight || !highlightStatus)return 1;
+                // Diagnostic only: keep the existing end-to-end timing gate and
+                // retain bounded phase evidence if a macOS timer outlier recurs.
+                QJsonArray highlightTimingDiagnostics;
                 auto wait=[&](const std::function<bool()> &done,qint64 &maxGap,qint64 &maxBytes,
-                              qint64 &rss,qint64 &qtRss,QElapsedTimer &clock) {
+                              qint64 &rss,qint64 &qtRss,QElapsedTimer &clock,const QString &phase) {
                     QEventLoop loop;QTimer poll;poll.setTimerType(Qt::PreciseTimer);poll.setInterval(5);
-                    qint64 previous=0;
+                    const auto synchronousEntryMs=clock.elapsed();
+                    qint64 previous=0,phaseMaxGap=0,maxPollWorkMs=0;
                     QObject::connect(&poll,&QTimer::timeout,&loop,[&]{
-                        const auto now=clock.elapsed();maxGap=qMax(maxGap,now-previous);previous=now;
+                        const auto now=clock.elapsed();phaseMaxGap=qMax(phaseMaxGap,now-previous);
+                        maxGap=qMax(maxGap,now-previous);previous=now;
                         maxBytes=qMax(maxBytes,qint64(inspector->inspectionBytesForTest()));
                         rss=qMax(rss,f011ResidentSample(initialPid));
                         qtRss=qMax(qtRss,f011ResidentSample(QCoreApplication::applicationPid()));
                         if(done() || now>60000)loop.quit();
+                        maxPollWorkMs=qMax(maxPollWorkMs,clock.elapsed()-now);
                     });
                     if(!done()) {poll.start();loop.exec();poll.stop();}
-                    maxGap=qMax(maxGap,clock.elapsed()-previous);
+                    const auto elapsed=clock.elapsed();
+                    phaseMaxGap=qMax(phaseMaxGap,elapsed-previous);
+                    maxGap=qMax(maxGap,elapsed-previous);
+                    highlightTimingDiagnostics.append(QJsonObject{
+                        {"phase",phase},{"elapsed_ms",elapsed},{"entry_ms",synchronousEntryMs},
+                        {"max_timer_gap_ms",phaseMaxGap},{"max_poll_work_ms",maxPollWorkMs},
+                        {"max_paint_ms",nativeView->maxPaintMs()},{"paint_count",nativeView->paintCount()}});
                     return done();
                 };
                 qint64 maxGap=0,maxBytes=0,rss=0,qtRss=0;
                 QElapsedTimer clock;clock.start();
                 searchText->setText("CLK");searchMode->setCurrentIndex(searchMode->findData("exact"));search->click();
-                if(!wait([&]{return query->isEnabled();},maxGap,maxBytes,rss,qtRss,clock) ||
+                if(!wait([&]{return query->isEnabled();},maxGap,maxBytes,rss,qtRss,clock,"initial-search") ||
                    fields->topLevelItemCount()!=1) {
                     qWarning().noquote()<<"F015 initial search"<<count<<status->text();return 1;
                 }
@@ -778,6 +790,7 @@ static int runF011LargeArtworkSelftest(const QString &nativeBinary) {
                     for(const auto &id:viaIds)expected.insert("Via/"+id);
                     QVector<qint64> times;QJsonArray samples;
                     maxGap=0;maxBytes=0;rss=0;qtRss=0;
+                    highlightTimingDiagnostics=QJsonArray();
                     for(int n=0;n<30;++n) {
                         if(!highlight->isEnabled()) {
                             qWarning().noquote()<<"F015 repeat button"<<count<<n<<highlightStatus->text();return 1;
@@ -785,7 +798,7 @@ static int runF011LargeArtworkSelftest(const QString &nativeBinary) {
                         nativeView->resetPaintTiming();
                         clock.restart();highlight->click();
                         if(!wait([&]{return fitNet->isEnabled() && nativeView->netHighlightPaintedForTest();},
-                                 maxGap,maxBytes,rss,qtRss,clock)) {
+                                 maxGap,maxBytes,rss,qtRss,clock,QString("highlight-%1").arg(n))) {
                             qWarning().noquote()<<"F015 highlight did not complete"<<count<<highlightStatus->text();return 1;
                         }
                         const auto highlightElapsed=clock.elapsed();
@@ -804,9 +817,10 @@ static int runF011LargeArtworkSelftest(const QString &nativeBinary) {
                         clearHighlight->click();
                         if(!nativeView->netHighlightForTest().isEmpty() || fitNet->isEnabled())return 1;
                     }
+                    nativeView->resetPaintTiming();
                     clock.restart();highlight->click();
                     if(!wait([&]{return fitNet->isEnabled() && nativeView->netHighlightPaintedForTest();},
-                             maxGap,maxBytes,rss,qtRss,clock)) {
+                             maxGap,maxBytes,rss,qtRss,clock,"pre-fit")) {
                         qWarning().noquote()<<"F015 pre-fit wait"<<count<<highlightStatus->text();return 1;
                     }
                     fitNet->click();
@@ -827,8 +841,9 @@ static int runF011LargeArtworkSelftest(const QString &nativeBinary) {
                     filter->setCurrentIndex(0);
                     clearHighlight->click();
                     // A clear immediately after request must suppress the late receipt.
+                    nativeView->resetPaintTiming();
                     clock.restart();highlight->click();clearHighlight->click();
-                    if(!wait([&]{return query->isEnabled();},maxGap,maxBytes,rss,qtRss,clock) ||
+                    if(!wait([&]{return query->isEnabled();},maxGap,maxBytes,rss,qtRss,clock,"in-flight-clear") ||
                        !nativeView->netHighlightForTest().isEmpty() || fitNet->isEnabled()) {
                         qWarning().noquote()<<"F015 in-flight clear"<<count<<highlightStatus->text();return 1;
                     }
@@ -845,7 +860,11 @@ static int runF011LargeArtworkSelftest(const QString &nativeBinary) {
                         {"exact_oracle",true},{"unchanged_sha",true}};
                     qInfo().noquote()<<"F015 actual Qt highlight"<<QJsonDocument(record).toJson(QJsonDocument::Compact);
                     if(p95>500 || maximum>1000 || maxGap>100 || maxBytes<=0 || maxBytes>=60000 ||
-                       rss<=0 || rss>1073741824 || qtRss<=0 || qtRss>1073741824)return 1;
+                       rss<=0 || rss>1073741824 || qtRss<=0 || qtRss>1073741824) {
+                        qWarning().noquote()<<"F015 highlight phase timing diagnostics"
+                            <<QJsonDocument(highlightTimingDiagnostics).toJson(QJsonDocument::Compact);
+                        return 1;
+                    }
                     f015Highlight.append(record);
                 }
             }
@@ -1303,11 +1322,12 @@ static int runF011LargeArtworkSelftest(const QString &nativeBinary) {
         auto *fields=panel->findChild<QTreeWidget *>("f012InspectionFields");
         auto *highlight=panel->findChild<QPushButton *>("f015HighlightNet");
         auto *fitNet=panel->findChild<QPushButton *>("f015FitNet");
+        auto *restoreNet=panel->findChild<QPushButton *>("f016RestoreNetView");
         auto *clearHighlight=panel->findChild<QPushButton *>("f015ClearHighlight");
         auto *highlightStatus=panel->findChild<QLabel *>("f015HighlightStatus");
         auto *cancel=panel->findChild<QPushButton *>("f012InspectionCancel");
         auto *nativeView=static_cast<F011NativeArtworkView *>(view);
-        if(!fields || !highlight || !fitNet || !clearHighlight || !highlightStatus || !cancel)return 1;
+        if(!fields || !highlight || !fitNet || !restoreNet || !clearHighlight || !highlightStatus || !cancel)return 1;
         const auto until=[&](const std::function<bool()> &condition,int limit=12000) {
             if(condition())return true;
             QEventLoop loop;QTimer poll;QElapsedTimer clock;clock.start();poll.setInterval(5);
@@ -1366,13 +1386,52 @@ static int runF011LargeArtworkSelftest(const QString &nativeBinary) {
             return until([&]{return fitNet->isEnabled() && nativeView->netHighlightPaintedForTest();}) &&
                 exact("a",2);
         };
-        if(!open() || !retry())return 1;
-        if(!findNet("b") || fitNet->isEnabled() || !nativeView->netHighlightForTest().isEmpty())return 1;
+        if(!open() || !retry() || restoreNet->isEnabled())return 1;
+        const auto beforeView=QTransform::fromScale(240.0,240.0);
+        view->setTransform(beforeView);
+        view->centerOn(view->sceneRect().center()+QPointF(0.1,0.3));
+        const auto centerPixel=view->viewport()->rect().center();
+        const auto beforeCenter=view->mapToScene(centerPixel);
+        const auto backLayer=filter->findText("B.Cu");
+        if(backLayer<=0)return 1;
+        filter->setCurrentIndex(backLayer);
+        fitNet->click();
+        if(restoreNet->isEnabled() || view->transform()!=beforeView ||
+           !highlightStatus->text().contains("No visible stored Net Artwork"))return 1;
+        f016ViewRestore["failed_fit_no_checkpoint"]=true;
+        filter->setCurrentIndex(0);
+        fitNet->click();
+        if(!restoreNet->isEnabled() || view->transform()==beforeView)return 1;
+        view->scale(2.0,2.0);
+        fitNet->click(); // Keep the original checkpoint, not the intermediate zoom.
+        restoreNet->click();
+        const auto centerError=view->mapFromScene(beforeCenter)-centerPixel;
+        if(restoreNet->isEnabled() || view->transform()!=beforeView ||
+           qAbs(centerError.x())>2 || qAbs(centerError.y())>2 || !exact("a",2)) {
+            qWarning().noquote()<<"F016 pre-fit view restoration"<<centerError<<view->transform();
+            return 1;
+        }
+        f016ViewRestore["first_fit_restores_zoom_and_center_once"]=true;
+        fitNet->click();
+        if(!restoreNet->isEnabled() || !findNet("b") || fitNet->isEnabled() ||
+           restoreNet->isEnabled() || !nativeView->netHighlightForTest().isEmpty())return 1;
+        f016ViewRestore["net_switch_discards_checkpoint"]=true;
+        // Switching Nets must not silently pan. Fit the entire board so
+        // the next paint assertion observes B rather than inspecting an
+        // offscreen highlight while the viewport is still zoomed to A.
+        fit->click();
         highlight->click();
         if(!until([&]{return fitNet->isEnabled() && nativeView->netHighlightPaintedForTest();}) ||
-           !exact("b",1))return 1;
+           !exact("b",1)) {
+            qWarning().noquote()<<"F016 Net B highlight after Fit to View"<<highlightStatus->text();
+            return 1;
+        }
+        fitNet->click();
+        if(!restoreNet->isEnabled())return 1;
         clearHighlight->click();
-        if(!findNet("a"))return 1;
+        if(restoreNet->isEnabled() || !findNet("a"))return 1;
+        f016ViewRestore["clear_discards_checkpoint"]=true;
+        fit->click(); // Restore the full board for the existing F015 paint checks.
         highlight->click();
         if(!findNet("b"))return 1;
         highlight->click();
@@ -1435,7 +1494,12 @@ static int runF011LargeArtworkSelftest(const QString &nativeBinary) {
         if(!until([&]{return inspector->inspectionIdleForTest();}) || !empty() ||
            panel->hasLoaded() || !open() || !retry())return 1;
         f015Lifecycle["close_reopen"]=true;
-        if(digestOf()!=digest)return 1;
+        fitNet->click();
+        if(!restoreNet->isEnabled())return 1;
+        panel->forget();
+        if(restoreNet->isEnabled() || !until([&]{return inspector->inspectionIdleForTest();}) ||
+           !open() || !retry() || restoreNet->isEnabled() || digestOf()!=digest)return 1;
+        f016ViewRestore["close_reopen_discards_checkpoint_and_preserves_sha"]=true;
         f015Lifecycle["unchanged_sha"]=true;
         // A same-content file replacement is still a different file identity.
         // Windows holds an actual deny-write/delete handle; Unix must reject
@@ -1466,6 +1530,7 @@ static int runF011LargeArtworkSelftest(const QString &nativeBinary) {
         {"f013_performance",f013Performance},{"f013_stress",f013Stress},{"f013_ab",f013AB},
         {"f013_mixed",f013Mixed},{"f014_search",f014Search},{"f014_lifecycle",f014Lifecycle},
         {"f015_highlight",f015Highlight},{"f015_lifecycle",f015Lifecycle},
+        {"f016_view_restore",f016ViewRestore},
         {"physical_si","NOT_RUN"}};
     QSaveFile proof("qt-f011-qualification.json");
     const auto encoded=QJsonDocument(evidence).toJson(QJsonDocument::Indented);

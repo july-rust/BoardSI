@@ -138,6 +138,14 @@ def main() -> None:
         "file_replacement": ("DENIED_BY_READ_GUARD" if data["host_os"] == "windows"
                              else "INVALIDATED_ON_REPLACE"),
     }, data["f015_lifecycle"]
+    assert data["f016_view_restore"] == {
+        "failed_fit_no_checkpoint": True,
+        "first_fit_restores_zoom_and_center_once": True,
+        "net_switch_discards_checkpoint": True,
+        "clear_discards_checkpoint": True,
+        "close_reopen_discards_checkpoint_and_preserves_sha": True,
+    }, data["f016_view_restore"]
+    print("F016 actual Native pre-fit view restore receipt verified")
     print("F015 bounded Native Net Highlight receipt verified")
     print("F014 exact-head distinct-Net search performance and lifecycle receipt verified")
     print("F013 exact-head cold/warm and lifecycle receipt verified")

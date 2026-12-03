@@ -11,6 +11,7 @@
 #include <QImage>
 #include <QStyleOptionGraphicsItem>
 #include <memory>
+#include <optional>
 #include <utility>
 #include <QElapsedTimer>
 #include <QMouseEvent>
@@ -66,6 +67,11 @@ public:
 class F011NativeArtworkView final : public QGraphicsView {
     bool panning_=false;
     QPoint last_;
+    struct ViewCheckpoint {
+        QTransform transform;
+        QPointF center;
+    };
+    std::optional<ViewCheckpoint> beforeNetFit_;
     qint64 maxPaintMs_=0;
     int paintCount_=0;
     bool denseArtwork_=false, allLayers_=true;
@@ -89,6 +95,14 @@ class F011NativeArtworkView final : public QGraphicsView {
         const bool aa=!denseArtwork_ || transform().m11()>=20.0;
         if(renderHints().testFlag(QPainter::Antialiasing)!=aa)
             setRenderHint(QPainter::Antialiasing,aa);
+    }
+    void applyNetViewport(const QTransform &matrix,const QPointF &center) {
+        const auto anchor=transformationAnchor();
+        setTransformationAnchor(QGraphicsView::NoAnchor);
+        setTransform(matrix);
+        centerOn(center);
+        setTransformationAnchor(anchor);
+        refreshPaintQuality();
     }
 protected:
     void drawBackground(QPainter *painter,const QRectF &rect) override {
@@ -163,6 +177,22 @@ public:
         setTransformationAnchor(QGraphicsView::AnchorUnderMouse);
         // Static artwork: avoid expensive fine-grained dirty-region merging.
         setViewportUpdateMode(QGraphicsView::BoundingRectViewportUpdate);
+    }
+    bool canRestoreBeforeNetFit() const {return beforeNetFit_.has_value();}
+    void discardBeforeNetFit() {beforeNetFit_.reset();}
+    void fitNetViewport(double scale,const QPointF &center) {
+        if(!beforeNetFit_) {
+            const auto previousCenter=mapToScene(viewport()->rect().center());
+            if(std::isfinite(previousCenter.x()) && std::isfinite(previousCenter.y()))
+                beforeNetFit_=ViewCheckpoint{transform(),previousCenter};
+        }
+        applyNetViewport(QTransform::fromScale(scale,scale),center);
+    }
+    void restoreBeforeNetFit() {
+        if(!beforeNetFit_)return;
+        const auto checkpoint=*beforeNetFit_;
+        discardBeforeNetFit();
+        applyNetViewport(checkpoint.transform,checkpoint.center);
     }
     void setNetHighlight(const QList<QGraphicsItem *> &items) {
         if(netHighlight_.isEmpty() && items.isEmpty())return;
@@ -256,6 +286,7 @@ class F0031NativePanel final : public QWidget {
     void clearNetArtwork() {
         highlightMatchedRefs_.clear();
         highlightStaged_.clear();highlightAccepted_.clear();highlightStoredTotal_=-1;
+        artworkView_->discardBeforeNetFit();
         artworkView_->setNetHighlight({});
     }
     bool beginNetArtwork() {
@@ -332,12 +363,7 @@ class F0031NativePanel final : public QWidget {
         const double scale=qMin(double(viewport.width()-12)/target.width(),
                                 double(viewport.height()-12)/target.height());
         if(!std::isfinite(scale) || scale<1e-6 || scale>1e6)return false;
-        const auto anchor=artworkView_->transformationAnchor();
-        artworkView_->setTransformationAnchor(QGraphicsView::NoAnchor);
-        artworkView_->setTransform(QTransform::fromScale(scale,scale));
-        artworkView_->centerOn(target.center());
-        artworkView_->setTransformationAnchor(anchor);
-        artworkView_->fitQuality();
+        artworkView_->fitNetViewport(scale,target.center());
         return true;
     }
     F011NativeArtworkView *artworkView_;
@@ -1138,7 +1164,9 @@ public:
         inspector_->setNetHighlightCallbacks([this]{return beginNetArtwork();},
             [this](const QJsonArray &rows){return appendNetArtwork(rows);},
             [this](int total){return commitNetArtwork(total);},
-            [this]{clearNetArtwork();},[this]{return fitNetArtwork();});
+            [this]{clearNetArtwork();},[this]{return fitNetArtwork();},
+            [this]{return artworkView_->canRestoreBeforeNetFit();},
+            [this]{artworkView_->restoreBeforeNetFit();});
         inspector_->setVisible(false);
         layout->addWidget(inspectToggle_);
         layout->addWidget(inspector_,2);
