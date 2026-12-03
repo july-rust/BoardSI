@@ -339,9 +339,57 @@ class F0031NativePanel final : public QWidget {
             .arg(highlightStoredTotal_).arg(highlightMatchedRefs_.size())
             .arg(visible).arg(primitives);
     }
+    // One row per accepted Artwork layer, plus a disjoint shared bucket.
+    // The '*' primitive is a single scene item, not one item per pad layer.
+    QList<QStringList> netArtworkLayerSummary() const {
+        const QList<QStringList> invalid{{"ERROR / invalid Artwork layer reference"}};
+        if(highlightStoredTotal_<0)return {{"No Highlight"}};
+        const int layers=artworkLayer_->count()-1;
+        if(layers<1 || layers>32 || highlightAccepted_.size()>10000)return invalid;
+        QHash<QString,int> index;
+        for(int i=0;i<layers;++i) {
+            const auto name=artworkLayer_->itemText(i+1);
+            if(name.isEmpty() || name=="*" || index.contains(name))return invalid;
+            index.insert(name,i);
+        }
+        QVector<QPair<int,int>> counts(layers+1);
+        int visible=0;
+        for(auto *item:highlightAccepted_) {
+            if(!item || item->scene()!=artworkScene_)return invalid;
+            const auto layer=item->data(0).toString();
+            const int i=layer=="*" ? layers : index.value(layer,-1);
+            if(i<0)return invalid;
+            if(layer=="*") {
+                const auto pads=item->data(1).toStringList();
+                QSet<QString> seen;
+                for(const auto &pad:pads) {
+                    if(!index.contains(pad) || seen.contains(pad))return invalid;
+                    seen.insert(pad);
+                }
+                if(item->data(2).value<QJsonObject>().value("category")=="vias" &&
+                   pads.isEmpty())return invalid;
+            }
+            ++counts[i].first;
+            if(item->isVisible()) {++counts[i].second;++visible;}
+        }
+        QList<QStringList> rows;
+        for(int i=0;i<=layers;++i) {
+            const auto count=counts.at(i);
+            rows.append({i==layers ? QString("Shared / multi-layer (*)")
+                                  : "Layer: "+artworkLayer_->itemText(i+1),
+                         QString::number(count.first),QString::number(count.second),
+                         QString::number(count.first-count.second)});
+        }
+        const int total=int(highlightAccepted_.size());
+        rows.append({"Total",QString::number(total),QString::number(visible),
+                     QString::number(total-visible)});
+        if(total>0 && visible==0)rows.append({"All matched Artwork hidden"});
+        return rows;
+    }
     QString commitNetArtwork(int total) {
         highlightStoredTotal_=total;highlightAccepted_=std::move(highlightStaged_);
         artworkView_->setNetHighlight(highlightAccepted_);
+        inspector_->setLayerSummary(netArtworkLayerSummary());
         return netArtworkSummary();
     }
     bool fitNetArtwork() {
@@ -1186,7 +1234,10 @@ public:
                     (layer=="*" &&
                      (padLayers.isEmpty() || padLayers.contains(selected))));
             }
-            if(highlightStoredTotal_>=0)inspector_->refreshHighlightStatus(netArtworkSummary());
+            if(highlightStoredTotal_>=0) {
+                inspector_->refreshHighlightStatus(netArtworkSummary());
+                inspector_->setLayerSummary(netArtworkLayerSummary());
+            }
             artworkView_->viewport()->update();
             if(!artworkScene_->selectedItems().isEmpty())syncInspectorPicking();
         });
