@@ -737,25 +737,37 @@ static int runF011LargeArtworkSelftest(const QString &nativeBinary) {
                 auto *nativeView=static_cast<F011NativeArtworkView *>(view);
                 if(!searchText || !searchMode || !search || !fields || !highlight ||
                    !fitNet || !clearHighlight || !highlightStatus)return 1;
+                // Diagnostic only: keep the existing end-to-end timing gate and
+                // retain bounded phase evidence if a macOS timer outlier recurs.
+                QJsonArray highlightTimingDiagnostics;
                 auto wait=[&](const std::function<bool()> &done,qint64 &maxGap,qint64 &maxBytes,
-                              qint64 &rss,qint64 &qtRss,QElapsedTimer &clock) {
+                              qint64 &rss,qint64 &qtRss,QElapsedTimer &clock,const QString &phase) {
                     QEventLoop loop;QTimer poll;poll.setTimerType(Qt::PreciseTimer);poll.setInterval(5);
-                    qint64 previous=0;
+                    const auto synchronousEntryMs=clock.elapsed();
+                    qint64 previous=0,phaseMaxGap=0,maxPollWorkMs=0;
                     QObject::connect(&poll,&QTimer::timeout,&loop,[&]{
-                        const auto now=clock.elapsed();maxGap=qMax(maxGap,now-previous);previous=now;
+                        const auto now=clock.elapsed();phaseMaxGap=qMax(phaseMaxGap,now-previous);
+                        maxGap=qMax(maxGap,now-previous);previous=now;
                         maxBytes=qMax(maxBytes,qint64(inspector->inspectionBytesForTest()));
                         rss=qMax(rss,f011ResidentSample(initialPid));
                         qtRss=qMax(qtRss,f011ResidentSample(QCoreApplication::applicationPid()));
                         if(done() || now>60000)loop.quit();
+                        maxPollWorkMs=qMax(maxPollWorkMs,clock.elapsed()-now);
                     });
                     if(!done()) {poll.start();loop.exec();poll.stop();}
-                    maxGap=qMax(maxGap,clock.elapsed()-previous);
+                    const auto elapsed=clock.elapsed();
+                    phaseMaxGap=qMax(phaseMaxGap,elapsed-previous);
+                    maxGap=qMax(maxGap,elapsed-previous);
+                    highlightTimingDiagnostics.append(QJsonObject{
+                        {"phase",phase},{"elapsed_ms",elapsed},{"entry_ms",synchronousEntryMs},
+                        {"max_timer_gap_ms",phaseMaxGap},{"max_poll_work_ms",maxPollWorkMs},
+                        {"max_paint_ms",nativeView->maxPaintMs()},{"paint_count",nativeView->paintCount()}});
                     return done();
                 };
                 qint64 maxGap=0,maxBytes=0,rss=0,qtRss=0;
                 QElapsedTimer clock;clock.start();
                 searchText->setText("CLK");searchMode->setCurrentIndex(searchMode->findData("exact"));search->click();
-                if(!wait([&]{return query->isEnabled();},maxGap,maxBytes,rss,qtRss,clock) ||
+                if(!wait([&]{return query->isEnabled();},maxGap,maxBytes,rss,qtRss,clock,"initial-search") ||
                    fields->topLevelItemCount()!=1) {
                     qWarning().noquote()<<"F015 initial search"<<count<<status->text();return 1;
                 }
@@ -778,6 +790,7 @@ static int runF011LargeArtworkSelftest(const QString &nativeBinary) {
                     for(const auto &id:viaIds)expected.insert("Via/"+id);
                     QVector<qint64> times;QJsonArray samples;
                     maxGap=0;maxBytes=0;rss=0;qtRss=0;
+                    highlightTimingDiagnostics=QJsonArray();
                     for(int n=0;n<30;++n) {
                         if(!highlight->isEnabled()) {
                             qWarning().noquote()<<"F015 repeat button"<<count<<n<<highlightStatus->text();return 1;
@@ -785,7 +798,7 @@ static int runF011LargeArtworkSelftest(const QString &nativeBinary) {
                         nativeView->resetPaintTiming();
                         clock.restart();highlight->click();
                         if(!wait([&]{return fitNet->isEnabled() && nativeView->netHighlightPaintedForTest();},
-                                 maxGap,maxBytes,rss,qtRss,clock)) {
+                                 maxGap,maxBytes,rss,qtRss,clock,QString("highlight-%1").arg(n))) {
                             qWarning().noquote()<<"F015 highlight did not complete"<<count<<highlightStatus->text();return 1;
                         }
                         const auto highlightElapsed=clock.elapsed();
@@ -804,9 +817,10 @@ static int runF011LargeArtworkSelftest(const QString &nativeBinary) {
                         clearHighlight->click();
                         if(!nativeView->netHighlightForTest().isEmpty() || fitNet->isEnabled())return 1;
                     }
+                    nativeView->resetPaintTiming();
                     clock.restart();highlight->click();
                     if(!wait([&]{return fitNet->isEnabled() && nativeView->netHighlightPaintedForTest();},
-                             maxGap,maxBytes,rss,qtRss,clock)) {
+                             maxGap,maxBytes,rss,qtRss,clock,"pre-fit")) {
                         qWarning().noquote()<<"F015 pre-fit wait"<<count<<highlightStatus->text();return 1;
                     }
                     fitNet->click();
@@ -827,8 +841,9 @@ static int runF011LargeArtworkSelftest(const QString &nativeBinary) {
                     filter->setCurrentIndex(0);
                     clearHighlight->click();
                     // A clear immediately after request must suppress the late receipt.
+                    nativeView->resetPaintTiming();
                     clock.restart();highlight->click();clearHighlight->click();
-                    if(!wait([&]{return query->isEnabled();},maxGap,maxBytes,rss,qtRss,clock) ||
+                    if(!wait([&]{return query->isEnabled();},maxGap,maxBytes,rss,qtRss,clock,"in-flight-clear") ||
                        !nativeView->netHighlightForTest().isEmpty() || fitNet->isEnabled()) {
                         qWarning().noquote()<<"F015 in-flight clear"<<count<<highlightStatus->text();return 1;
                     }
@@ -845,7 +860,11 @@ static int runF011LargeArtworkSelftest(const QString &nativeBinary) {
                         {"exact_oracle",true},{"unchanged_sha",true}};
                     qInfo().noquote()<<"F015 actual Qt highlight"<<QJsonDocument(record).toJson(QJsonDocument::Compact);
                     if(p95>500 || maximum>1000 || maxGap>100 || maxBytes<=0 || maxBytes>=60000 ||
-                       rss<=0 || rss>1073741824 || qtRss<=0 || qtRss>1073741824)return 1;
+                       rss<=0 || rss>1073741824 || qtRss<=0 || qtRss>1073741824) {
+                        qWarning().noquote()<<"F015 highlight phase timing diagnostics"
+                            <<QJsonDocument(highlightTimingDiagnostics).toJson(QJsonDocument::Compact);
+                        return 1;
+                    }
                     f015Highlight.append(record);
                 }
             }
