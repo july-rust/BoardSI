@@ -1306,7 +1306,9 @@ jobs:
     if: ${{ !cancelled() && (needs.classify.result != 'success' || needs.classify.outputs.docs_only != 'true') }}
     name: Qt native macOS ARM64
     runs-on: macos-15
-    timeout-minutes: 20
+    # The full native suite plus E_029 reached the prior 20-minute CI limit.
+    # Match Windows ARM64's job budget without changing test acceptance limits.
+    timeout-minutes: 30
     env:
       BOARDSI_CI_NAME: macOS ARM64
       BOARDSI_CI_RUNNER: macos-15
