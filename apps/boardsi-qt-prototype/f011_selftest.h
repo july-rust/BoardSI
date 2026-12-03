@@ -104,7 +104,7 @@ static int runF011LargeArtworkSelftest(const QString &nativeBinary) {
     QJsonArray measurements,transportAB,closeSamples,inspectionMeasurements,f013Performance,f013AB,f013Mixed;
     QJsonObject f013Stress;
     QJsonArray f015Highlight;
-    QJsonObject f015Lifecycle,f016ViewRestore;
+    QJsonObject f015Lifecycle,f016ViewRestore,f017LayerSummary;
     QJsonObject inspectionLifecycle;
     qint64 workerRss=-1;
     auto finish=[&](qint64 &elapsedMs,qint64 &maxGap) {
@@ -734,8 +734,22 @@ static int runF011LargeArtworkSelftest(const QString &nativeBinary) {
                 auto *fitNet=panel->findChild<QPushButton *>("f015FitNet");
                 auto *clearHighlight=panel->findChild<QPushButton *>("f015ClearHighlight");
                 auto *highlightStatus=panel->findChild<QLabel *>("f015HighlightStatus");
+                auto *layerSummary=panel->findChild<QTreeWidget *>("f017NetArtworkLayerSummary");
+                const auto rowMatches=[&](const QString &name,int matched,int visible) {
+                    if(!layerSummary)return false;
+                    int matches=0;
+                    for(int row=0;row<layerSummary->topLevelItemCount();++row) {
+                        const auto *entry=layerSummary->topLevelItem(row);
+                        if(entry->text(0)!=name)continue;
+                        if(entry->text(1)!=QString::number(matched) ||
+                           entry->text(2)!=QString::number(visible) ||
+                           entry->text(3)!=QString::number(matched-visible))return false;
+                        ++matches;
+                    }
+                    return matches==1;
+                };
                 auto *nativeView=static_cast<F011NativeArtworkView *>(view);
-                if(!searchText || !searchMode || !search || !fields || !highlight ||
+                if(!layerSummary || !searchText || !searchMode || !search || !fields || !highlight ||
                    !fitNet || !clearHighlight || !highlightStatus)return 1;
                 // Diagnostic only: keep the existing end-to-end timing gate and
                 // retain bounded phase evidence if a macOS timer outlier recurs.
@@ -778,7 +792,10 @@ static int runF011LargeArtworkSelftest(const QString &nativeBinary) {
                 if(count==100000) {
                     highlight->click();
                     if(!highlightStatus->text().startsWith("NOT_RENDERED") ||
-                       fitNet->isEnabled() || !nativeView->netHighlightForTest().isEmpty())return 1;
+                       fitNet->isEnabled() || !nativeView->netHighlightForTest().isEmpty() ||
+                       layerSummary->topLevelItemCount()!=1 ||
+                       layerSummary->topLevelItem(0)->text(0)!="NOT_RENDERED")return 1;
+                    f017LayerSummary["not_rendered"]=true;
                 } else {
                     QFile beforeFile(file);
                     if(!beforeFile.open(QIODevice::ReadOnly))return 1;
@@ -831,6 +848,11 @@ static int runF011LargeArtworkSelftest(const QString &nativeBinary) {
                                 <<view->viewport()->size()<<highlightStatus->text();return 1;
                         }
                     }
+                    if(layerSummary->topLevelItemCount()!=4 ||
+                       !rowMatches("Layer: F.Cu",int(traceIds.size()),int(traceIds.size())) ||
+                       !rowMatches("Layer: B.Cu",0,0) ||
+                       !rowMatches("Shared / multi-layer (*)",int(viaIds.size()),int(viaIds.size())) ||
+                       !rowMatches("Total",count,count))return 1;
                     // Hide front traces while vias remain visible on both layers.
                     const int back=filter->findText("B.Cu");
                     if(back<0)return 1;
@@ -838,8 +860,16 @@ static int runF011LargeArtworkSelftest(const QString &nativeBinary) {
                     if(!highlightStatus->text().contains(QString("highlighted primitives %1").arg(viaIds.size()))) {
                         qWarning().noquote()<<"F015 hidden layer count"<<count<<highlightStatus->text();return 1;
                     }
+                    if(!rowMatches("Layer: F.Cu",int(traceIds.size()),0) ||
+                       !rowMatches("Layer: B.Cu",0,0) ||
+                       !rowMatches("Shared / multi-layer (*)",int(viaIds.size()),int(viaIds.size())) ||
+                       !rowMatches("Total",count,int(viaIds.size())))return 1;
                     filter->setCurrentIndex(0);
+                    if(!rowMatches("Total",count,count))return 1;
+                    f017LayerSummary["layer_and_shared_filter_oracle"]=true;
                     clearHighlight->click();
+                    if(layerSummary->topLevelItemCount()!=1 ||
+                       layerSummary->topLevelItem(0)->text(0)!="No Highlight")return 1;
                     // A clear immediately after request must suppress the late receipt.
                     nativeView->resetPaintTiming();
                     clock.restart();highlight->click();clearHighlight->click();
@@ -1326,8 +1356,22 @@ static int runF011LargeArtworkSelftest(const QString &nativeBinary) {
         auto *clearHighlight=panel->findChild<QPushButton *>("f015ClearHighlight");
         auto *highlightStatus=panel->findChild<QLabel *>("f015HighlightStatus");
         auto *cancel=panel->findChild<QPushButton *>("f012InspectionCancel");
+        auto *layerSummary=panel->findChild<QTreeWidget *>("f017NetArtworkLayerSummary");
+        const auto summaryRow=[&](const QString &name,int matched,int visible) {
+            if(!layerSummary)return false;
+            for(int row=0;row<layerSummary->topLevelItemCount();++row) {
+                const auto *entry=layerSummary->topLevelItem(row);
+                if(entry->text(0)==name)return entry->text(1)==QString::number(matched) &&
+                    entry->text(2)==QString::number(visible) && entry->text(3)==QString::number(matched-visible);
+            }
+            return false;
+        };
+        const auto summaryState=[&](const QString &state) {
+            return layerSummary && layerSummary->topLevelItemCount()==1 &&
+                layerSummary->topLevelItem(0)->text(0)==state;
+        };
         auto *nativeView=static_cast<F011NativeArtworkView *>(view);
-        if(!fields || !highlight || !fitNet || !restoreNet || !clearHighlight || !highlightStatus || !cancel)return 1;
+        if(!layerSummary || !fields || !highlight || !fitNet || !restoreNet || !clearHighlight || !highlightStatus || !cancel)return 1;
         const auto until=[&](const std::function<bool()> &condition,int limit=12000) {
             if(condition())return true;
             QEventLoop loop;QTimer poll;QElapsedTimer clock;clock.start();poll.setInterval(5);
@@ -1386,7 +1430,18 @@ static int runF011LargeArtworkSelftest(const QString &nativeBinary) {
             return until([&]{return fitNet->isEnabled() && nativeView->netHighlightPaintedForTest();}) &&
                 exact("a",2);
         };
-        if(!open() || !retry() || restoreNet->isEnabled())return 1;
+        if(!open() || !retry() || restoreNet->isEnabled() ||
+           !summaryRow("Layer: F.Cu",2,2) || !summaryRow("Layer: B.Cu",0,0) ||
+           !summaryRow("Total",2,2))return 1;
+        auto *invalidItem=nativeView->netHighlightForTest().first();
+        const auto validLayer=invalidItem->data(0);
+        invalidItem->setData(0,QString("F017-invalid-layer"));
+        filter->setCurrentIndex(filter->findText("B.Cu"));
+        if(!summaryState("ERROR / invalid Artwork layer reference"))return 1;
+        invalidItem->setData(0,validLayer);
+        filter->setCurrentIndex(0);
+        if(!summaryRow("Total",2,2))return 1;
+        f017LayerSummary["invalid_layer_fail_closed"]=true;
         const auto beforeView=QTransform::fromScale(240.0,240.0);
         view->setTransform(beforeView);
         view->centerOn(view->sceneRect().center()+QPointF(0.1,0.3));
@@ -1398,6 +1453,8 @@ static int runF011LargeArtworkSelftest(const QString &nativeBinary) {
         fitNet->click();
         if(restoreNet->isEnabled() || view->transform()!=beforeView ||
            !highlightStatus->text().contains("No visible stored Net Artwork"))return 1;
+        if(!summaryRow("Total",2,0) || layerSummary->topLevelItemCount()!=5 ||
+           layerSummary->topLevelItem(4)->text(0)!="All matched Artwork hidden")return 1;
         f016ViewRestore["failed_fit_no_checkpoint"]=true;
         filter->setCurrentIndex(0);
         fitNet->click();
@@ -1411,10 +1468,13 @@ static int runF011LargeArtworkSelftest(const QString &nativeBinary) {
             qWarning().noquote()<<"F016 pre-fit view restoration"<<centerError<<view->transform();
             return 1;
         }
+        if(!summaryRow("Total",2,2))return 1;
+        f017LayerSummary["fit_restore_invariant"]=true;
         f016ViewRestore["first_fit_restores_zoom_and_center_once"]=true;
         fitNet->click();
         if(!restoreNet->isEnabled() || !findNet("b") || fitNet->isEnabled() ||
            restoreNet->isEnabled() || !nativeView->netHighlightForTest().isEmpty())return 1;
+        if(!summaryState("No Highlight"))return 1;
         f016ViewRestore["net_switch_discards_checkpoint"]=true;
         // Switching Nets must not silently pan. Fit the entire board so
         // the next paint assertion observes B rather than inspecting an
@@ -1426,9 +1486,13 @@ static int runF011LargeArtworkSelftest(const QString &nativeBinary) {
             qWarning().noquote()<<"F016 Net B highlight after Fit to View"<<highlightStatus->text();
             return 1;
         }
+        if(!summaryRow("Layer: B.Cu",1,1) || !summaryRow("Layer: F.Cu",0,0) ||
+           !summaryRow("Total",1,1))return 1;
+        f017LayerSummary["duplicate_and_multi_primitive"]=true;
         fitNet->click();
         if(!restoreNet->isEnabled())return 1;
         clearHighlight->click();
+        if(!summaryState("No Highlight"))return 1;
         if(restoreNet->isEnabled() || !findNet("a"))return 1;
         f016ViewRestore["clear_discards_checkpoint"]=true;
         fit->click(); // Restore the full board for the existing F015 paint checks.
@@ -1476,18 +1540,19 @@ static int runF011LargeArtworkSelftest(const QString &nativeBinary) {
         if(!pause("cancel"))return 1;
         cancel->click();
         if(!until([&]{return query->isEnabled();}) || !empty() ||
-           !status->text().startsWith("CANCELLED") || !retry())return 1;
+           !status->text().startsWith("CANCELLED") || !summaryState("No Highlight") || !retry())return 1;
         f015Lifecycle["cancel"]=true;
         inspector->setInspectionTimeoutForTest(2500);
         if(!pause("timeout") || !until([&]{return query->isEnabled();},6000) ||
-           !empty() || !status->text().contains("inspection timeout"))return 1;
+           !empty() || !status->text().contains("inspection timeout") ||
+           !summaryState("SESSION INVALIDATED"))return 1;
         inspector->setInspectionTimeoutForTest(60000);
         if(!retry())return 1;
         f015Lifecycle["timeout"]=true;
         if(!pause("crash"))return 1;
         inspector->killInspectionWorkerForTest();
         if(!until([&]{return query->isEnabled();}) || !empty() ||
-           !status->text().startsWith("FAILED") || !retry())return 1;
+           !status->text().startsWith("FAILED") || !summaryState("SESSION INVALIDATED") || !retry())return 1;
         f015Lifecycle["crash"]=true;
         if(!pause("close"))return 1;
         panel->forget();
@@ -1498,7 +1563,9 @@ static int runF011LargeArtworkSelftest(const QString &nativeBinary) {
         if(!restoreNet->isEnabled())return 1;
         panel->forget();
         if(restoreNet->isEnabled() || !until([&]{return inspector->inspectionIdleForTest();}) ||
-           !open() || !retry() || restoreNet->isEnabled() || digestOf()!=digest)return 1;
+           !summaryState("No Highlight") || !open() || !retry() ||
+           restoreNet->isEnabled() || !summaryRow("Total",2,2) || digestOf()!=digest)return 1;
+        f017LayerSummary["lifecycle_and_sha"]=true;
         f016ViewRestore["close_reopen_discards_checkpoint_and_preserves_sha"]=true;
         f015Lifecycle["unchanged_sha"]=true;
         // A same-content file replacement is still a different file identity.
@@ -1530,7 +1597,7 @@ static int runF011LargeArtworkSelftest(const QString &nativeBinary) {
         {"f013_performance",f013Performance},{"f013_stress",f013Stress},{"f013_ab",f013AB},
         {"f013_mixed",f013Mixed},{"f014_search",f014Search},{"f014_lifecycle",f014Lifecycle},
         {"f015_highlight",f015Highlight},{"f015_lifecycle",f015Lifecycle},
-        {"f016_view_restore",f016ViewRestore},
+        {"f016_view_restore",f016ViewRestore},{"f017_layer_summary",f017LayerSummary},
         {"physical_si","NOT_RUN"}};
     QSaveFile proof("qt-f011-qualification.json");
     const auto encoded=QJsonDocument(evidence).toJson(QJsonDocument::Indented);

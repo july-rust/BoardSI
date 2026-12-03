@@ -145,6 +145,15 @@ def main() -> None:
         "clear_discards_checkpoint": True,
         "close_reopen_discards_checkpoint_and_preserves_sha": True,
     }, data["f016_view_restore"]
+    assert data["f017_layer_summary"] == {
+        "not_rendered": True,
+        "layer_and_shared_filter_oracle": True,
+        "invalid_layer_fail_closed": True,
+        "fit_restore_invariant": True,
+        "duplicate_and_multi_primitive": True,
+        "lifecycle_and_sha": True,
+    }, data["f017_layer_summary"]
+    print("F017 actual Native Artwork layer summary receipt verified")
     print("F016 actual Native pre-fit view restore receipt verified")
     print("F015 bounded Native Net Highlight receipt verified")
     print("F014 exact-head distinct-Net search performance and lifecycle receipt verified")

@@ -54,6 +54,7 @@ class F012Inspector final : public QWidget {
     std::function<QString(const QJsonObject &)> navigateObject_;
     QPushButton *highlight_, *fitNet_, *restoreNetView_, *clearHighlight_;
     QLabel *highlightStatus_;
+    QTreeWidget *layerSummary_;
     QJsonObject pendingHighlight_, highlightRequest_, committedHighlight_;
     QString highlightName_, pendingHighlightName_;
     int highlightTotal_=-1, savedSearchOffset_=0, savedSearchNext_=-1;
@@ -72,6 +73,7 @@ class F012Inspector final : public QWidget {
         highlightCommitted_=false;committedHighlight_=QJsonObject();highlightTotal_=-1;
         if(clearHighlightArtwork_)clearHighlightArtwork_();
         highlightStatus_->clear();
+        setLayerSummary({{"No Highlight"}});
     }
     void restoreSearchPage() {
         if(highlightRequest_.isEmpty())return;
@@ -102,6 +104,7 @@ class F012Inspector final : public QWidget {
         highlightLastCategory_=-1;highlightLastIndex_=-1;highlightMaxBytes_=0;
         if(!beginHighlight_ || !beginHighlight_()) {
             highlightStatus_->setText("NOT_RENDERED / no accepted Artwork; use stored membership inspection");
+            setLayerSummary({{"NOT_RENDERED"}});
             controls();return;
         }
         savedSearchOffset_=offset_;savedSearchNext_=nextOffset_;
@@ -111,6 +114,7 @@ class F012Inspector final : public QWidget {
         request_=QUuid::createUuid().toString(QUuid::Id128);
         valid_=true;completing_=true;output_.clear();
         highlightStatus_->setText("RUNNING / stored Net membership");
+        setLayerSummary({{"RUNNING / stored Net membership"}});
         timeout_.start(timeoutMs_);
 #ifdef BOARDSI_RUNTIME_TEST
         if(ready_ && qEnvironmentVariable("BOARDSI_F012_QUAL_MODE")=="pause-before-inspect") {
@@ -127,6 +131,7 @@ class F012Inspector final : public QWidget {
         const auto name=fields_->currentItem()->text(1);
         clearNetHighlight();
         pendingHighlight_=ref;pendingHighlightName_=name;
+        setLayerSummary({{"RUNNING / stored Net membership"}});
         if(!completing_)startHighlight();
         controls();
     }
@@ -299,7 +304,8 @@ class F012Inspector final : public QWidget {
     }
     void failSession(const QString &reason) {
         pendingSelection_=QJsonObject();nextOffset_=-1;clearDetails();
-        status_->setText(reason);invalidate();controls();
+        status_->setText(reason);invalidate();
+        setLayerSummary({{"SESSION INVALIDATED"}});controls();
     }
     void launchSession() {
         ready_=false;session_=QUuid::createUuid().toString(QUuid::Id128);
@@ -567,6 +573,7 @@ class F012Inspector final : public QWidget {
                 clearNetHighlight();restoreSearchPage();
                 clearDetails();nextOffset_=-1;
                 status_->setText("FAILED / inspection session stopped");
+                setLayerSummary({{"SESSION INVALIDATED"}});
             }
             startPendingSelection();controls();
         });
@@ -685,6 +692,16 @@ public:
         auto *tabs=new QTabWidget(this);
         tabs->addTab(fields_,"Details");
         tabs->addTab(details_,"Exact JSON");
+        layerSummary_=new QTreeWidget(this);
+        layerSummary_->setObjectName("f017NetArtworkLayerSummary");
+        layerSummary_->setColumnCount(4);
+        layerSummary_->setHeaderLabels({"Artwork layer","Matched","Visible","Hidden"});
+        layerSummary_->setRootIsDecorated(false);
+        layerSummary_->setSelectionMode(QAbstractItemView::NoSelection);
+        layerSummary_->setToolTip("Stored Net Artwork primitives only. Shared items are counted once. Visible means scene/filter visibility, not viewport or GPU rendering.");
+        layerSummary_->setColumnWidth(0,220);
+        tabs->addTab(layerSummary_,"Net Artwork Layer Summary");
+        setLayerSummary({{"No Highlight"}});
         bar->addWidget(categoryBox_);bar->addWidget(query_);
         bar->addWidget(next_);bar->addWidget(cancel_);
         auto *indices=new QHBoxLayout;
@@ -777,7 +794,8 @@ public:
         timeout_.setSingleShot(true);
         connect(&timeout_,&QTimer::timeout,this,[this]{
             pendingSelection_=QJsonObject();
-            status_->setText("FAILED / inspection timeout");invalidate();controls();
+            status_->setText("FAILED / inspection timeout");invalidate();
+            setLayerSummary({{"SESSION INVALIDATED"}});controls();
         });
         controls();
     }
@@ -814,6 +832,10 @@ public:
         fitHighlight_=std::move(fit);
         canRestoreNetView_=std::move(canRestore);restoreNetViewAction_=std::move(restore);
         controls();
+    }
+    void setLayerSummary(const QList<QStringList> &rows) {
+        layerSummary_->clear();
+        for(const auto &row:rows)new QTreeWidgetItem(layerSummary_,row);
     }
     void refreshHighlightStatus(const QString &message) {
         if(highlightCommitted_)highlightStatus_->setText(highlightName_+" / "+message);
