@@ -71,3 +71,21 @@ unknown, emitted test summaries showed zero failures, but cancellation is not PA
 See [code-main acceptance receipt](https://github.com/july-rust/BoardSI/pull/692#issuecomment-7393826148) and the PR conversation for
 final numerical retry outcome, all code-main checks, and protected documentation
 merge/push evidence. Do not declare COMPLETE until all are confirmed.
+
+### CI execution-budget correction — 2026-12-04 KST
+
+The original code-main Numerical core Windows x64 job was cancelled on three
+attempts: [1](https://github.com/july-rust/BoardSI/actions/runs/47086140901/job/144182678829),
+[2](https://github.com/july-rust/BoardSI/actions/runs/47086140901/job/144200655553),
+[3](https://github.com/july-rust/BoardSI/actions/runs/47086140901/job/144639471834).
+Runner log spans were approximately 604, 608 and 597 seconds respectively,
+consistent with the configured 10-minute aggregate job budget. The exact
+external cancellation trigger is not independently established, but exhaustion
+of the job budget is strongly supported. The original SHA remains 11/12;
+cancelled is not PASS. The Windows x64 aggregate budget alone is increased
+from 10 to 20 minutes; all debug/release/stress commands, individual acceptance
+limits and product source remain unchanged. PR #693 is therefore no longer
+documentation-only and must undergo full exact-head CI, independent Codex
+review and protected merge followed by full exact final-main CI. Record both
+the original SHA result and final corrected SHA result in PR receipts; do not
+represent the original cancellation as success. No F018 or release changes.
