@@ -1263,7 +1263,21 @@ static int runF011LargeArtworkSelftest(const QString &nativeBinary) {
                         }
                         if(!active)return 1;
                     }
+                    // Large pages can contain only traces; inspect the first
+                    // Via page explicitly instead of assuming a mixed first page.
+                    {const QSignalBlocker block(view->scene());view->scene()->clearSelection();}
+                    if(!via) {
+                        if(!ask("net-members:",net,count/2,page,ms,queryGap))return 1;
+                        for(int row=0;row<fields->topLevelItemCount();++row) {
+                            auto *item=fields->topLevelItem(row);
+                            if(item->data(0,Qt::UserRole).value<QJsonObject>().value("category")=="vias") {
+                                via=item;break;
+                            }
+                        }
+                    }
                     if(!via)return 1;
+                    fields->setCurrentItem(via);
+                    if(reveal->isEnabled())return 1;
                     f020Timings.append(QJsonObject{{"count",count},{"action_ms",elapsed},
                         {"same_worker",true},{"exact_reference",true},{"state_preserved",true}});
                     f020MemberReveal["rejected_stale_unselectable_invalid_layer"]=true;
