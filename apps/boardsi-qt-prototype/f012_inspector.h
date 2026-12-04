@@ -19,6 +19,7 @@
 #include <QTimer>
 #include <QTabWidget>
 #include <QSpinBox>
+#include <QSignalBlocker>
 #include <QTreeWidget>
 #include <QUuid>
 #include <QVariant>
@@ -55,6 +56,33 @@ class F012Inspector final : public QWidget {
     QPushButton *highlight_, *fitNet_, *restoreNetView_, *clearHighlight_;
     QLabel *highlightStatus_;
     QTreeWidget *layerSummary_;
+    QPushButton *showLayer_, *showAllLayers_;
+    bool layerSummaryValid_=false;
+    std::function<bool(const QString &)> applyLayer_;
+    bool layerNavigationReady() const {
+        return layerSummaryValid_ && applyLayer_ && highlightCommitted_ &&
+            !committedHighlight_.isEmpty() && selectedNet()==committedHighlight_ &&
+            !path_.isEmpty() && !changed_ && !suspended_ && !stopping_ &&
+            !completing_ && !publishing_ && ready_ && worker_ &&
+            worker_->state()==QProcess::Running &&
+            pendingSelection_.isEmpty() && pendingSearchText_.isEmpty();
+    }
+    QString selectedLayerIdentity() const {
+        const auto *item=layerSummary_->currentItem();
+        return item ? item->data(0,Qt::UserRole).toString() : QString();
+    }
+    void refreshLayerNavigation() {
+        const bool ready=layerNavigationReady();
+        showLayer_->setEnabled(ready && !selectedLayerIdentity().isEmpty());
+        showAllLayers_->setEnabled(ready);
+    }
+    void navigateLayer(bool all) {
+        if(!layerNavigationReady())return;
+        const QString identity=all ? QString() : selectedLayerIdentity();
+        if(!all && identity.isEmpty())return;
+        if(!applyLayer_(identity))setLayerSummary({{"ERROR / invalid Artwork layer reference"}});
+        controls();
+    }
     QJsonObject pendingHighlight_, highlightRequest_, committedHighlight_;
     QString highlightName_, pendingHighlightName_;
     int highlightTotal_=-1, savedSearchOffset_=0, savedSearchNext_=-1;
@@ -288,6 +316,7 @@ class F012Inspector final : public QWidget {
         highlight_->setEnabled(searchable && (!busy || !highlightRequest_.isEmpty()) && !selectedNet().isEmpty());
         const bool sameHighlight=searchable && highlightCommitted_ && !committedHighlight_.isEmpty() &&
                                  selectedNet()==committedHighlight_;
+        refreshLayerNavigation();
         fitNet_->setEnabled(sameHighlight);
         restoreNetView_->setEnabled(sameHighlight && restoreNetViewAction_ && canRestoreNetView_ && canRestoreNetView_());
         clearHighlight_->setEnabled(searchable && (highlightCommitted_ || !highlightRequest_.isEmpty() || !pendingHighlight_.isEmpty()));
@@ -697,10 +726,24 @@ public:
         layerSummary_->setColumnCount(4);
         layerSummary_->setHeaderLabels({"Artwork layer","Matched","Visible","Hidden"});
         layerSummary_->setRootIsDecorated(false);
-        layerSummary_->setSelectionMode(QAbstractItemView::NoSelection);
+        layerSummary_->setSelectionMode(QAbstractItemView::SingleSelection);
         layerSummary_->setToolTip("Stored Net Artwork primitives only. Shared items are counted once. Visible means scene/filter visibility, not viewport or GPU rendering.");
         layerSummary_->setColumnWidth(0,220);
-        tabs->addTab(layerSummary_,"Net Artwork Layer Summary");
+        auto *layerTab=new QWidget(tabs);
+        auto *layerLayout=new QVBoxLayout(layerTab);
+        layerLayout->setContentsMargins(0,0,0,0);
+        layerLayout->addWidget(layerSummary_);
+        auto *layerBar=new QHBoxLayout;
+        showLayer_=new QPushButton("Show Selected Layer",layerTab);
+        showLayer_->setObjectName("f018ShowSelectedLayer");
+        showAllLayers_=new QPushButton("Show All Layers",layerTab);
+        showAllLayers_->setObjectName("f018ShowAllLayers");
+        layerBar->addWidget(showLayer_);layerBar->addWidget(showAllLayers_);
+        layerLayout->addLayout(layerBar);
+        connect(layerSummary_,&QTreeWidget::currentItemChanged,this,[this]{refreshLayerNavigation();});
+        connect(showLayer_,&QPushButton::clicked,this,[this]{navigateLayer(false);});
+        connect(showAllLayers_,&QPushButton::clicked,this,[this]{navigateLayer(true);});
+        tabs->addTab(layerTab,"Net Artwork Layer Summary");
         setLayerSummary({{"No Highlight"}});
         bar->addWidget(categoryBox_);bar->addWidget(query_);
         bar->addWidget(next_);bar->addWidget(cancel_);
@@ -833,9 +876,24 @@ public:
         canRestoreNetView_=std::move(canRestore);restoreNetViewAction_=std::move(restore);
         controls();
     }
-    void setLayerSummary(const QList<QStringList> &rows) {
+    void setLayerNavigation(std::function<bool(const QString &)> apply) {
+        applyLayer_=std::move(apply);refreshLayerNavigation();
+    }
+    void setLayerSummary(const QList<QStringList> &rows,const QStringList &identities={},
+                         const QString &activeLayer={}) {
+        const QSignalBlocker block(layerSummary_);
         layerSummary_->clear();
-        for(const auto &row:rows)new QTreeWidgetItem(layerSummary_,row);
+        layerSummaryValid_=!identities.isEmpty() && rows.size()>=identities.size()+2;
+        QTreeWidgetItem *active=nullptr;
+        for(qsizetype i=0;i<rows.size();++i) {
+            auto *item=new QTreeWidgetItem(layerSummary_,rows.at(i));
+            if(layerSummaryValid_ && i<identities.size()) {
+                item->setData(0,Qt::UserRole,identities.at(i));
+                if(identities.at(i)==activeLayer)active=item;
+            } else item->setFlags(item->flags() & ~Qt::ItemIsSelectable);
+        }
+        layerSummary_->setCurrentItem(active);
+        refreshLayerNavigation();
     }
     void refreshHighlightStatus(const QString &message) {
         if(highlightCommitted_)highlightStatus_->setText(highlightName_+" / "+message);

@@ -18,6 +18,7 @@
 #include <QPushButton>
 #include <QScrollBar>
 #include <QSignalBlocker>
+#include <QScopedValueRollback>
 #include <QWheelEvent>
 #include <QJsonArray>
 #include <QPainter>
@@ -341,7 +342,8 @@ class F0031NativePanel final : public QWidget {
     }
     // One row per accepted Artwork layer, plus a disjoint shared bucket.
     // The '*' primitive is a single scene item, not one item per pad layer.
-    QList<QStringList> netArtworkLayerSummary() const {
+    QList<QStringList> netArtworkLayerSummary(QStringList *identities=nullptr) const {
+        if(identities)identities->clear();
         const QList<QStringList> invalid{{"ERROR / invalid Artwork layer reference"}};
         if(highlightStoredTotal_<0)return {{"No Highlight"}};
         const int layers=artworkLayer_->count()-1;
@@ -384,12 +386,33 @@ class F0031NativePanel final : public QWidget {
         rows.append({"Total",QString::number(total),QString::number(visible),
                      QString::number(total-visible)});
         if(total>0 && visible==0)rows.append({"All matched Artwork hidden"});
+        if(identities)for(int i=0;i<layers;++i)identities->append(artworkLayer_->itemText(i+1));
         return rows;
+    }
+    void publishNetLayerSummary() {
+        QStringList identities;
+        const auto rows=netArtworkLayerSummary(&identities);
+        const QString active=artworkLayer_->currentIndex()>0 ? artworkLayer_->currentText() : QString();
+        inspector_->setLayerSummary(rows,identities,active);
+    }
+    bool navigateNetLayer(const QString &identity) {
+        if(running_ || artworkSuspended_ || loaded_.isEmpty() ||
+           !artworkLayer_->isEnabled() || highlightStoredTotal_<0)return false;
+        QStringList identities;
+        netArtworkLayerSummary(&identities);
+        if(identities.isEmpty())return false;
+        const int target=identity.isEmpty()?0:identities.indexOf(identity)+1;
+        if(!identity.isEmpty() && target==0)return false;
+        // A layer action may hide a selected scene item. Do not let that
+        // synchronous picking signal supersede the committed Net search.
+        const QScopedValueRollback<bool> guard(navigatingNetLayer_,true);
+        artworkLayer_->setCurrentIndex(target);
+        return true;
     }
     QString commitNetArtwork(int total) {
         highlightStoredTotal_=total;highlightAccepted_=std::move(highlightStaged_);
         artworkView_->setNetHighlight(highlightAccepted_);
-        inspector_->setLayerSummary(netArtworkLayerSummary());
+        publishNetLayerSummary();
         return netArtworkSummary();
     }
     bool fitNetArtwork() {
@@ -420,6 +443,7 @@ class F0031NativePanel final : public QWidget {
     F012Inspector *inspector_=nullptr;
     QPushButton *inspectToggle_=nullptr;
     QMetaObject::Connection inspectorPicking_;
+    bool navigatingNetLayer_=false;
     bool inspectorSuspended_=false, artworkSuspended_=false;
     QElapsedTimer phaseClock_;
     qint64 workerMs_=0, sceneMs_=0;
@@ -1085,6 +1109,7 @@ class F0031NativePanel final : public QWidget {
         return "Selected stored object / Artwork location (not electrical connectivity)";
     }
     void syncInspectorPicking() {
+        if(navigatingNetLayer_)return;
         if(running_ || !inspector_ || !inspectToggle_ || !inspectToggle_->isChecked() || loaded_.isEmpty())return;
         const auto selected=artworkScene_->selectedItems();
         const auto ref=selected.size()==1 && selected.front()->isVisible()
@@ -1215,6 +1240,7 @@ public:
             [this]{clearNetArtwork();},[this]{return fitNetArtwork();},
             [this]{return artworkView_->canRestoreBeforeNetFit();},
             [this]{artworkView_->restoreBeforeNetFit();});
+        inspector_->setLayerNavigation([this](const QString &identity){return navigateNetLayer(identity);});
         inspector_->setVisible(false);
         layout->addWidget(inspectToggle_);
         layout->addWidget(inspector_,2);
@@ -1236,7 +1262,7 @@ public:
             }
             if(highlightStoredTotal_>=0) {
                 inspector_->refreshHighlightStatus(netArtworkSummary());
-                inspector_->setLayerSummary(netArtworkLayerSummary());
+                publishNetLayerSummary();
             }
             artworkView_->viewport()->update();
             if(!artworkScene_->selectedItems().isEmpty())syncInspectorPicking();

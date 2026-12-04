@@ -153,6 +153,17 @@ def main() -> None:
         "duplicate_and_multi_primitive": True,
         "lifecycle_and_sha": True,
     }, data["f017_layer_summary"]
+    assert data["f018_layer_navigation"] == {
+        "not_rendered": True, "filter_and_shared_oracle": True,
+        "invalid_rows": True, "clear": True, "invalid_layer": True,
+        "net_switch": True, "lifecycle_and_sha": True,
+        "existing_scene_selection": True,
+    }, data["f018_layer_navigation"]
+    navigation = data["f018_timings"]
+    assert [r["count"] for r in navigation] == [10000, 128, 1000], navigation
+    assert all(len(r["action_ms"]) == 10 and all(t >= 0 for t in r["action_ms"])
+               for r in navigation), navigation
+    print("F018 actual Native Artwork layer navigation receipt verified")
     print("F017 actual Native Artwork layer summary receipt verified")
     print("F016 actual Native pre-fit view restore receipt verified")
     print("F015 bounded Native Net Highlight receipt verified")
