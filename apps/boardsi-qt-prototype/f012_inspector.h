@@ -2,6 +2,7 @@
 #pragma once
 #include <QComboBox>
 #include <QElapsedTimer>
+#include "f019_trace.h"
 #include <QTextCursor>
 #include <QFileSystemWatcher>
 #include <QHBoxLayout>
@@ -236,6 +237,7 @@ class F012Inspector final : public QWidget {
         }
     }
     void publishDetails(const QJsonArray &rows,const QString &finalStatus) {
+        BOARDSI_F019_SCOPE("inspector_prepare");
         // The receipt is already fully validated. Keep controls busy until
         // the entire exact page and its tree are installed. Neither a partial
         // page nor a superseded generation may become a completed result.
@@ -252,6 +254,7 @@ class F012Inspector final : public QWidget {
         publicationTimer_.start(1);
     }
     void publishSlice() {
+        BOARDSI_F019_SCOPE("inspector_publish");
         if(!publishing_)return;
         QElapsedTimer clock;clock.start();
         const auto end=qMin(publicationRow_+qsizetype(16),publicationRows_.size());
@@ -371,6 +374,7 @@ class F012Inspector final : public QWidget {
             failSession("FAILED / inspection request limit or write");
     }
     void collect() {
+        BOARDSI_F019_SCOPE("inspector_collect");
         const auto chunk=worker_->readAllStandardOutput();
         if(stopping_)return;
         if(chunk.size()>=60000-output_.size()) {

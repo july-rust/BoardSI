@@ -262,6 +262,24 @@ jobs:
           if test '${{ runner.os }}' = Windows; then suffix='.exe'; fi
           ./boardsi-preview-p0$suffix --f007-native-ipc-selftest \
             "$GITHUB_WORKSPACE/target/debug/boardsi-native-file$suffix"
+      - name: F_019 bounded cold-open A/B diagnostic
+        if: ${{ env.BOARDSI_CI_NAME == 'macOS ARM64' || env.BOARDSI_CI_NAME == 'Windows x64' }}
+        shell: bash
+        env:
+          QT_FORCE_STDERR_LOGGING: '1'
+        run: |
+          actual="$(git rev-parse HEAD)"
+          test "$actual" = "$BOARDSI_F011_CHECKOUT_SHA"
+          suffix=''
+          if test '${{ runner.os }}' = Windows; then suffix='.exe'; fi
+          python .github/scripts/f019_cold_open.py "build-qt/boardsi-preview-p0$suffix" "target/debug/boardsi-native-file$suffix" "build-qt/f019-diagnostic" "$actual" "$BOARDSI_EXPECTED_QT_PLATFORM"
+      - name: Preserve F_019 diagnostic evidence
+        if: ${{ always() && (env.BOARDSI_CI_NAME == 'macOS ARM64' || env.BOARDSI_CI_NAME == 'Windows x64') }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: f019-cold-open-${{ env.BOARDSI_CI_NAME }}
+          path: build-qt/f019-diagnostic/
+          if-no-files-found: error
       - name: F_011 large Native artwork and malformed stream qualification
         shell: bash
         env:

@@ -5931,6 +5931,8 @@ static int runF010CrossFormatSelftest(const QString &nativeBinary,const QString 
 int main(int argc, char **argv) {
     QApplication app(argc, argv);
     const QStringList args = app.arguments();
+    if(args.size()==7 && args.at(1)=="--f019-cold-open-diagnostic")
+        return runF019ColdOpen(args.at(2),args.at(3),args.at(4),args.at(5),args.at(6));
     if(args.size()==3 && args.at(1)=="--f011-large-artwork-selftest")
         return runF011LargeArtworkSelftest(args.at(2));
     if(args.size()==4 && args.at(1)=="--f012-cross-format-selftest")
