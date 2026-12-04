@@ -163,6 +163,18 @@ def main() -> None:
     assert [r["count"] for r in navigation] == [10000, 128, 1000], navigation
     assert all(len(r["action_ms"]) == 10 and all(t >= 0 for t in r["action_ms"])
                for r in navigation), navigation
+    assert data["f020_member_reveal"] == {
+        "not_rendered": True, "rejected_stale_unselectable_invalid_layer": True,
+        "shared_via_disabled": True, "highlight_and_checkpoint": True,
+        "clear_and_sha": True, "duplicate_net_and_ambiguous_primitive": True,
+        "cancel_timeout_crash_close_reopen": True,
+    }, data["f020_member_reveal"]
+    reveal = data["f020_timings"]
+    assert [r["count"] for r in reveal] == [10000, 128], reveal
+    assert all(len(r["action_ms"]) == 5 and all(type(t) is int and t >= 0 for t in r["action_ms"])
+               and r["same_worker"] is True and r["exact_reference"] is True
+               and r["state_preserved"] is True for r in reveal), reveal
+    print("F020 actual Native Net Member Layer reveal receipt verified")
     print("F018 actual Native Artwork layer navigation receipt verified")
     print("F017 actual Native Artwork layer summary receipt verified")
     print("F016 actual Native pre-fit view restore receipt verified")

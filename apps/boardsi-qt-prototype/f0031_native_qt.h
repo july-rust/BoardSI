@@ -1090,6 +1090,69 @@ class F0031NativePanel final : public QWidget {
         artworkFit_->setVisible(false);
         publishReceipt(receipt,false);
     }
+    // F020: probe and execute the same bounded, exact-reference lookup.
+    // A shared or ambiguous reference never authorizes a Layer change.
+    QString revealNativeMember(const QJsonObject &reference,bool execute) {
+        if(running_ || artworkSuspended_ || loaded_.isEmpty() || acceptedDigest_.isEmpty() ||
+           !artworkLayer_->isEnabled() || reference.value("id").toObject().isEmpty())
+            return "Navigation unavailable / no accepted Native object";
+        if(!artworkView_->isVisible() || artworkLayer_->count()<2)
+            return "NOT_RENDERED / no accepted Artwork";
+        QGraphicsItem *target=nullptr;
+        QString layer;
+        bool found=false;
+        for(auto *item:artworkScene_->items()) {
+            if(item->data(2).value<QJsonObject>()!=reference)continue;
+            found=true;
+            const auto identity=item->data(0).toString();
+            if(identity.isEmpty() || identity=="*" || !item->data(1).toStringList().isEmpty() ||
+               (!layer.isEmpty() && layer!=identity))
+                return "Navigation unavailable / shared or ambiguous Layer";
+            layer=identity;
+            if(item->isEnabled() && item->flags().testFlag(QGraphicsItem::ItemIsSelectable)) {
+                if(item->isVisible())return "Navigation available / use existing Object Navigation";
+                // Reject multiple selectable primitives rather than guess.
+                if(target)return "Navigation unavailable / ambiguous Artwork primitive";
+                target=item;
+            }
+        }
+        if(!target)return found ? "Navigation unavailable / unselectable object" :
+            "NOT_RENDERED / no matching Artwork primitive";
+        int index=-1;
+        for(int i=1;i<artworkLayer_->count();++i) {
+            if(artworkLayer_->itemText(i)!=layer)continue;
+            if(index>=0)return "Navigation unavailable / ambiguous Layer identity";
+            index=i;
+        }
+        if(index<1 || index==artworkLayer_->currentIndex())
+            return "Navigation unavailable / invalid Artwork Layer";
+        if(!execute)return {};
+        // All checks above precede mutation. Suppress picking during the
+        // synchronous filter and selection transition to retain the member page.
+        const int previous=artworkLayer_->currentIndex();
+        const auto previousSelection=artworkScene_->selectedItems();
+        const QScopedValueRollback<bool> guard(navigatingNetLayer_,true);
+        const QSignalBlocker block(artworkScene_);
+        artworkLayer_->setCurrentIndex(index);
+        if(artworkLayer_->currentIndex()!=index || !target->isVisible() ||
+           target->data(2).value<QJsonObject>()!=reference ||
+           !target->isEnabled() || !target->flags().testFlag(QGraphicsItem::ItemIsSelectable)) {
+            artworkLayer_->setCurrentIndex(previous);
+            artworkScene_->clearSelection();
+            for(auto *item:previousSelection)if(item->isVisible())item->setSelected(true);
+            return "Navigation unavailable / Layer transition rejected";
+        }
+        artworkScene_->clearSelection();
+        target->setSelected(true);
+        if(!target->isSelected()) {
+            artworkLayer_->setCurrentIndex(previous);
+            for(auto *item:previousSelection)if(item->isVisible())item->setSelected(true);
+            return "Navigation unavailable / selection rejected";
+        }
+        artworkView_->centerOn(target->sceneBoundingRect().center());
+        artworkView_->viewport()->update();
+        return "Selected stored object / revealed Artwork Layer (not electrical connectivity)";
+    }
     QString navigateNativeObject(const QJsonObject &reference) {
         if(running_ || loaded_.isEmpty() || reference.value("id").toObject().isEmpty())
             return "Navigation unavailable / no accepted Native object";
@@ -1242,6 +1305,9 @@ public:
         inspector_->setObjectNavigation([this](const QJsonObject &reference) {
             return navigateNativeObject(reference);
         });
+        inspector_->setMemberLayerNavigation([this](const QJsonObject &reference,bool execute) {
+            return revealNativeMember(reference,execute);
+        });
         inspector_->setNetHighlightCallbacks([this]{return beginNetArtwork();},
             [this](const QJsonArray &rows){return appendNetArtwork(rows);},
             [this](int total){return commitNetArtwork(total);},
@@ -1274,6 +1340,7 @@ public:
             }
             artworkView_->viewport()->update();
             if(!artworkScene_->selectedItems().isEmpty())syncInspectorPicking();
+            inspector_->refreshMemberLayerNavigation();
         });
         artworkRetireTimer_.setSingleShot(true);
         artworkRetireTimer_.setTimerType(Qt::PreciseTimer);
