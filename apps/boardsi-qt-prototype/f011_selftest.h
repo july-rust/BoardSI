@@ -49,7 +49,9 @@ static qint64 f011ResidentSample(qint64 pid,bool highWater=true) {
 static int runF019ColdOpen(const QString &nativeBinary,const QString &file,
                            const QString &fixture,const QString &mode,const QString &output) {
     if((fixture!="1000-trace" && fixture!="10000-trace" && fixture!="10000-mixed") ||
-       (mode!="sample" && mode!="no-sample"))return 2;
+       (mode!="sample" && mode!="no-sample" && mode!="trace-on" && mode!="trace-off"))return 2;
+    const bool traceEnabled=mode!="trace-off";
+    const bool sampleRss=mode!="no-sample";
     const int count=fixture=="1000-trace"?1000:10000;
     auto digest=[&]() {
         QFile input(file);
@@ -71,14 +73,21 @@ static int runF019ColdOpen(const QString &nativeBinary,const QString &file,
     QEventLoop loop;
     QTimer timer;
     timer.setInterval(10); // same default timer type as the existing F013 finish()
-    F019Trace trace;
-    f019ActiveTrace=&trace;
-    QObject::connect(dispatcher,&QAbstractEventDispatcher::aboutToBlock,&loop,[&] {
-        trace.mark("dispatcher_about_to_block");
-    });
-    QObject::connect(dispatcher,&QAbstractEventDispatcher::awake,&loop,[&] {
-        trace.mark("dispatcher_awake");
-    });
+    // Same minimal timer oracle in both arms; the disabled arm allocates no
+    // phase timeline, installs no dispatcher hooks and records no phase spans.
+    QVector<qint64> callbackTimes;
+    callbackTimes.reserve(8192);
+    bool callbackOverflow=false;
+    F019Trace trace(traceEnabled);
+    f019ActiveTrace=traceEnabled?&trace:nullptr;
+    if(traceEnabled) {
+        QObject::connect(dispatcher,&QAbstractEventDispatcher::aboutToBlock,&loop,[&] {
+            trace.mark("dispatcher_about_to_block");
+        });
+        QObject::connect(dispatcher,&QAbstractEventDispatcher::awake,&loop,[&] {
+            trace.mark("dispatcher_awake");
+        });
+    }
     qint64 arm=0,last=0,maximum=-1,worstBegin=0,worstEnd=0,rss=-1;
     int callbacks=0;
     bool timedOut=false;
@@ -88,8 +97,10 @@ static int runF019ColdOpen(const QString &nativeBinary,const QString &file,
         if(gap>maximum) { maximum=gap; worstBegin=last; worstEnd=now; }
         last=now;
         ++callbacks;
-        trace.record("timer_callback",now,now);
-        if(mode=="sample") {
+        if(callbackTimes.size()<8192)callbackTimes.append(now);
+        else callbackOverflow=true;
+        if(traceEnabled)trace.record("timer_callback",now,now);
+        if(sampleRss) {
             F019Scope sample("rss_sample");
             rss=qMax(rss,f011ResidentSample(panel->workerPidForTest()));
         }
@@ -117,7 +128,9 @@ static int runF019ColdOpen(const QString &nativeBinary,const QString &file,
         view->isVisible() && view->viewport()->updatesEnabled() && view->isInteractive() &&
         view->scene() && view->scene()->items().size()==count;
     const QString after=digest();
-    const bool valid=accepted && callbacks>0 && !trace.overflow && before==after;
+    const bool valid=accepted && callbacks>0 && !trace.overflow && !callbackOverflow && before==after;
+    QJsonArray callbackReceipt;
+    for(const auto timestamp:callbackTimes)callbackReceipt.append(timestamp);
     const QJsonObject receipt{
         {"schema","boardsi-f019-cold-open-v1"},{"source_sha",qEnvironmentVariable("BOARDSI_SOURCE_HEAD_SHA")},
         {"fixture",fixture},{"mode",mode},{"fixture_sha_before",before},{"fixture_sha_after",after},
@@ -125,6 +138,8 @@ static int runF019ColdOpen(const QString &nativeBinary,const QString &file,
         {"host_arch",QSysInfo::currentCpuArchitecture()},{"pid",QCoreApplication::applicationPid()},
         {"accepted",accepted},{"native_loads",ready.value("native_loads")},{"callbacks",callbacks},
         {"timeline_overflow",trace.overflow},{"timed_out",timedOut},
+        {"trace_enabled",traceEnabled},{"callback_overflow",callbackOverflow},
+        {"callback_timestamps_us",callbackReceipt},
         {"start_us",start},{"arm_us",arm},{"finish_us",finish},
         {"worst_begin_us",worstBegin},{"worst_end_us",worstEnd},{"max_gap_ms",maximum},
         {"cold_open_ms",(finish-start)/1000},{"worker_sampled_rss_bytes",rss},

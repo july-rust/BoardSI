@@ -280,6 +280,22 @@ jobs:
           name: f019-cold-open-${{ env.BOARDSI_CI_NAME }}
           path: build-qt/f019-diagnostic/
           if-no-files-found: error
+      - name: F_019 Q02 matched phase-trace overhead
+        if: ${{ env.BOARDSI_CI_NAME == 'macOS ARM64' }}
+        shell: bash
+        env:
+          QT_FORCE_STDERR_LOGGING: '1'
+        run: |
+          actual="$(git rev-parse HEAD)"
+          test "$actual" = "$BOARDSI_F011_CHECKOUT_SHA"
+          python .github/scripts/f019_trace_overhead.py build-qt/boardsi-preview-p0 target/debug/boardsi-native-file build-qt/f019-overhead "$actual"
+      - name: Preserve F_019 Q02 overhead evidence
+        if: ${{ always() && env.BOARDSI_CI_NAME == 'macOS ARM64' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: f019-q02-overhead-macOS-ARM64
+          path: build-qt/f019-overhead/
+          if-no-files-found: error
       - name: F_011 large Native artwork and malformed stream qualification
         shell: bash
         env:
