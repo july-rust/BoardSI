@@ -1482,6 +1482,46 @@ static int runF011LargeArtworkSelftest(const QString &nativeBinary) {
         if(!open() || !retry() || restoreNet->isEnabled() ||
            !summaryRow("Layer: F.Cu",2,2) || !summaryRow("Layer: B.Cu",0,0) ||
            !summaryRow("Total",2,2))return 1;
+        // Exercise both selectionChanged (hidden item) and the explicit
+        // picking synchronization (still-visible item) during navigation.
+        const auto selectSceneTrace=[&](const QString &source) {
+            view->scene()->clearSelection();
+            for(auto *item:view->scene()->items()) {
+                const auto ref=item->data(2).value<QJsonObject>();
+                if(ref.value("id").toObject().value("source_object")==source &&
+                   item->isVisible() && item->flags().testFlag(QGraphicsItem::ItemIsSelectable)) {
+                    item->setSelected(true);
+                    return item->isSelected() && until([&]{return query->isEnabled();});
+                }
+            }
+            return false;
+        };
+        for(const auto &source:QStringList{"f015-trace-a","f015-trace-b"}) {
+            if(!selectSceneTrace(source) || !retry() ||
+               view->scene()->selectedItems().size()!=1)return 1;
+            const auto selectedRef=fields->currentItem()->data(0,Qt::UserRole);
+            const auto pid=inspector->inspectionWorkerPidForTest();
+            QTreeWidgetItem *backRow=nullptr;
+            for(int i=0;i<layerSummary->topLevelItemCount();++i)
+                if(layerSummary->topLevelItem(i)->data(0,Qt::UserRole).toString()=="B.Cu")
+                    backRow=layerSummary->topLevelItem(i);
+            if(!backRow)return 1;
+            layerSummary->setCurrentItem(backRow);
+            if(!showLayer->isEnabled())return 1;
+            showLayer->click();
+            if(filter->currentText()!="B.Cu" || !showAll->isEnabled() ||
+               !summaryRow("Total",2,0) || !fields->currentItem() ||
+               fields->currentItem()->data(0,Qt::UserRole)!=selectedRef ||
+               inspector->inspectionWorkerPidForTest()!=pid ||
+               view->scene()->selectedItems().size()!=(source.endsWith("-b")?1:0))return 1;
+            showAll->click();
+            if(filter->currentIndex()!=0 || !exact("a",2) || !showAll->isEnabled() ||
+               !fields->currentItem() || fields->currentItem()->data(0,Qt::UserRole)!=selectedRef ||
+               inspector->inspectionWorkerPidForTest()!=pid)return 1;
+        }
+        view->scene()->clearSelection();
+        if(!until([&]{return query->isEnabled();}) || !retry())return 1;
+        f018LayerNavigation["existing_scene_selection"]=true;
         auto *invalidItem=nativeView->netHighlightForTest().first();
         const auto validLayer=invalidItem->data(0);
         invalidItem->setData(0,QString("F017-invalid-layer"));
