@@ -63,7 +63,7 @@ class F012Inspector final : public QWidget {
            !pendingSelection_.isEmpty() || !pendingSearchText_.isEmpty() ||
            categoryBox_->currentData()!="net-members:" ||
            category_!="net-members:"+QString::number(parentIndex_->value()))return {};
-        const auto *item=fields_->currentItem();
+        auto *item=fields_->currentItem();
         if(!item)return {};
         const int row=fields_->indexOfTopLevelItem(item);
         if(row<0 || row>=publishedMemberRefs_.size())return {};
