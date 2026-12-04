@@ -11,7 +11,7 @@ Explicit Show Member Layer in a published, current net-members page. The accepte
 ## Qualification ledger
 
 - Q01–Q04: implementation and state/fail-closed review pending independent exact-head review.
-- Q05–Q06: actual Qt tests reuse 128/10k mixed and 100k structural cases. Five measured reveals per rendered case; compare exact selected scene reference, active layer summary, page, zoom, Worker PID, highlight, checkpoint and SHA; reject stale row, invalid Layer, nonselectable target and shared Via. Preserve earlier F014 visible/hidden double-click cases. Existing lifecycle and duplicate-Net tests remain required; targeted F020 lifecycle/duplicate cases must be confirmed before final acceptance. Independent Python receipt verifier requires actual F020 cases on each platform.
+- Q05–Q06: actual Qt tests reuse 128/10k mixed and 100k structural cases. Five measured reveals per rendered case; compare exact selected scene reference, active layer summary, page, zoom, Worker PID, highlight, checkpoint and SHA; reject stale row, invalid Layer, nonselectable target and shared Via. Preserve earlier F014 visible/hidden double-click cases. The existing duplicate-name Net fixture adds ambiguous multi-primitive rejection, exact distinct-Net member reveal and actual Worker cancel/timeout/crash, Inspector hide/show and close/reopen; source SHA remains unchanged. All cases must execute and pass on each platform before final acceptance. Independent Python receipt verifier requires actual F020 cases on each platform.
 - Q07: all applicable CI, independent Codex review, protected verified squash, exact main Push and actual receipts pending.
 - Q08: single checklist row and F019 final receipt reconciliation.
 
