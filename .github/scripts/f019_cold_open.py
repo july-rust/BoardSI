@@ -33,7 +33,7 @@ def validate(data, fixture, mode, backend, digest, source):
     require(data["accepted"] is True and data["diagnostic_valid"] is True
             and data["timeline_overflow"] is False and data["timed_out"] is False
             and data["native_loads"] == 1 and data["physical_si"] == "NOT_RUN", "actual open")
-    require(data["host_arch"] in ("arm64", "aarch64", "x86_64")
+    require(data["host_arch"] in (("x86_64",) if backend == "windows" else ("arm64", "aarch64"))
             and data["qt_version"] == "6.8.3" and type(data["pid"]) is int
             and data["pid"] > 0, "runtime metadata")
     start, arm, finish = (data[key] for key in ("start_us", "arm_us", "finish_us"))
@@ -81,7 +81,53 @@ def validate(data, fixture, mode, backend, digest, source):
             "open_gate_pass": data["cold_open_gate_pass"], "overlapping_phases": overlaps}
 
 
+def selftest():
+    from copy import deepcopy
+    source, digest = "a"*40, "b"*64
+    events = [
+        {"phase": "open_candidate", "begin_us": 0, "end_us": 1000},
+        {"phase": "publish_receipt", "begin_us": 2000, "end_us": 9000},
+        {"phase": "timer_callback", "begin_us": 11000, "end_us": 11000},
+        {"phase": "rss_sample", "begin_us": 11000, "end_us": 12000},
+        {"phase": "paint", "begin_us": 20000, "end_us": 112000},
+        {"phase": "timer_callback", "begin_us": 113000, "end_us": 113000},
+        {"phase": "rss_sample", "begin_us": 113000, "end_us": 114000},
+    ]
+    sample = dict(schema="boardsi-f019-cold-open-v1", source_sha=source, fixture="1000-trace",
+                  mode="sample", qt_backend="cocoa", fixture_sha_before=digest,
+                  fixture_sha_after=digest, accepted=True, diagnostic_valid=True,
+                  timeline_overflow=False, timed_out=False, native_loads=1,
+                  physical_si="NOT_RUN", host_arch="arm64", qt_version="6.8.3", pid=1,
+                  start_us=0, arm_us=1000, finish_us=115000, timeline=events,
+                  callbacks=2, worst_begin_us=11000, worst_end_us=113000,
+                  max_gap_ms=102, cold_open_ms=115, cold_gui_gate_pass=False,
+                  cold_open_gate_pass=True, worker_sampled_rss_bytes=1000)
+    row = validate(sample, "1000-trace", "sample", "cocoa", digest, source)
+    require(row["gap_ms"] == 102 and row["gui_gate_pass"] is False
+            and "paint" in row["overlapping_phases"], "positive FAIL receipt retained")
+    no_sample = dict(sample, mode="no-sample", worker_sampled_rss_bytes=-1,
+                     timeline=[e for e in events if e["phase"] != "rss_sample"])
+    validate(no_sample, "1000-trace", "no-sample", "cocoa", digest, source)
+    mutations = (
+        {"source_sha": "c"*40}, {"fixture_sha_after": "d"*64}, {"max_gap_ms": 101},
+        {"cold_gui_gate_pass": True}, {"callbacks": 3}, {"timeline_overflow": True},
+        {"host_arch": "x86_64"}, {"native_loads": 2}, {"worst_begin_us": 10000},
+        {"timeline": events[:-1]}, {"qt_backend": "offscreen"}, {"accepted": False},
+        {"timeline": events + [{"phase": "unknown", "begin_us": 1, "end_us": 2}]},
+    )
+    for change in mutations:
+        bad = deepcopy(sample)
+        bad.update(change)
+        try:
+            validate(bad, "1000-trace", "sample", "cocoa", digest, source)
+        except ValueError:
+            continue
+        raise AssertionError("accepted invalid synthetic receipt: " + str(change))
+    print("F019 independent verifier selftest: 2 positive / 13 negative cases PASS")
+
+
 def main():
+    selftest()
     preview, worker, out, source, native_backend = sys.argv[1:]
     preview, worker, out = Path(preview).resolve(), Path(worker).resolve(), Path(out).resolve()
     require(re.fullmatch("[0-9a-f]{40}", source) is not None, "source SHA")
@@ -98,7 +144,7 @@ def main():
     env.pop("BOARDSI_ARTWORK_REQUEST", None)
     for fixture, count, mixed in FIXTURES:
         board = out / (fixture + ".bsi")
-        command = [str(worker), "f011-seed", str(board), str(count)]
+        command = [worker.as_posix(), "f011-seed", board.as_posix(), str(count)]
         if mixed:
             command.append("mixed")
         try:
@@ -115,8 +161,8 @@ def main():
                     receipt = out / (tag + ".json")
                     try:
                         trial = subprocess.run(
-                            [str(preview), "--f019-cold-open-diagnostic", str(worker),
-                             str(board), fixture, mode, str(receipt)],
+                            [str(preview), "--f019-cold-open-diagnostic", worker.as_posix(),
+                             board.as_posix(), fixture, mode, receipt.as_posix()],
                             env=dict(env, QT_QPA_PLATFORM=backend), capture_output=True, timeout=150)
                         (out / (tag + ".log")).write_bytes(trial.stdout + b"\n" + trial.stderr)
                         require(trial.returncode == 0 and receipt.is_file(), "trial execution")
