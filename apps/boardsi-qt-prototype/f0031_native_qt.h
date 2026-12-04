@@ -36,6 +36,7 @@
 #include <QPointer>
 #include <QUuid>
 #include "f011_artwork_stream.h"
+#include "f019_trace.h"
 #include "f012_inspector.h"
 #include <QRegularExpression>
 #include <QTimer>
@@ -131,6 +132,7 @@ protected:
         painter->restore();
     }
     void paintEvent(QPaintEvent *event) override {
+        BOARDSI_F019_SCOPE("paint");
         QElapsedTimer clock;clock.start();
         paintingHighlight_=false;
         QGraphicsView::paintEvent(event);
@@ -487,6 +489,7 @@ class F0031NativePanel final : public QWidget {
     // detached scene in bounded GUI-thread slices, not one deferred clear
     // of 10,000 complex items. No old scene stays attached to the view.
     void retireArtwork(QGraphicsScene *scene) {
+        BOARDSI_F019_SCOPE("retire");
         QElapsedTimer clock;clock.start();
         auto items=scene->items(Qt::AscendingOrder);
         if(items.isEmpty())delete scene;
@@ -497,6 +500,7 @@ class F0031NativePanel final : public QWidget {
         maxRetireMs_=qMax(maxRetireMs_,clock.elapsed());
     }
     void retireArtworkSlice() {
+        BOARDSI_F019_SCOPE("retire_slice");
         if(retiredArtwork_.isEmpty())return;
         QElapsedTimer clock;clock.start();
         auto &entry=retiredArtwork_.front();
@@ -548,6 +552,7 @@ class F0031NativePanel final : public QWidget {
         }
     }
     void collect(bool error) {
+        BOARDSI_F019_SCOPE("worker_drain");
         if(persistentOpen_ && cancelled_)return;
         // A fast worker may queue the entire 3 MB artwork in one readiness
         // notification. Bound parsing/hashing to one transport slice per turn.
@@ -879,6 +884,7 @@ class F0031NativePanel final : public QWidget {
         return stagedOverviewIndex_==stagedOverviewItems_.size();
     }
     void renderNext() {
+        BOARDSI_F019_SCOPE("render_turn");
         if(!running_ || !stagedScene_)return;
         // One bounded batch of scene work per Qt event-loop turn. The old
         // document is untouched until every geometry item has been accepted.
@@ -973,6 +979,7 @@ class F0031NativePanel final : public QWidget {
         acceptReceipt();
     }
     void acceptReceipt() {
+        BOARDSI_F019_SCOPE("accept_receipt");
         QJsonObject receipt;
         const bool streamValid=stream_.finish(receipt);
         workerMs_=phaseClock_.elapsed();
@@ -1129,6 +1136,7 @@ class F0031NativePanel final : public QWidget {
         artworkView_->fitQuality();
     }
     void publishReceipt(const QJsonObject &receipt,bool sourcePreview) {
+        BOARDSI_F019_SCOPE("publish_receipt");
         const bool knownArtwork=receipt.contains("artwork_status");
         const auto artworkReason=receipt.value("artwork_reason").toString();
         loaded_=target_;

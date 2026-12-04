@@ -3,6 +3,8 @@
 #include <QVector>
 #include <QPair>
 #include <QSaveFile>
+#include <QAbstractEventDispatcher>
+#include <QGuiApplication>
 #if defined(Q_OS_MACOS)
 #include <libproc.h>
 #include <sys/proc_info.h>
@@ -39,6 +41,101 @@ static qint64 f011ResidentSample(qint64 pid,bool highWater=true) {
     Q_UNUSED(highWater);
     return -1;
 #endif
+}
+
+
+// F019: independent fresh-process diagnostic; the mandatory F011/F013 suite
+// still runs unchanged. A/B changes only per-timer-callback Worker RSS sampling.
+static int runF019ColdOpen(const QString &nativeBinary,const QString &file,
+                           const QString &fixture,const QString &mode,const QString &output) {
+    if((fixture!="1000-trace" && fixture!="10000-trace" && fixture!="10000-mixed") ||
+       (mode!="sample" && mode!="no-sample"))return 2;
+    const int count=fixture=="1000-trace"?1000:10000;
+    auto digest=[&]() {
+        QFile input(file);
+        if(!input.open(QIODevice::ReadOnly))return QString();
+        QCryptographicHash hash(QCryptographicHash::Sha256);
+        if(!hash.addData(&input))return QString();
+        return QString::fromLatin1(hash.result().toHex());
+    };
+    const QString before=digest();
+    if(before.size()!=64)return 2;
+    PreviewWindow window(QString(),QString(),QString(),QString(),nativeBinary);
+    window.show();
+    auto *panel=window.nativePanel();
+    auto *view=panel->findChild<QGraphicsView *>("f006KiCadArtwork");
+    auto *category=panel->findChild<QComboBox *>("f012InspectionCategory");
+    auto *inspector=static_cast<F012Inspector *>(category?category->parentWidget():nullptr);
+    auto *dispatcher=QAbstractEventDispatcher::instance();
+    if(!view || !inspector || !dispatcher)return 2;
+    QEventLoop loop;
+    QTimer timer;
+    timer.setInterval(10); // same default timer type as the existing F013 finish()
+    F019Trace trace;
+    f019ActiveTrace=&trace;
+    QObject::connect(dispatcher,&QAbstractEventDispatcher::aboutToBlock,&loop,[&] {
+        trace.mark("dispatcher_about_to_block");
+    });
+    QObject::connect(dispatcher,&QAbstractEventDispatcher::awake,&loop,[&] {
+        trace.mark("dispatcher_awake");
+    });
+    qint64 arm=0,last=0,maximum=-1,worstBegin=0,worstEnd=0,rss=-1;
+    int callbacks=0;
+    bool timedOut=false;
+    QObject::connect(&timer,&QTimer::timeout,&loop,[&] {
+        const auto now=trace.now();
+        const auto gap=(now-arm)/1000-(last-arm)/1000;
+        if(gap>maximum) { maximum=gap; worstBegin=last; worstEnd=now; }
+        last=now;
+        ++callbacks;
+        trace.record("timer_callback",now,now);
+        if(mode=="sample") {
+            F019Scope sample("rss_sample");
+            rss=qMax(rss,f011ResidentSample(panel->workerPidForTest()));
+        }
+        timedOut=now-arm>120000000;
+        if((!panel->busy() && !panel->artworkPaintPendingForTest()) || timedOut)loop.quit();
+    });
+    const auto start=trace.now();
+    bool started=false;
+    {
+        F019Scope synchronous("open_candidate");
+        started=window.openNativeCandidate(file);
+    }
+    arm=trace.now();last=arm;
+    if(started && (panel->busy() || panel->artworkPaintPendingForTest())) {
+        timer.start();loop.exec();timer.stop();
+    }
+    const auto finish=trace.now();
+    f019ActiveTrace=nullptr;
+    QObject::disconnect(dispatcher,nullptr,&loop,nullptr);
+    const auto ready=panel->openSessionReceiptForTest();
+    const bool accepted=started && !timedOut && !panel->busy() &&
+        !panel->artworkPaintPendingForTest() && panel->loadedPath()==file &&
+        panel->status().startsWith("COMPLETED") && inspector->inspectionSessionReadyForTest() &&
+        inspector->inspectionWorkerPidForTest()>0 && ready.value("native_loads").toInt(-1)==1 &&
+        view->isVisible() && view->viewport()->updatesEnabled() && view->isInteractive() &&
+        view->scene() && view->scene()->items().size()==count;
+    const QString after=digest();
+    const bool valid=accepted && callbacks>0 && !trace.overflow && before==after;
+    const QJsonObject receipt{
+        {"schema","boardsi-f019-cold-open-v1"},{"source_sha",qEnvironmentVariable("BOARDSI_SOURCE_HEAD_SHA")},
+        {"fixture",fixture},{"mode",mode},{"fixture_sha_before",before},{"fixture_sha_after",after},
+        {"qt_backend",QGuiApplication::platformName()},{"qt_version",QString::fromLatin1(qVersion())},
+        {"host_arch",QSysInfo::currentCpuArchitecture()},{"pid",QCoreApplication::applicationPid()},
+        {"accepted",accepted},{"native_loads",ready.value("native_loads")},{"callbacks",callbacks},
+        {"timeline_overflow",trace.overflow},{"timed_out",timedOut},
+        {"start_us",start},{"arm_us",arm},{"finish_us",finish},
+        {"worst_begin_us",worstBegin},{"worst_end_us",worstEnd},{"max_gap_ms",maximum},
+        {"cold_open_ms",(finish-start)/1000},{"worker_sampled_rss_bytes",rss},
+        {"cold_gui_gate_pass",maximum>=0 && maximum<=100},
+        {"cold_open_gate_pass",(finish-start)/1000<=20000},
+        {"phase_maxima",panel->openSlicesForTest()},{"timeline",trace.json()},
+        {"physical_si","NOT_RUN"},{"diagnostic_valid",valid}};
+    QSaveFile out(output);
+    const auto bytes=QJsonDocument(receipt).toJson(QJsonDocument::Compact);
+    if(!out.open(QIODevice::WriteOnly) || out.write(bytes)!=bytes.size() || !out.commit())return 2;
+    return valid?0:1;
 }
 
 static bool f011StreamNegativeSelftest() {
