@@ -1251,6 +1251,7 @@ static int runF011LargeArtworkSelftest(const QString &nativeBinary) {
                         if(filter->currentIndex()!=front || selected.size()!=1 || selected.front()!=target ||
                            !navigation->text().startsWith("Selected stored object / revealed") ||
                            reveal->isEnabled() || view->transform()!=zoom ||
+                           !view->viewport()->rect().contains(view->mapFromScene(target->sceneBoundingRect().center())) ||
                            fields->currentItem()!=trace || raw->toPlainText()!=memberPage ||
                            inspector->inspectionWorkerPidForTest()!=initialPid ||
                            nativeView->netHighlightForTest()!=highlightBefore ||
@@ -1942,6 +1943,68 @@ static int runF011LargeArtworkSelftest(const QString &nativeBinary) {
         if(!until([&]{return inspector->inspectionIdleForTest();}) || !open() || !retry())return 1;
         f015Lifecycle["file_replacement"]="INVALIDATED_ON_REPLACE";
 #endif
+        // F020 uses the actual duplicate-name Net fixture: A has two
+        // primitives for one reference (ambiguous for this narrow action);
+        // B has one. Never infer a target from the identical Net label.
+        auto *reveal=panel->findChild<QPushButton *>("f020ShowMemberLayer");
+        if(!reveal)return 1;
+        const auto memberFor=[&](const QString &suffix,const QString &hiddenBy) {
+            {const QSignalBlocker block(view->scene());view->scene()->clearSelection();}
+            const int layer=filter->findText(hiddenBy);
+            if(layer<1)return false;
+            filter->setCurrentIndex(layer);
+            if(!searchDup() || !findNet(suffix))return false;
+            fields->itemDoubleClicked(fields->currentItem(),0);
+            if(!until([&]{return query->isEnabled();}) || fields->topLevelItemCount()!=1)return false;
+            fields->setCurrentItem(fields->topLevelItem(0));
+            return fields->currentItem()->data(0,Qt::UserRole).value<QJsonObject>()
+                .value("id").toObject().value("source_object")=="f015-trace-"+suffix;
+        };
+        if(!memberFor("a","B.Cu") || reveal->isEnabled() ||
+           filter->currentText()!="B.Cu" || !view->scene()->selectedItems().isEmpty())return 1;
+        if(!memberFor("b","F.Cu") || !reveal->isEnabled())return 1;
+        const auto member=fields->currentItem()->data(0,Qt::UserRole).value<QJsonObject>();
+        reveal->click();
+        if(filter->currentText()!="B.Cu" || reveal->isEnabled() ||
+           view->scene()->selectedItems().size()!=1 ||
+           view->scene()->selectedItems().front()->data(2).value<QJsonObject>()!=member)return 1;
+        f020MemberReveal["duplicate_net_and_ambiguous_primitive"]=true;
+        // Every new query invalidates the published member before its
+        // response. Reuse the real Worker fault mechanism, not mock events.
+        const auto pauseMember=[&](const QString &tag) {
+            if(!memberFor("b","F.Cu") || !reveal->isEnabled())return false;
+            const auto marker=dir.filePath("f020-"+tag+".signal");
+            QFile::remove(marker);
+            qputenv("BOARDSI_F012_QUAL_MODE","pause-before-inspect");
+            qputenv("BOARDSI_F012_QUAL_MARKER",QFile::encodeName(marker));
+            query->click();
+            const bool ok=until([&]{return QFileInfo::exists(marker);},5000) &&
+                cancel->isEnabled() && !reveal->isEnabled();
+            qunsetenv("BOARDSI_F012_QUAL_MODE");qunsetenv("BOARDSI_F012_QUAL_MARKER");
+            return ok;
+        };
+        if(!pauseMember("cancel"))return 1;
+        cancel->click();
+        if(!until([&]{return query->isEnabled();}) || reveal->isEnabled() ||
+           !status->text().startsWith("CANCELLED"))return 1;
+        inspector->setInspectionTimeoutForTest(2500);
+        if(!pauseMember("timeout") || !until([&]{return query->isEnabled();},6000) ||
+           reveal->isEnabled() || !status->text().contains("inspection timeout"))return 1;
+        inspector->setInspectionTimeoutForTest(60000);
+        if(!pauseMember("crash"))return 1;
+        inspector->killInspectionWorkerForTest();
+        if(!until([&]{return query->isEnabled();}) || reveal->isEnabled() ||
+           !status->text().startsWith("FAILED"))return 1;
+        if(!memberFor("b","F.Cu") || !reveal->isEnabled())return 1;
+        toggle->click();
+        if(reveal->isEnabled())return 1;
+        toggle->click();
+        if(reveal->isEnabled() || !memberFor("b","F.Cu") || !reveal->isEnabled())return 1;
+        panel->forget();
+        if(reveal->isEnabled() || !until([&]{return inspector->inspectionIdleForTest();}) ||
+           !open() || reveal->isEnabled() || !memberFor("b","F.Cu") || !reveal->isEnabled() ||
+           digestOf()!=digest)return 1;
+        f020MemberReveal["cancel_timeout_crash_close_reopen"]=true;
     }
     panel->forget();
     const QJsonObject evidence{{"schema","boardsi-f011-qualification-v1"},{"pass",true},
