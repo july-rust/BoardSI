@@ -18,6 +18,7 @@
 #include <QPushButton>
 #include <QScrollBar>
 #include <QSignalBlocker>
+#include <QScopedValueRollback>
 #include <QWheelEvent>
 #include <QJsonArray>
 #include <QPainter>
@@ -402,6 +403,9 @@ class F0031NativePanel final : public QWidget {
         if(identities.isEmpty())return false;
         const int target=identity.isEmpty()?0:identities.indexOf(identity)+1;
         if(!identity.isEmpty() && target==0)return false;
+        // A layer action may hide a selected scene item. Do not let that
+        // synchronous picking signal supersede the committed Net search.
+        const QScopedValueRollback<bool> guard(navigatingNetLayer_,true);
         artworkLayer_->setCurrentIndex(target);
         return true;
     }
@@ -439,6 +443,7 @@ class F0031NativePanel final : public QWidget {
     F012Inspector *inspector_=nullptr;
     QPushButton *inspectToggle_=nullptr;
     QMetaObject::Connection inspectorPicking_;
+    bool navigatingNetLayer_=false;
     bool inspectorSuspended_=false, artworkSuspended_=false;
     QElapsedTimer phaseClock_;
     qint64 workerMs_=0, sceneMs_=0;
@@ -1104,6 +1109,7 @@ class F0031NativePanel final : public QWidget {
         return "Selected stored object / Artwork location (not electrical connectivity)";
     }
     void syncInspectorPicking() {
+        if(navigatingNetLayer_)return;
         if(running_ || !inspector_ || !inspectToggle_ || !inspectToggle_->isChecked() || loaded_.isEmpty())return;
         const auto selected=artworkScene_->selectedItems();
         const auto ref=selected.size()==1 && selected.front()->isVisible()
