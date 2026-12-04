@@ -217,7 +217,8 @@ static int runF011LargeArtworkSelftest(const QString &nativeBinary) {
     QJsonObject f013Stress;
     QJsonArray f015Highlight;
     QJsonObject f015Lifecycle,f016ViewRestore,f017LayerSummary,f018LayerNavigation;
-    QJsonArray f018Timings;
+    QJsonArray f018Timings, f020Timings;
+    QJsonObject f020MemberReveal;
     QJsonObject inspectionLifecycle;
     qint64 workerRss=-1;
     auto finish=[&](qint64 &elapsedMs,qint64 &maxGap) {
@@ -1141,6 +1142,140 @@ static int runF011LargeArtworkSelftest(const QString &nativeBinary) {
                 }
                 qInfo().noquote()<<"F014 actual Qt search, membership, navigation, latest query PASS"<<count;
             }
+            if(count==128 || count==10000 || count==100000) {
+                auto *fields=panel->findChild<QTreeWidget *>("f012InspectionFields");
+                auto *reveal=panel->findChild<QPushButton *>("f020ShowMemberLayer");
+                auto *navigation=panel->findChild<QLabel *>("f014NavigationStatus");
+                auto *clear=panel->findChild<QPushButton *>("f014NetClear");
+                auto *search=panel->findChild<QPushButton *>("f014NetSearch");
+                auto *searchText=panel->findChild<QLineEdit *>("f014NetSearchText");
+                auto *searchMode=panel->findChild<QComboBox *>("f014NetSearchMode");
+                auto *highlight=panel->findChild<QPushButton *>("f015HighlightNet");
+                auto *fitNet=panel->findChild<QPushButton *>("f015FitNet");
+                auto *layerSummary=panel->findChild<QTreeWidget *>("f017NetArtworkLayerSummary");
+                if(!fields || !reveal || !navigation || !clear || !search || !searchText ||
+                   !searchMode || !highlight || !fitNet || !layerSummary)return 1;
+                auto *nativeView=static_cast<F011NativeArtworkView *>(view);
+                const auto waitIdle=[&] {
+                    QElapsedTimer clock;clock.start();QEventLoop loop;QTimer poll;poll.setInterval(5);
+                    QObject::connect(&poll,&QTimer::timeout,&loop,[&]{
+                        if(query->isEnabled() || clock.elapsed()>60000)loop.quit();
+                    });
+                    if(!query->isEnabled()) {poll.start();loop.exec();poll.stop();}
+                    return query->isEnabled() && inspector->inspectionWorkerPidForTest()==initialPid;
+                };
+                const auto digestOf=[&] {
+                    QFile f(file);QCryptographicHash h(QCryptographicHash::Sha256);
+                    if(!f.open(QIODevice::ReadOnly) || !h.addData(&f))return QByteArray();
+                    return h.result();
+                };
+                const auto before=digestOf();
+                if(before.size()!=32)return 1;
+                if(count<=10000) {
+                    filter->setCurrentIndex(0);
+                    searchText->setText("CLK");searchMode->setCurrentIndex(searchMode->findData("exact"));
+                    search->click();
+                    if(!waitIdle() || fields->topLevelItemCount()!=1)return 1;
+                    fields->setCurrentItem(fields->topLevelItem(0));highlight->click();
+                    if(!waitIdle() || !fitNet->isEnabled())return 1;
+                    fitNet->click();
+                    if(!nativeView->canRestoreBeforeNetFit())return 1;
+                }
+                const auto highlightBefore=nativeView->netHighlightForTest();
+                const bool checkpoint=nativeView->canRestoreBeforeNetFit();
+                if(!ask("net-members:",net,0,page,ms,queryGap))return 1;
+                QTreeWidgetItem *trace=nullptr,*via=nullptr;
+                for(int row=0;row<fields->topLevelItemCount();++row) {
+                    auto *item=fields->topLevelItem(row);
+                    const auto ref=item->data(0,Qt::UserRole).value<QJsonObject>();
+                    if(!trace && ref.value("category")=="traces")trace=item;
+                    if(!via && ref.value("category")=="vias")via=item;
+                }
+                if(!trace)return 1;
+                fields->setCurrentItem(trace);
+                if(reveal->isEnabled())return 1;
+                if(count==100000) {
+                    f020MemberReveal["not_rendered"]=true;
+                } else {
+                    const auto reference=trace->data(0,Qt::UserRole).value<QJsonObject>();
+                    QGraphicsItem *target=nullptr;
+                    for(auto *item:view->scene()->items())
+                        if(item->data(2).value<QJsonObject>()==reference) {
+                            if(target)return 1;target=item;
+                        }
+                    if(!target || target->data(0).toString()!="F.Cu")return 1;
+                    const int front=filter->findText("F.Cu"),back=filter->findText("B.Cu");
+                    if(front<1 || back<1 || front==back)return 1;
+                    const auto zoom=view->transform();
+                    const auto memberPage=raw->toPlainText();
+                    QJsonArray elapsed;
+                    for(int trial=0;trial<5;++trial) {
+                        {const QSignalBlocker block(view->scene());view->scene()->clearSelection();}
+                        filter->setCurrentIndex(back);
+                        if(target->isVisible() || !reveal->isEnabled())return 1;
+                        if(trial==0) {
+                            // Corrupt only the UI row, not the accepted page. The
+                            // already-enabled action must recheck the exact row.
+                            trace->setData(0,Qt::UserRole,QVariant::fromValue(QJsonObject{}));
+                            const auto center=view->mapToScene(view->viewport()->rect().center());
+                            reveal->click();
+                            if(filter->currentIndex()!=back || reveal->isEnabled() ||
+                               view->mapToScene(view->viewport()->rect().center())!=center ||
+                               !view->scene()->selectedItems().isEmpty())return 1;
+                            trace->setData(0,Qt::UserRole,QVariant::fromValue(reference));
+                            fields->setCurrentItem(nullptr);fields->setCurrentItem(trace);
+                            if(!reveal->isEnabled())return 1;
+                            target->setFlag(QGraphicsItem::ItemIsSelectable,false);
+                            reveal->click();
+                            if(filter->currentIndex()!=back || reveal->isEnabled() ||
+                               !view->scene()->selectedItems().isEmpty())return 1;
+                            target->setFlag(QGraphicsItem::ItemIsSelectable,true);
+                            fields->setCurrentItem(nullptr);fields->setCurrentItem(trace);
+                            if(!reveal->isEnabled())return 1;
+                            target->setData(0,QString("F020-invalid-layer"));
+                            reveal->click();
+                            if(filter->currentIndex()!=back || reveal->isEnabled() ||
+                               !view->scene()->selectedItems().isEmpty())return 1;
+                            target->setData(0,QString("F.Cu"));
+                            fields->setCurrentItem(nullptr);fields->setCurrentItem(trace);
+                            if(!reveal->isEnabled())return 1;
+                            if(via) {
+                                fields->setCurrentItem(via);
+                                if(reveal->isEnabled())return 1;
+                                fields->setCurrentItem(trace);
+                            }
+                        }
+                        QElapsedTimer clock;clock.start();reveal->click();
+                        elapsed.append(clock.elapsed());
+                        const auto selected=view->scene()->selectedItems();
+                        if(filter->currentIndex()!=front || selected.size()!=1 || selected.front()!=target ||
+                           !navigation->text().startsWith("Selected stored object / revealed") ||
+                           reveal->isEnabled() || view->transform()!=zoom ||
+                           fields->currentItem()!=trace || raw->toPlainText()!=memberPage ||
+                           inspector->inspectionWorkerPidForTest()!=initialPid ||
+                           nativeView->netHighlightForTest()!=highlightBefore ||
+                           nativeView->canRestoreBeforeNetFit()!=checkpoint)return 1;
+                        bool active=false;
+                        for(int row=0;row<layerSummary->topLevelItemCount();++row) {
+                            const auto *item=layerSummary->topLevelItem(row);
+                            if(item->data(0,Qt::UserRole).toString()=="F.Cu" &&
+                               item==layerSummary->currentItem() && item->text(2).toInt()>0)active=true;
+                        }
+                        if(!active)return 1;
+                    }
+                    if(!via)return 1;
+                    f020Timings.append(QJsonObject{{"count",count},{"action_ms",elapsed},
+                        {"same_worker",true},{"exact_reference",true},{"state_preserved",true}});
+                    f020MemberReveal["rejected_stale_unselectable_invalid_layer"]=true;
+                    f020MemberReveal["shared_via_disabled"]=true;
+                    f020MemberReveal["highlight_and_checkpoint"]=true;
+                }
+                clear->click();
+                if(reveal->isEnabled() || digestOf()!=before)return 1;
+                {const QSignalBlocker block(view->scene());view->scene()->clearSelection();}
+                filter->setCurrentIndex(0);
+                f020MemberReveal["clear_and_sha"]=true;
+            }
             if(!ask("layers",0,0,page,ms,queryGap))return 1;
             int front=-1;
             for(int i=0;i<page.size();++i)
@@ -1806,6 +1941,7 @@ static int runF011LargeArtworkSelftest(const QString &nativeBinary) {
         {"f015_highlight",f015Highlight},{"f015_lifecycle",f015Lifecycle},
         {"f016_view_restore",f016ViewRestore},{"f017_layer_summary",f017LayerSummary},
         {"f018_layer_navigation",f018LayerNavigation},{"f018_timings",f018Timings},
+        {"f020_member_reveal",f020MemberReveal},{"f020_timings",f020Timings},
         {"physical_si","NOT_RUN"}};
     QSaveFile proof("qt-f011-qualification.json");
     const auto encoded=QJsonDocument(evidence).toJson(QJsonDocument::Indented);

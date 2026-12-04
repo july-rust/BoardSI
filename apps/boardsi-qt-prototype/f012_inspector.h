@@ -54,6 +54,32 @@ class F012Inspector final : public QWidget {
     QLabel *navigationStatus_;
     QString activeSearchText_, activeSearchMode_, pendingSearchText_, pendingSearchMode_;
     std::function<QString(const QJsonObject &)> navigateObject_;
+    std::function<QString(const QJsonObject &,bool)> revealMember_;
+    QPushButton *showMemberLayer_;
+    QJsonArray publishedMemberRefs_;
+    QJsonObject selectedMemberReference() const {
+        if(!ready_ || changed_ || suspended_ || stopping_ || completing_ || publishing_ ||
+           path_.isEmpty() || !worker_ || worker_->state()!=QProcess::Running ||
+           !pendingSelection_.isEmpty() || !pendingSearchText_.isEmpty() ||
+           categoryBox_->currentData()!="net-members:" ||
+           category_!="net-members:"+QString::number(parentIndex_->value()))return {};
+        const auto *item=fields_->currentItem();
+        if(!item)return {};
+        const int row=fields_->indexOfTopLevelItem(item);
+        if(row<0 || row>=publishedMemberRefs_.size())return {};
+        const auto ref=item->data(0,Qt::UserRole).value<QJsonObject>();
+        return ref==publishedMemberRefs_.at(row).toObject() &&
+            ref.value("id").isObject() && ref.value("index").toInt(-1)>=0 ? ref : QJsonObject();
+    }
+    void refreshMemberNavigation() {
+        const auto ref=selectedMemberReference();
+        const auto reason=ref.isEmpty() || !revealMember_
+            ? QString("Select a current stored Net Member")
+            : revealMember_(ref,false);
+        showMemberLayer_->setEnabled(reason.isEmpty());
+        showMemberLayer_->setToolTip(reason.isEmpty()
+            ? QString("Show the exact hidden single-layer member and center its Artwork") : reason);
+    }
     QPushButton *highlight_, *fitNet_, *restoreNetView_, *clearHighlight_;
     QLabel *highlightStatus_;
     QTreeWidget *layerSummary_;
@@ -179,12 +205,14 @@ class F012Inspector final : public QWidget {
         timeout_.stop();
         publicationRows_=QJsonArray();publicationText_.clear();
         publicationStatus_.clear();publicationRow_=publicationChar_=0;
+        publishedMemberRefs_=QJsonArray();
         // Never expose partially published stale results.
         details_->clear();fields_->clear();
         details_->setEnabled(true);fields_->setEnabled(true);
         details_->setUpdatesEnabled(true);fields_->setUpdatesEnabled(true);
     }
     void clearDetails() {
+        publishedMemberRefs_=QJsonArray();
         navigationStatus_->clear();
         if(publishing_) {abortPublication();return;}
         details_->clear();fields_->clear();
@@ -242,6 +270,7 @@ class F012Inspector final : public QWidget {
         // the entire exact page and its tree are installed. Neither a partial
         // page nor a superseded generation may become a completed result.
         QElapsedTimer clock;clock.start();
+        publishedMemberRefs_=QJsonArray();
         publicationRows_=rows;
         publicationText_=QString::fromUtf8(QJsonDocument(rows).toJson(QJsonDocument::Indented));
         publicationStatus_=finalStatus;
@@ -266,6 +295,7 @@ class F012Inspector final : public QWidget {
             item->setText(1,row.value("name").toString());
             if(category_.startsWith("net-members:")) {
                 const auto ref=row.value("reference").toObject();
+                publishedMemberRefs_.append(ref);
                 item->setText(0,ref.value("category").toString()+" #"+
                                 QString::number(ref.value("index").toInt(-1)));
                 item->setText(1,ref.value("id").toObject().value("source_object").toString());
@@ -320,6 +350,7 @@ class F012Inspector final : public QWidget {
         const bool sameHighlight=searchable && highlightCommitted_ && !committedHighlight_.isEmpty() &&
                                  selectedNet()==committedHighlight_;
         refreshLayerNavigation();
+        refreshMemberNavigation();
         fitNet_->setEnabled(sameHighlight);
         restoreNetView_->setEnabled(sameHighlight && restoreNetViewAction_ && canRestoreNetView_ && canRestoreNetView_());
         clearHighlight_->setEnabled(searchable && (highlightCommitted_ || !highlightRequest_.isEmpty() || !pendingHighlight_.isEmpty()));
@@ -704,6 +735,9 @@ public:
         navigationStatus_=new QLabel(this);
         navigationStatus_->setObjectName("f014NavigationStatus");
         navigationStatus_->setWordWrap(true);
+        showMemberLayer_=new QPushButton("Show Member Layer",this);
+        showMemberLayer_->setObjectName("f020ShowMemberLayer");
+        showMemberLayer_->setEnabled(false);
         highlight_=new QPushButton("Highlight Net",this);
         highlight_->setObjectName("f015HighlightNet");
         fitNet_=new QPushButton("Fit Selected Net",this);
@@ -782,7 +816,14 @@ public:
             controls();
         });
         layout->addLayout(bar);layout->addLayout(indices);layout->addWidget(status_);
+        layout->addWidget(showMemberLayer_);
         layout->addWidget(navigationStatus_);layout->addWidget(tabs);
+        connect(showMemberLayer_,&QPushButton::clicked,this,[this]{
+            const auto ref=selectedMemberReference();
+            if(ref.isEmpty() || !revealMember_)navigationStatus_->setText("Navigation unavailable / stale Net Member");
+            else navigationStatus_->setText(revealMember_(ref,true));
+            controls();
+        });
         connect(netSearch_,&QPushButton::clicked,this,[this]{queueNetSearch();});
         connect(netSearchText_,&QLineEdit::returnPressed,this,[this]{queueNetSearch();});
         connect(netClear_,&QPushButton::clicked,this,[this]{
@@ -848,7 +889,7 @@ public:
     }
     ~F012Inspector() override {
         QObject::disconnect(worker_,nullptr,this,nullptr);
-        clearHighlightArtwork_={};
+        clearHighlightArtwork_={};revealMember_={};
         invalidate();
     }
     bool workerStopping() const {return stopping_ && worker_->state()!=QProcess::NotRunning;}
@@ -902,6 +943,10 @@ public:
     void refreshHighlightStatus(const QString &message) {
         if(highlightCommitted_)highlightStatus_->setText(highlightName_+" / "+message);
     }
+    void setMemberLayerNavigation(std::function<QString(const QJsonObject &,bool)> reveal) {
+        revealMember_=std::move(reveal);refreshMemberNavigation();
+    }
+    void refreshMemberLayerNavigation() {refreshMemberNavigation();}
     void setObjectNavigation(std::function<QString(const QJsonObject &)> navigate) {
         navigateObject_=std::move(navigate);
     }
