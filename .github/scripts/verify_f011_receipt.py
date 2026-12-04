@@ -166,7 +166,8 @@ def main() -> None:
     assert data["f020_member_reveal"] == {
         "not_rendered": True, "rejected_stale_unselectable_invalid_layer": True,
         "shared_via_disabled": True, "highlight_and_checkpoint": True,
-        "clear_and_sha": True,
+        "clear_and_sha": True, "duplicate_net_and_ambiguous_primitive": True,
+        "cancel_timeout_crash_close_reopen": True,
     }, data["f020_member_reveal"]
     reveal = data["f020_timings"]
     assert [r["count"] for r in reveal] == [10000, 128], reveal
