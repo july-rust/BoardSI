@@ -10,7 +10,7 @@ struct F019Trace {
     QElapsedTimer clock;
     QVector<Span> spans;
     bool overflow=false;
-    F019Trace() { spans.reserve(8192); clock.start(); }
+    explicit F019Trace(bool enabled=true) { if(enabled)spans.reserve(8192); clock.start(); }
     qint64 now() const { return clock.nsecsElapsed()/1000; }
     void record(const char *name,qint64 begin,qint64 end) {
         if(spans.size()>=8192) { overflow=true; return; }
