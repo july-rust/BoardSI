@@ -157,6 +157,7 @@ def main() -> None:
         "not_rendered": True, "filter_and_shared_oracle": True,
         "invalid_rows": True, "clear": True, "invalid_layer": True,
         "net_switch": True, "lifecycle_and_sha": True,
+        "existing_scene_selection": True,
     }, data["f018_layer_navigation"]
     navigation = data["f018_timings"]
     assert [r["count"] for r in navigation] == [10000, 128, 1000], navigation
