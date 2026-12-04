@@ -1201,14 +1201,15 @@ static int runF011LargeArtworkSelftest(const QString &nativeBinary) {
                     QGraphicsItem *target=nullptr;
                     for(auto *item:view->scene()->items())
                         if(item->data(2).value<QJsonObject>()==reference) {
-                            if(target)return 1;target=item;
+                            if(target)return 1;
+                            target=item;
                         }
                     if(!target || target->data(0).toString()!="F.Cu")return 1;
                     const int front=filter->findText("F.Cu"),back=filter->findText("B.Cu");
                     if(front<1 || back<1 || front==back)return 1;
                     const auto zoom=view->transform();
                     const auto memberPage=raw->toPlainText();
-                    QJsonArray elapsed;
+                    QJsonArray revealElapsed;
                     for(int trial=0;trial<5;++trial) {
                         {const QSignalBlocker block(view->scene());view->scene()->clearSelection();}
                         filter->setCurrentIndex(back);
@@ -1246,7 +1247,7 @@ static int runF011LargeArtworkSelftest(const QString &nativeBinary) {
                             }
                         }
                         QElapsedTimer clock;clock.start();reveal->click();
-                        elapsed.append(clock.elapsed());
+                        revealElapsed.append(clock.elapsed());
                         const auto selected=view->scene()->selectedItems();
                         if(filter->currentIndex()!=front || selected.size()!=1 || selected.front()!=target ||
                            !navigation->text().startsWith("Selected stored object / revealed") ||
@@ -1279,7 +1280,7 @@ static int runF011LargeArtworkSelftest(const QString &nativeBinary) {
                     if(!via)return 1;
                     fields->setCurrentItem(via);
                     if(reveal->isEnabled())return 1;
-                    f020Timings.append(QJsonObject{{"count",count},{"action_ms",elapsed},
+                    f020Timings.append(QJsonObject{{"count",count},{"action_ms",revealElapsed},
                         {"same_worker",true},{"exact_reference",true},{"state_preserved",true}});
                     f020MemberReveal["rejected_stale_unselectable_invalid_layer"]=true;
                     f020MemberReveal["shared_via_disabled"]=true;
