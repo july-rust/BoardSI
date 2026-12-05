@@ -435,6 +435,10 @@ class F012Inspector final : public QWidget {
             #endif
             publicationTimer_.start(1);return;
         }
+#ifdef BOARDSI_RUNTIME_TEST
+        // Permit deterministic timeout/cancel on a real return publication, even a one-row page.
+        if(returningMember_ && holdPublicationForTest_)return;
+#endif
         if(!returningNet_.isEmpty()) {
             // Receipt was checked before publication; select only the exact row.
             const QSignalBlocker block(fields_);

@@ -2175,6 +2175,67 @@ static int runF011LargeArtworkSelftest(const QString &nativeBinary) {
         if(backToSearch->isEnabled() || !until([&]{return inspector->inspectionIdleForTest();}) ||
            !open() || backToSearch->isEnabled() || digestOf()!=digest)return 1;
         f021Return["lifecycle_and_sha"]=true;
+        auto *backToMembers=panel->findChild<QPushButton *>("f022BackToNetMembers");
+        if(!backToMembers || backToMembers->isEnabled())return 1;
+        const auto enterDetail=[&](const QString &suffix,const QString &hiddenBy) {
+            if(!memberFor(suffix,hiddenBy) || backToMembers->isEnabled())return false;
+            const auto ref=fields->currentItem()->data(0,Qt::UserRole).value<QJsonObject>();
+            fields->itemDoubleClicked(fields->currentItem(),0);
+            if(!until([&]{return query->isEnabled();}) || !backToMembers->isEnabled() ||
+               backToSearch->isEnabled())return false;
+            const auto detail=QJsonDocument::fromJson(raw->toPlainText().toUtf8()).array();
+            return detail.size()==1 && detail.at(0).toObject().value("meta").toObject().value("id")==ref.value("id");
+        };
+        for(const auto &suffix:QStringList{"a","b"}) {
+            if(!memberFor(suffix,suffix=="a"?"B.Cu":"F.Cu"))return 1;
+            auto *row=fields->currentItem();
+            const auto ref=row->data(0,Qt::UserRole).value<QJsonObject>();
+            auto stale=ref;auto id=ref.value("id").toObject();
+            id["source_object"]="unpublished-F022";stale["id"]=id;
+            row->setData(0,Qt::UserRole,QVariant::fromValue(stale));
+            const auto original=raw->toPlainText();
+            fields->itemDoubleClicked(row,0);
+            if(backToMembers->isEnabled() || raw->toPlainText()!=original || !backToSearch->isEnabled())return 1;
+            row->setData(0,Qt::UserRole,QVariant::fromValue(ref));
+            fields->itemDoubleClicked(row,0);
+            if(!until([&]{return query->isEnabled();}) || !backToMembers->isEnabled())return 1;
+            backToMembers->click();
+            if(!until([&]{return query->isEnabled();}) || !backToSearch->isEnabled() ||
+               !fields->currentItem() || fields->currentItem()->data(0,Qt::UserRole).value<QJsonObject>()!=ref ||
+               raw->toPlainText()!=original || backToMembers->isEnabled())return 1;
+            backToSearch->click();
+            if(!until([&]{return query->isEnabled();}) || !fields->currentItem() ||
+               fields->currentItem()->data(0,Qt::UserRole).value<QJsonObject>()
+                   .value("id").toObject().value("source_object")!="f015-net-"+suffix)return 1;
+        }
+        f022Return["duplicate_net_exact_member_and_stale_rejected"]=true;
+        if(!enterDetail("b","F.Cu"))return 1;
+        backToMembers->click();cancel->click();
+        if(!until([&]{return query->isEnabled();}) || backToMembers->isEnabled() ||
+           backToSearch->isEnabled() || !status->text().startsWith("CANCELLED"))return 1;
+        if(!enterDetail("b","F.Cu"))return 1;
+        inspector->setInspectionTimeoutForTest(2500);
+        inspector->holdPublicationForTest(true);
+        backToMembers->click();
+        const bool held=until([&]{return inspector->publishingForTest();},2000);
+        const bool timedOut=held && until([&]{return query->isEnabled();},6000);
+        inspector->holdPublicationForTest(false);
+        inspector->setInspectionTimeoutForTest(60000);
+        if(!timedOut || backToMembers->isEnabled() || backToSearch->isEnabled() ||
+           !status->text().contains("inspection timeout") || !raw->toPlainText().isEmpty())return 1;
+        if(!enterDetail("b","F.Cu"))return 1;
+        inspector->killInspectionWorkerForTest();
+        if(!until([&]{return !backToMembers->isEnabled() && status->text().startsWith("FAILED");}) ||
+           backToSearch->isEnabled())return 1;
+        if(!enterDetail("b","F.Cu"))return 1;
+        toggle->click();
+        if(backToMembers->isEnabled() || backToSearch->isEnabled())return 1;
+        toggle->click();
+        if(backToMembers->isEnabled() || !enterDetail("b","F.Cu"))return 1;
+        panel->forget();
+        if(backToMembers->isEnabled() || !until([&]{return inspector->inspectionIdleForTest();}) ||
+           !open() || backToMembers->isEnabled() || backToSearch->isEnabled() || digestOf()!=digest)return 1;
+        f022Return["cancel_timeout_crash_hide_close_reopen"]=true;
     }
     panel->forget();
     const QJsonObject evidence{{"schema","boardsi-f011-qualification-v1"},{"pass",true},

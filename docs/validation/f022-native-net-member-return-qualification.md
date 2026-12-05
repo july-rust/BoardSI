@@ -7,7 +7,7 @@ One exact published Net Member -> detail -> original member page return using th
 
 ## Qualification ledger
 - Q01–Q04: implementation candidate; actual tests and independent review pending.
-- Q05–Q06: exact reference, negative match inventory, nonzero direct page, superseded return, 128/10k rendered and 100k structural fixtures; further lifecycle/ambiguity coverage to be reviewed before acceptance. Actual execution pending.
+- Q05–Q06: exact reference, negative match inventory, nonzero direct page, superseded return, 128/10k rendered and 100k structural fixtures; duplicate Net exact member, stale row rejection, cancel, real held return publication timeout, crash, hide/close/reopen. Test-only negative candidate injection and hold; no production bypass. Actual execution pending.
 - Q07–Q08: unchanged prior tests; four target Qt actual receipts, all exact-head CI and independent Codex pending. Preserve F021 initial Windows x64 105 ms > 100 ms timer gap failure; no threshold changes.
 - Q09: reconcile F021 final receipt in single checklist; F022 candidate.
 - Q10: protected squash, exact-main actual Qt and all required push CI, final same-PR acceptance pending. No recursive documentation PR.

@@ -187,6 +187,8 @@ def main() -> None:
     assert data["f022_return"] == {
         "nonzero_offset_direct": True, "missing_and_duplicate_rejected": True,
         "superseded_return": True, "external_selection_clear": True,
+        "duplicate_net_exact_member_and_stale_rejected": True,
+        "cancel_timeout_crash_hide_close_reopen": True,
     }, data["f022_return"]
     members = data["f022_cases"]
     assert sorted(r["count"] for r in members) == [128, 10000, 100000], members
