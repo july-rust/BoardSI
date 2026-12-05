@@ -2442,6 +2442,8 @@ static int runF011LargeArtworkSelftest(const QString &nativeBinary) {
         };
         const auto idle=[&]{return until([&]{return query->isEnabled();});};
         const auto clearPage=[&]{return !previous->isEnabled() && !nextPage->isEnabled() && range->text().isEmpty() && raw->toPlainText().isEmpty();};
+        if(!F012Inspector::searchTrailBoundForTest())return 1;
+        f024Negative["bounded_trail"]=true;
         for(const int fixture:{0,1,127,128,129,255,256,257,300,10000,99999}) {
             panel->forget();
             const bool budget=fixture==300, large=fixture>=10000;
@@ -2485,16 +2487,26 @@ static int runF011LargeArtworkSelftest(const QString &nativeBinary) {
                 }
                 return inspector->inspectionWorkerPidForTest()==pid;
             };
-            QVector<int> starts,sizes;int first=0;
+            QVector<int> starts,sizes;QStringList publishedPages;
+            QJsonArray pageHashes;
+            int first=0;
             while(true) {
                 if(!check(first)){qWarning()<<"F024 search boundary"<<fixture<<first<<range->text();return 1;}
                 starts.append(first);sizes.append(fields->topLevelItemCount());
+                publishedPages.append(raw->toPlainText());
+                QCryptographicHash sourceIds(QCryptographicHash::Sha256);
+                const auto actualRows=QJsonDocument::fromJson(raw->toPlainText().toUtf8()).array();
+                for(const auto &value:actualRows) {
+                    const auto id=value.toObject().value("reference").toObject().value("id").toObject();
+                    sourceIds.addData(id.value("source_object").toString().toUtf8()+QByteArray("\n"));
+                }
+                pageHashes.append(QString::fromLatin1(sourceIds.result().toHex()));
                 if(!nextPage->isEnabled() || (large && starts.size()==3))break;
                 first+=fields->topLevelItemCount();nextPage->click();if(!idle())return 1;
             }
             if(budget && (sizes.front()>=128 || starts.size()<3))return 1;
             for(int i=int(starts.size())-2;i>=0;--i) {
-                previous->click();if(!idle() || !check(starts.at(i)))return 1;
+                previous->click();if(!idle() || !check(starts.at(i)) || raw->toPlainText()!=publishedPages.at(i))return 1;
             }
             if(!check(0) || digest()!=before)return 1;
             QJsonArray offsets,counts;
@@ -2573,7 +2585,7 @@ static int runF011LargeArtworkSelftest(const QString &nativeBinary) {
 #endif
             }
             const QJsonObject row{{"total",fixture},{"starts",offsets},{"sizes",counts},{"byte_budget",budget},
-                {"exact_rows_and_reverse",true},{"same_worker",true},{"unchanged_sha",digest()==before}};
+                {"page_source_id_sha256",pageHashes},{"exact_rows_and_reverse",true},{"same_worker",true},{"unchanged_sha",digest()==before}};
             if(large)f024Large.append(row);else f024Boundaries.append(row);
             if(digest()!=before)return 1;
         }
