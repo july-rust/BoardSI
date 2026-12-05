@@ -218,6 +218,33 @@ def main() -> None:
                             "cancel_timeout_crash_hide_close_reopen", "file_replacement"}, negative
     assert all(negative[k] is True for k in negative if k != "file_replacement"), negative
     assert negative["file_replacement"] in ("DENIED_BY_READ_GUARD", "INVALIDATED_ON_REPLACE"), negative
+    search_pages = data["f024_boundaries"]
+    assert [r["total"] for r in search_pages] == [0, 1, 127, 128, 129, 255, 256, 257, 300], search_pages
+    for r in search_pages:
+        starts, sizes, total = r["starts"], r["sizes"], r["total"]
+        assert starts and len(starts) == len(sizes) and starts[0] == 0, r
+        assert all(type(s) is int and (0 if total == 0 else 1) <= s <= 128 for s in sizes), r
+        assert all(starts[i] + sizes[i] == starts[i + 1] for i in range(len(starts) - 1)), r
+        assert starts[-1] + sizes[-1] == total and sum(sizes) == total, r
+        assert r["byte_budget"] is (total == 300), r
+        assert all(r[k] is True for k in ("exact_rows_and_reverse", "same_worker", "unchanged_sha")), r
+        if total == 300:
+            assert sizes[0] < 128 and len(starts) >= 3, r
+        else:
+            assert sizes == ([0] if total == 0 else [min(128, total - s) for s in range(0, total, 128)]), r
+    large_search = data["f024_large"]
+    assert [r["total"] for r in large_search] == [10000, 99999], large_search
+    for r in large_search:
+        assert r["starts"] == [0, 128, 256] and r["sizes"] == [128, 128, 128], r
+        assert r["byte_budget"] is False, r
+        assert all(r[k] is True for k in ("exact_rows_and_reverse", "same_worker", "unchanged_sha")), r
+    search_negative = data["f024_negative"]
+    assert set(search_negative) == {"duplicate_partial_return_history", "manual_and_empty_end", "superseded",
+                                    "bad_offset_total_reference_query", "cancel_timeout_crash_hide_close_reopen",
+                                    "file_replacement"}, search_negative
+    assert all(search_negative[k] is True for k in search_negative if k != "file_replacement"), search_negative
+    assert search_negative["file_replacement"] in ("DENIED_BY_READ_GUARD", "INVALIDATED_ON_REPLACE"), search_negative
+    print("F024 actual Native Net Search pagination receipt verified")
     print("F023 actual Native Net Member pagination receipt verified")
     print("F022 actual Native Net Member return receipt verified")
     print("F021 actual Native Net Search return receipt verified")
