@@ -11,3 +11,6 @@ Previous/Next stored Net Members with actual published offset and total. Worker 
 - Q10: F022 final receipt reconciled; protected squash, exact-main push and actual Qt pending. Final same-PR receipt, no recursive docs PR.
 
 Preserve F021 initial Windows timer failure and #46/EB-02 OPEN. No physical SI or release claim.
+
+## Historical candidates
+- `b8ce9906`: F004 independent golden jobs failed `cargo fmt --all -- --check` (three qualification-only seed formatting hunks); golden oracle itself passed. Exact logged hunks applied, no threshold or golden change. [CI](https://github.com/july-rust/BoardSI/actions/runs/47489705893/job/145579387711).
