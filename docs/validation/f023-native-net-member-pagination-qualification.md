@@ -6,7 +6,7 @@ Candidate only. Baseline `c4ed8eae1c55dfb50dea9d7b65532e57edb9f399`. F022 [final
 Previous/Next stored Net Members with actual published offset and total. Worker limits by bytes as well as 128 rows; retain at most 8192 visited offsets (no member row cache) for exact reverse traversal of visited pages. At a directly entered or evicted origin use max(0, offset-128); that is an offset window, not an assertion of identical page partition. No Rust/IPC/schema/importer/geometry/solver changes. Keep read-only Worker and F021/F022 context within the existing contract.
 
 ## Qualification ledger
-- Q01–Q08: candidate implementation and actual fixture tests; full boundary, negative and lifecycle coverage still pending inspection. 100k structural only.
+- Q01–Q08: candidate tests for 0/1/127/128/129/255/256/257 and a 300-member byte-budget fixture, exact indexed rows and reverse offsets, direct nonaligned offset, empty end, malformed actual receipt injection, superseded request, cancellation, timeout, crash, hide, close/reopen and file replacement. New long-ID fixture is qualification-only; no production Rust changes. Actual execution and inspection pending. 100k structural only.
 - Q09: actual four-target Qt and independent verifier, exact-head CI and Codex pending.
 - Q10: F022 final receipt reconciled; protected squash, exact-main push and actual Qt pending. Final same-PR receipt, no recursive docs PR.
 

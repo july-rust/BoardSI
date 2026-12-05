@@ -11,6 +11,8 @@
 #include <QJsonObject>
 #include <QLabel>
 #include <QList>
+#include <QSizePolicy>
+#include <QFontMetrics>
 #include <limits>
 #include <QLineEdit>
 #include <functional>
@@ -69,13 +71,14 @@ class F012Inspector final : public QWidget {
     QPushButton *backToMembers_;
     struct MemberReturn {
         QString path, digest, document, session, generation, category;
-        int parent=-1, offset=-1;
+        int parent=-1, offset=-1, total=-1;
         QJsonObject reference;
         SearchReturn search;
     } memberReturn_;
     bool returningMember_=false, memberDetailAccepted_=false;
 #ifdef BOARDSI_RUNTIME_TEST
     int memberReturnFault_=0;
+    int memberPageFault_=0;
 #endif
     QString publishedCategory_;
     void clearMemberReturn() {
@@ -109,6 +112,7 @@ class F012Inspector final : public QWidget {
     void returnToMembers() {
         if(!canReturnToMembers()) {controls();return;}
         returningMember_=true;memberDetailAccepted_=false;
+        expectedMemberTotal_=memberReturn_.total;
         const QSignalBlocker categoryBlock(categoryBox_), parentBlock(parentIndex_), offsetBlock(startIndex_);
         categoryBox_->setCurrentIndex(categoryBox_->findData("net-members:"));
         parentIndex_->setValue(memberReturn_.parent);
@@ -133,7 +137,7 @@ class F012Inspector final : public QWidget {
         if(box<0)return;
         const auto search=canReturnToSearch()?searchReturn_:SearchReturn{};
         const MemberReturn context{path_,digest_,document_,session_,generation_,category_,
-                                   parentIndex_->value(),offset_,ref,search};
+                                   parentIndex_->value(),offset_,memberPageTotal_,ref,search};
         clearSearchReturn();
         const auto message=navigateObject_?navigateObject_(ref):QString("NOT_RENDERED / no Artwork navigation");
         memberReturn_=context;
@@ -312,8 +316,13 @@ class F012Inspector final : public QWidget {
     static constexpr int pageLimit_=128;
     static constexpr int maxMemberPageTrail_=8192;
     QList<int> memberPageTrail_;
-    int memberPageTotal_=-1;
-    void resetMemberPagination() {memberPageTrail_.clear();memberPageTotal_=-1;}
+    int memberPageTotal_=-1, expectedMemberTotal_=-1;
+    void resetMemberPagination() {
+        memberPageTrail_.clear();memberPageTotal_=-1;expectedMemberTotal_=-1;
+#ifdef BOARDSI_RUNTIME_TEST
+        memberPageFault_=0;
+#endif
+    }
     bool memberPageReady() const {
         return ready_ && !changed_ && !suspended_ && !stopping_ && !completing_ && !publishing_ &&
             worker_ && worker_->state()==QProcess::Running && pendingSelection_.isEmpty() &&
@@ -332,6 +341,7 @@ class F012Inspector final : public QWidget {
         } else if(!memberPageTrail_.isEmpty()) {
             target=memberPageTrail_.takeLast();
         } else target=qMax(0,offset_-pageLimit_);
+        expectedMemberTotal_=memberPageTotal_;
         clearMemberReturn();
         const QSignalBlocker block(startIndex_);
         if(target<=startIndex_->maximum())startIndex_->setValue(target);
@@ -513,6 +523,7 @@ class F012Inspector final : public QWidget {
         startIndex_->setEnabled(available);
         query_->setEnabled(available);
         const bool memberCategory=categoryBox_->currentData()=="net-members:";
+        {const QSignalBlocker block(startIndex_);startIndex_->setMaximum(memberCategory?2000000:1000000);}
         const bool memberReady=memberPageReady();
         previous_->setVisible(memberCategory);
         previous_->setEnabled(memberReady && offset_>0);
@@ -620,7 +631,25 @@ class F012Inspector final : public QWidget {
             }
             ready_=true;
             sendPage();
-        } else finishPage(obj);
+        } else {
+#ifdef BOARDSI_RUNTIME_TEST
+            // Corrupt a copy of an actual member response before the production validation path.
+            if(memberPageFault_ && category_.startsWith("net-members:") && highlightRequest_.isEmpty()) {
+                auto altered=obj;
+                if(memberPageFault_==1)altered["offset"]=offset_+1;
+                else if(memberPageFault_==2)altered["total"]=obj.value("total").toInt()+1;
+                else if(memberPageFault_==3) {
+                    auto rows=altered.value("rows").toArray();
+                    if(!rows.isEmpty()) {
+                        auto row=rows.at(0).toObject(),ref=row.value("reference").toObject(),id=ref.value("id").toObject();
+                        id["kind"]="Net";ref["id"]=id;row["reference"]=ref;rows.replace(0,row);altered["rows"]=rows;
+                    }
+                }
+                memberPageFault_=0;finishPage(altered);return;
+            }
+#endif
+            finishPage(obj);
+        }
     }
     void startPage(int offset,const QJsonObject &selection=QJsonObject()) {
         if(path_.isEmpty() || changed_ || suspended_ || completing_ || stopping_)return;
@@ -633,6 +662,9 @@ class F012Inspector final : public QWidget {
             category_.chop(1);
             category_+=QString::number(parentIndex_->value())+":"+QString::number(childIndex_->value());
         } else if(category_.endsWith(":"))category_+=QString::number(parentIndex_->value());
+        if(category_.startsWith("net-members:") && selection_.isEmpty()) {
+            const QSignalBlocker block(startIndex_);startIndex_->setMaximum(2000000);startIndex_->setValue(offset_);
+        }
         if(category_=="net-search" &&
            (activeSearchText_.isEmpty() || activeSearchText_.toUtf8().size()>512)) {
             clearDetails();status_->setText("Enter a Net name (1–512 UTF-8 bytes)");
@@ -687,6 +719,9 @@ class F012Inspector final : public QWidget {
         }
         const bool memberPage=highlightRequest_.isEmpty() && selection_.isEmpty() && category_.startsWith("net-members:");
         if(memberPage) {
+            if(total>2000000 || (expectedMemberTotal_>=0 && total!=expectedMemberTotal_)) {
+                failSession("FAILED / inconsistent Net Member total");return;
+            }
             const QStringList categories={"traces","arcs","areas","pads","vias","pins"};
             const QStringList kinds={"Trace","Arc","Area","Pad","Via","Pin"};
             int lastCategory=-1,lastIndex=-1;
@@ -832,6 +867,7 @@ class F012Inspector final : public QWidget {
                 controls();return;
             }
         }
+        expectedMemberTotal_=-1;
         memberPageTotal_=memberPage?total:-1;
         nextOffset_=selection_.isEmpty() && end<total?end:-1;
         const QString label=category_=="net-search" ?
@@ -962,6 +998,9 @@ public:
         memberPageStatus_=new QLabel(this);
         memberPageStatus_->setObjectName("f023MemberPageStatus");
         memberPageStatus_->setTextFormat(Qt::PlainText);
+        memberPageStatus_->setMinimumHeight(memberPageStatus_->fontMetrics().height());
+        auto previousPolicy=previous_->sizePolicy();previousPolicy.setRetainSizeWhenHidden(true);previous_->setSizePolicy(previousPolicy);
+        auto rangePolicy=memberPageStatus_->sizePolicy();rangePolicy.setRetainSizeWhenHidden(true);memberPageStatus_->setSizePolicy(rangePolicy);
         parentIndex_=new QSpinBox(this);
         parentIndex_->setObjectName("f012InspectionParent");
         parentIndex_->setRange(0,1000000);
@@ -1112,6 +1151,7 @@ public:
         });
         connect(categoryBox_,QOverload<int>::of(&QComboBox::currentIndexChanged),this,[this](int) {
             resetMemberPagination();
+            if(completing_)valid_=false;
             clearSearchReturn();
             startIndex_->setValue(0);
             nextOffset_=-1;clearDetails();
@@ -1119,8 +1159,11 @@ public:
         });
         const auto resetPage=[this](int) {
             resetMemberPagination();
+            if(completing_)valid_=false;
             clearMemberReturn();
-            nextOffset_=-1;clearDetails();controls();
+            nextOffset_=-1;clearDetails();
+            if(categoryBox_->currentData()=="net-members:")status_->setText("Select Inspect to query the accepted snapshot");
+            controls();
         };
         connect(parentIndex_,QOverload<int>::of(&QSpinBox::valueChanged),this,[this,resetPage](int index){
             if(index!=searchReturn_.reference.value("index").toInt(-1))clearSearchReturn();
@@ -1198,6 +1241,7 @@ public:
     }
     bool publishingForTest() const {return publishing_;}
     void setMemberReturnFaultForTest(int fault) {memberReturnFault_=fault;}
+    void setMemberPageFaultForTest(int fault) {memberPageFault_=fault;}
     void holdPublicationForTest(bool hold) {holdPublicationForTest_=hold;}
     void setInspectionTimeoutForTest(int ms) {if(!completing_ && ms>=20 && ms<=60000)timeoutMs_=ms;}
     void killInspectionWorkerForTest() {if(worker_->state()!=QProcess::NotRunning)worker_->kill();}
