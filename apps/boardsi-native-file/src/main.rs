@@ -663,10 +663,7 @@ fn run() -> Result<Value, String> {
     // a large geometry fixture or a claim about a vendor CAD importer.
     #[cfg(feature = "f0031-qualification")]
     if args.len() == 3
-        && matches!(
-            arg_text(&args, 0)?.as_str(),
-            "f014-net-seed" | "f024-net-seed"
-        )
+        && matches!(arg_text(&args, 0)?.as_str(), "f014-net-seed" | "f024-net-seed")
     {
         let pagination_fixture = arg_text(&args, 0)? == "f024-net-seed";
         let path = arg_path(&args, 1)?;
