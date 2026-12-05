@@ -221,6 +221,7 @@ static int runF011LargeArtworkSelftest(const QString &nativeBinary) {
     QJsonObject f020MemberReveal, f021Return;
     QJsonArray f021Cases, f022Cases;
     QJsonObject f022Return;
+    QJsonArray f023Cases;
     QJsonObject inspectionLifecycle;
     qint64 workerRss=-1;
     auto finish=[&](qint64 &elapsedMs,qint64 &maxGap) {
@@ -1318,6 +1319,40 @@ static int runF011LargeArtworkSelftest(const QString &nativeBinary) {
                 }
                 auto *backToMembers=panel->findChild<QPushButton *>("f022BackToNetMembers");
                 if(!backToMembers || backToMembers->isEnabled())return 1;
+                auto *previousPage=panel->findChild<QPushButton *>("f023PreviousMemberPage");
+                auto *nextPage=panel->findChild<QPushButton *>("f012InspectionNext");
+                auto *range=panel->findChild<QLabel *>("f023MemberPageStatus");
+                if(!previousPage || !nextPage || !range || previousPage->isEnabled() ||
+                   range->text()!=QString("1–%1 / %2").arg(fields->topLevelItemCount()).arg(count))return 1;
+                const auto firstPage=raw->toPlainText();
+                const int firstSize=fields->topLevelItemCount();
+                const auto pageLayer=filter->currentIndex();
+                const auto pageZoom=view->transform();
+                const auto pageCenter=view->mapToScene(view->viewport()->rect().center());
+                const auto pageHighlight=nativeView->netHighlightForTest();
+                const bool pageCheckpoint=nativeView->canRestoreBeforeNetFit();
+                if(count>128) {
+                    if(!nextPage->isEnabled())return 1;
+                    nextPage->click();
+                    if(!waitIdle() || !previousPage->isEnabled() || !backToSearch->isEnabled() ||
+                       offset->value()!=firstSize || range->text()!=QString("%1–%2 / %3")
+                           .arg(firstSize+1).arg(firstSize+fields->topLevelItemCount()).arg(count))return 1;
+                    const auto secondPage=raw->toPlainText();
+                    const int secondSize=fields->topLevelItemCount();
+                    if(!nextPage->isEnabled())return 1;
+                    nextPage->click();
+                    if(!waitIdle() || offset->value()!=firstSize+secondSize)return 1;
+                    previousPage->click();
+                    if(!waitIdle() || offset->value()!=firstSize || raw->toPlainText()!=secondPage)return 1;
+                    previousPage->click();
+                    if(!waitIdle() || offset->value()!=0 || raw->toPlainText()!=firstPage || previousPage->isEnabled())return 1;
+                    nextPage->click();
+                    if(!waitIdle() || raw->toPlainText()!=secondPage || !previousPage->isEnabled())return 1;
+                } else if(nextPage->isEnabled())return 1;
+                if(filter->currentIndex()!=pageLayer || view->transform()!=pageZoom ||
+                   view->mapToScene(view->viewport()->rect().center())!=pageCenter ||
+                   nativeView->netHighlightForTest()!=pageHighlight ||
+                   nativeView->canRestoreBeforeNetFit()!=pageCheckpoint || digestOf()!=before)return 1;
                 const auto memberPage=raw->toPlainText();
                 auto *memberRow=fields->topLevelItem(0);
                 if(!memberRow)return 1;
@@ -1342,6 +1377,9 @@ static int runF011LargeArtworkSelftest(const QString &nativeBinary) {
                    nativeView->netHighlightForTest()!=memberHighlight ||
                    nativeView->canRestoreBeforeNetFit()!=memberCheckpoint ||
                    inspector->inspectionWorkerPidForTest()!=initialPid || digestOf()!=before)return 1;
+                if(count>128 && (!previousPage->isEnabled() || offset->value()!=firstSize))return 1;
+                f023Cases.append(QJsonObject{{"count",count},{"first_size",firstSize},
+                    {"bidirectional",true},{"range_verified",true},{"state_and_sha",true},{"member_return",true}});
                 f022Cases.append(QJsonObject{{"count",count},{"exact_detail_and_page",true},
                     {"artwork_state_preserved",true},{"same_worker",true},{"unchanged_sha",true},
                     {"search_context_restored",true}});
@@ -2251,7 +2289,7 @@ static int runF011LargeArtworkSelftest(const QString &nativeBinary) {
         {"f018_layer_navigation",f018LayerNavigation},{"f018_timings",f018Timings},
         {"f020_member_reveal",f020MemberReveal},{"f020_timings",f020Timings},
         {"f021_return",f021Return},{"f021_cases",f021Cases},
-        {"f022_return",f022Return},{"f022_cases",f022Cases},
+        {"f022_return",f022Return},{"f022_cases",f022Cases},{"f023_cases",f023Cases},
         {"physical_si","NOT_RUN"}};
     QSaveFile proof("qt-f011-qualification.json");
     const auto encoded=QJsonDocument(evidence).toJson(QJsonDocument::Indented);

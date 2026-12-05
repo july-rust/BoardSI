@@ -195,6 +195,12 @@ def main() -> None:
     for r in members:
         assert all(r[k] is True for k in ("exact_detail_and_page", "artwork_state_preserved",
                    "same_worker", "unchanged_sha", "search_context_restored")), r
+    pagination = data["f023_cases"]
+    assert sorted(r["count"] for r in pagination) == [128, 10000, 100000], pagination
+    for r in pagination:
+        assert type(r["first_size"]) is int and 0 < r["first_size"] <= 128, r
+        assert all(r[k] is True for k in ("bidirectional", "range_verified", "state_and_sha", "member_return")), r
+    print("F023 actual Native Net Member pagination receipt verified")
     print("F022 actual Native Net Member return receipt verified")
     print("F021 actual Native Net Search return receipt verified")
     print("F020 actual Native Net Member Layer reveal receipt verified")
