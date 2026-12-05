@@ -662,7 +662,13 @@ fn run() -> Result<Value, String> {
     // Qualification-only fixture: many distinct stored Net names, not
     // a large geometry fixture or a claim about a vendor CAD importer.
     #[cfg(feature = "f0031-qualification")]
-    if args.len() == 3 && arg_text(&args, 0)? == "f014-net-seed" {
+    if args.len() == 3
+        && matches!(
+            arg_text(&args, 0)?.as_str(),
+            "f014-net-seed" | "f024-net-seed"
+        )
+    {
+        let pagination_fixture = arg_text(&args, 0)? == "f024-net-seed";
         let path = arg_path(&args, 1)?;
         let count: usize = arg_text(&args, 2)?
             .parse()
@@ -691,10 +697,25 @@ fn run() -> Result<Value, String> {
             item.meta.id.source_object = format!("f014-net-{i:06}");
             item.meta.provenance.source_object_type = "F014 synthetic test Net".into();
             item.name = format!("F014_NET_{i:06}");
+            if pagination_fixture {
+                item.name = "F024_NET".into();
+                item.meta.id.source_object = format!("f024-net-{i:06}");
+                if count == 301 {
+                    item.meta.id.source_object.push_str(&"x".repeat(460));
+                }
+            }
             board.nets.push(item);
         }
         save(&path, &board).map_err(native_error)?;
-        return receipt("f014-net-seed", &path, false);
+        return receipt(
+            if pagination_fixture {
+                "f024-net-seed"
+            } else {
+                "f014-net-seed"
+            },
+            &path,
+            false,
+        );
     }
     match arg_text(&args, 0)?.as_str() {
         "inspect" if args.len() == 7 || args.len() == 8 => {
