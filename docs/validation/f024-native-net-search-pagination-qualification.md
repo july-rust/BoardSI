@@ -23,3 +23,27 @@
 | Q10 | F023 checklist reconciliation, protected squash, exact merged-main CI and Qt receipt |
 
 All gates remain NOT_VERIFIED until their actual evidence is inspected. Existing failures (F021 timer, F023 A022/timer, #46/EB-02) remain recorded. No threshold relaxation. Final same-PR receipt must identify exact HEAD and merged main; no recursive documentation PR. No physical contact/SI or product acceptance claim.
+
+## Evidence checkpoint — 2026-12-05
+
+Candidate HEAD `a65740535a84e17dc63fb10a1c0897021cb887b1` produced actual F011 Qt qualification receipts on all four targets. Each receipt has `pass=true`, exact `source_sha`, nine boundary cases, two large-result cases and all seven negative/lifecycle fields. Independent SHA-256 recomputation of each page's ordered source-object IDs passed for every target.
+
+| Target | Artifact ID | Receipt |
+|---|---:|---|
+| Ubuntu x86_64 | 15925364666 | PASS |
+| macOS ARM64 | 15926562360 | PASS |
+| Windows x64 | 15926427373 | PASS |
+| Windows ARM64 | 15927066763 | PASS |
+
+Cross-platform receipt verification:
+- Boundary totals: 0, 1, 127, 128, 129, 255, 256, 257, 300.
+- Byte-budget split: 78 / 78 / 78 / 66.
+- Large result totals: 10,000 and 99,999; first three pages verified in both directions.
+- Negative cases: bounded trail, duplicate/partial return history, manual offset and empty end, superseded search, malformed offset/total/reference/query, cancel/timeout/crash/hide/close/reopen and file replacement.
+- Same worker and unchanged source SHA confirmed.
+
+Independent Codex code review completed on `a65740535a84e17dc63fb10a1c0897021cb887b1` with no findings.
+
+**Required CI exception still open at this checkpoint:** the first Windows x64 Qt Runtime attempt failed the separate A_021 PADS POUROUT fixture-import/source-parity assertion (receipt `pass=false`); the same test passed on base `6ddb6d1`. A retry of that Windows x64 job is running. Windows ARM64's first attempt was cancelled by fail-fast, although its actual F011/F024 receipt had already been generated and passed; rerun after the active Windows x64 attempt is required. Do not merge until the complete required Qt Runtime workflow is green and exact-head checks are current.
+
+Q01–Q08: actual four-target F024 receipts PASS. Q09: BLOCKED by required Qt Runtime workflow completion (Codex code review PASS). Q10: NOT RUN; protected merge and exact-main post-merge receipt pending.
