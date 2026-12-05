@@ -64,10 +64,83 @@ class F012Inspector final : public QWidget {
         QJsonObject reference;
     } searchReturn_;
     QJsonObject returningNet_;
+    QPushButton *backToMembers_;
+    struct MemberReturn {
+        QString path, digest, document, session, generation, category;
+        int parent=-1, offset=-1;
+        QJsonObject reference;
+        SearchReturn search;
+    } memberReturn_;
+    bool returningMember_=false, memberDetailAccepted_=false;
+#ifdef BOARDSI_RUNTIME_TEST
+    int memberReturnFault_=0;
+#endif
     QString publishedCategory_;
+    void clearMemberReturn() {
+        memberReturn_=MemberReturn{};
+        returningMember_=false;memberDetailAccepted_=false;
+#ifdef BOARDSI_RUNTIME_TEST
+        memberReturnFault_=0;
+#endif
+    }
     void clearSearchReturn() {
         searchReturn_=SearchReturn{};
         returningNet_=QJsonObject();
+        clearMemberReturn();
+    }
+    bool memberSessionMatches() const {
+        return memberReturn_.parent>=0 && memberReturn_.offset>=0 &&
+            !memberReturn_.reference.isEmpty() && ready_ && !changed_ && !suspended_ &&
+            !stopping_ && worker_ && worker_->state()==QProcess::Running &&
+            path_==memberReturn_.path && digest_==memberReturn_.digest &&
+            document_==memberReturn_.document && session_==memberReturn_.session &&
+            generation_==memberReturn_.generation;
+    }
+    bool canReturnToMembers() const {
+        return memberSessionMatches() && memberDetailAccepted_ && !returningMember_ &&
+            !completing_ && !publishing_ && pendingSelection_.isEmpty() &&
+            pendingSearchText_.isEmpty() && category_==publishedCategory_ &&
+            categoryBox_->currentData()==memberReturn_.reference.value("category").toString() &&
+            category_==memberReturn_.reference.value("category").toString() &&
+            selection_==memberReturn_.reference && fields_->topLevelItemCount()==1;
+    }
+    void returnToMembers() {
+        if(!canReturnToMembers()) {controls();return;}
+        returningMember_=true;memberDetailAccepted_=false;
+        const QSignalBlocker categoryBlock(categoryBox_), parentBlock(parentIndex_), offsetBlock(startIndex_);
+        categoryBox_->setCurrentIndex(categoryBox_->findData("net-members:"));
+        parentIndex_->setValue(memberReturn_.parent);
+        startIndex_->setValue(memberReturn_.offset);
+        startPage(memberReturn_.offset);
+    }
+    void inspectMember(QTreeWidgetItem *item) {
+        if(!item || !ready_ || changed_ || suspended_ || stopping_ || completing_ || publishing_ ||
+           !worker_ || worker_->state()!=QProcess::Running || !pendingSelection_.isEmpty() ||
+           !pendingSearchText_.isEmpty() || categoryBox_->currentData()!="net-members:" ||
+           category_!=publishedCategory_ || category_!="net-members:"+QString::number(parentIndex_->value()))return;
+        const int row=fields_->indexOfTopLevelItem(item);
+        const auto ref=item->data(0,Qt::UserRole).value<QJsonObject>();
+        const QStringList categories={"traces","arcs","areas","pads","vias","pins"};
+        const QStringList kinds={"Trace","Arc","Area","Pad","Via","Pin"};
+        const int kind=categories.indexOf(ref.value("category").toString());
+        const int index=ref.value("index").toInt(-1);
+        const auto id=ref.value("id").toObject();
+        if(row<0 || row>=publishedMemberRefs_.size() || ref!=publishedMemberRefs_.at(row).toObject() ||
+           kind<0 || index<0 || id.isEmpty() || id.value("kind")!=kinds.at(kind))return;
+        const int box=categoryBox_->findData(categories.at(kind));
+        if(box<0)return;
+        const auto search=canReturnToSearch()?searchReturn_:SearchReturn{};
+        const MemberReturn context{path_,digest_,document_,session_,generation_,category_,
+                                   parentIndex_->value(),offset_,ref,search};
+        clearSearchReturn();
+        const auto message=navigateObject_?navigateObject_(ref):QString("NOT_RENDERED / no Artwork navigation");
+        memberReturn_=context;
+        if(!memberSessionMatches()) {clearMemberReturn();controls();return;}
+        const QSignalBlocker categoryBlock(categoryBox_), offsetBlock(startIndex_);
+        categoryBox_->setCurrentIndex(box);
+        startIndex_->setValue(0);
+        startPage(index,ref);
+        navigationStatus_->setText(message);
     }
     bool canReturnToSearch() const {
         return searchReturn_.offset>=0 && !searchReturn_.reference.isEmpty() &&
@@ -373,6 +446,17 @@ class F012Inspector final : public QWidget {
             }
             returningNet_=QJsonObject();
         }
+        if(returningMember_) {
+            const QSignalBlocker block(fields_);
+            for(int i=0;i<fields_->topLevelItemCount();++i) {
+                auto *item=fields_->topLevelItem(i);
+                if(item->data(0,Qt::UserRole).value<QJsonObject>()==memberReturn_.reference) {
+                    fields_->setCurrentItem(item);fields_->scrollToItem(item);break;
+                }
+            }
+            searchReturn_=memberReturn_.search;
+            clearMemberReturn();
+        }
         publishedCategory_=category_;
         publicationRows_=QJsonArray();publicationText_.clear();
         publishing_=false;completing_=false;timeout_.stop();
@@ -404,6 +488,7 @@ class F012Inspector final : public QWidget {
         refreshLayerNavigation();
         refreshMemberNavigation();
         backToSearch_->setEnabled(canReturnToSearch());
+        backToMembers_->setEnabled(canReturnToMembers());
         fitNet_->setEnabled(sameHighlight);
         restoreNetView_->setEnabled(sameHighlight && restoreNetViewAction_ && canRestoreNetView_ && canRestoreNetView_());
         clearHighlight_->setEnabled(searchable && (highlightCommitted_ || !highlightRequest_.isEmpty() || !pendingHighlight_.isEmpty()));
@@ -514,12 +599,12 @@ class F012Inspector final : public QWidget {
         timeout_.start(timeoutMs_);
 #ifdef BOARDSI_RUNTIME_TEST
         // Fault injection starts a fresh instance of the actual session Worker.
-        if(returningNet_.isEmpty() && ready_ && qEnvironmentVariable("BOARDSI_F012_QUAL_MODE")=="pause-before-inspect") {
+        if(returningNet_.isEmpty() && memberReturn_.reference.isEmpty() && ready_ && qEnvironmentVariable("BOARDSI_F012_QUAL_MODE")=="pause-before-inspect") {
             restartForFault_=true;stopping_=true;ready_=false;worker_->kill();
         } else
 #endif
         if(ready_ && worker_->state()==QProcess::Running)sendPage();
-        else if(!returningNet_.isEmpty())failSession("FAILED / return session unavailable");
+        else if(!returningNet_.isEmpty() || !memberReturn_.reference.isEmpty())failSession("FAILED / return session unavailable");
         else launchSession();
         controls();
     }
@@ -641,6 +726,41 @@ class F012Inspector final : public QWidget {
             if(category_!="net-search" || matches!=1) {
                 clearSearchReturn();clearDetails();timeout_.stop();
                 status_->setText("FAILED / exact Net Search return reference unavailable");
+                controls();return;
+            }
+        }
+        if(!memberReturn_.reference.isEmpty()) {
+            bool exact=false;
+            if(returningMember_) {
+                auto candidates=rows.toArray();
+#ifdef BOARDSI_RUNTIME_TEST
+                // Explicit negative tests alter the candidate inventory from an actual Worker reply.
+                if(memberReturnFault_==1) {
+                    for(int i=candidates.size()-1;i>=0;--i)
+                        if(candidates.at(i).toObject().value("reference").toObject()==memberReturn_.reference)
+                            candidates.removeAt(i);
+                } else if(memberReturnFault_==2) {
+                    for(const auto &row:rows.toArray())
+                        if(row.toObject().value("reference").toObject()==memberReturn_.reference) {
+                            candidates.append(row);break;
+                        }
+                }
+                memberReturnFault_=0;
+#endif
+                int matches=0;
+                for(const auto &row:candidates)
+                    if(row.toObject().value("reference").toObject()==memberReturn_.reference)++matches;
+                exact=memberSessionMatches() && category_==memberReturn_.category &&
+                    offset_==memberReturn_.offset && selection_.isEmpty() && matches==1;
+            } else {
+                exact=memberSessionMatches() && category_==memberReturn_.reference.value("category").toString() &&
+                    selection_==memberReturn_.reference && size==1 &&
+                    rows.toArray().at(0).toObject().value("meta").toObject().value("id")==memberReturn_.reference.value("id");
+                memberDetailAccepted_=exact;
+            }
+            if(!exact) {
+                clearSearchReturn();clearDetails();timeout_.stop();
+                status_->setText("FAILED / exact Net Member return reference unavailable");
                 controls();return;
             }
         }
@@ -810,6 +930,10 @@ public:
         backToSearch_->setObjectName("f021BackToNetSearch");
         backToSearch_->setToolTip("Return to the original stored Net Search page and exact Net");
         backToSearch_->setEnabled(false);
+        backToMembers_=new QPushButton("Back to Net Members",this);
+        backToMembers_->setObjectName("f022BackToNetMembers");
+        backToMembers_->setToolTip("Return to the original stored Net Members page and exact member");
+        backToMembers_->setEnabled(false);
         highlight_=new QPushButton("Highlight Net",this);
         highlight_->setObjectName("f015HighlightNet");
         fitNet_=new QPushButton("Fit Selected Net",this);
@@ -889,9 +1013,10 @@ public:
         });
         layout->addLayout(bar);layout->addLayout(indices);layout->addWidget(status_);
         auto *memberBar=new QHBoxLayout;
-        memberBar->addWidget(showMemberLayer_);memberBar->addWidget(backToSearch_);
+        memberBar->addWidget(showMemberLayer_);memberBar->addWidget(backToMembers_);memberBar->addWidget(backToSearch_);
         layout->addLayout(memberBar);
         connect(backToSearch_,&QPushButton::clicked,this,[this]{returnToSearch();});
+        connect(backToMembers_,&QPushButton::clicked,this,[this]{returnToMembers();});
         layout->addWidget(navigationStatus_);layout->addWidget(tabs);
         connect(showMemberLayer_,&QPushButton::clicked,this,[this]{
             const auto ref=selectedMemberReference();
@@ -913,6 +1038,7 @@ public:
             status_->setText("Select Inspect to query the accepted snapshot");controls();
         });
         const auto resetPage=[this](int) {
+            clearMemberReturn();
             nextOffset_=-1;clearDetails();controls();
         };
         connect(parentIndex_,QOverload<int>::of(&QSpinBox::valueChanged),this,[this,resetPage](int index){
@@ -942,17 +1068,14 @@ public:
                 searchReturn_=context;
                 startPage(0);return;
             }
-            if(category_.startsWith("net-members:") && navigateObject_) {
-                const auto message=navigateObject_(ref);
-                inspectSelection(ref);
-                navigationStatus_->setText(message);
-            } else inspectSelection(ref);
+            if(category_.startsWith("net-members:"))inspectMember(item);
+            else inspectSelection(ref);
         });
         connect(query_,&QPushButton::clicked,this,[this]{
             if(categoryBox_->currentData().toString()=="net-search")queueNetSearch();
-            else startPage(startIndex_->value());
+            else {clearMemberReturn();startPage(startIndex_->value());}
         });
-        connect(next_,&QPushButton::clicked,this,[this]{if(nextOffset_>=0)startPage(nextOffset_);});
+        connect(next_,&QPushButton::clicked,this,[this]{if(nextOffset_>=0){clearMemberReturn();startPage(nextOffset_);}});
         connect(cancel_,&QPushButton::clicked,this,[this]{
             pendingSelection_=QJsonObject();
             status_->setText("CANCELLED / inspection");invalidate();controls();
@@ -989,6 +1112,7 @@ public:
                 {"slices",publicationSlices_}};
     }
     bool publishingForTest() const {return publishing_;}
+    void setMemberReturnFaultForTest(int fault) {memberReturnFault_=fault;}
     void holdPublicationForTest(bool hold) {holdPublicationForTest_=hold;}
     void setInspectionTimeoutForTest(int ms) {if(!completing_ && ms>=20 && ms<=60000)timeoutMs_=ms;}
     void killInspectionWorkerForTest() {if(worker_->state()!=QProcess::NotRunning)worker_->kill();}

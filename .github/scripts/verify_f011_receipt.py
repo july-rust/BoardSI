@@ -184,6 +184,16 @@ def main() -> None:
         assert r["mode"] == ("partial" if r["count"] == 100000 else "exact"), r
         assert all(r[k] is True for k in ("exact_page_and_reference",
                    "artwork_state_preserved", "same_worker", "unchanged_sha")), r
+    assert data["f022_return"] == {
+        "nonzero_offset_direct": True, "missing_and_duplicate_rejected": True,
+        "superseded_return": True, "external_selection_clear": True,
+    }, data["f022_return"]
+    members = data["f022_cases"]
+    assert sorted(r["count"] for r in members) == [128, 10000, 100000], members
+    for r in members:
+        assert all(r[k] is True for k in ("exact_detail_and_page", "artwork_state_preserved",
+                   "same_worker", "unchanged_sha", "search_context_restored")), r
+    print("F022 actual Native Net Member return receipt verified")
     print("F021 actual Native Net Search return receipt verified")
     print("F020 actual Native Net Member Layer reveal receipt verified")
     print("F018 actual Native Artwork layer navigation receipt verified")
