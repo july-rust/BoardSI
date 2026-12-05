@@ -368,13 +368,16 @@ class F012Inspector final : public QWidget {
             category_=="net-search" && publishedCategory_==category_ &&
             searchPageTotal_>=0 && offset_>=0 && offset_<=searchPageTotal_;
     }
+    static void recordSearchOffset(QList<int> &trail,int value) {
+        if(trail.size()>=maxMemberPageTrail_)trail.removeFirst();
+        trail.append(value);
+    }
     void moveSearchPage(bool forward) {
         if(!searchPageReady() || (forward?nextOffset_<0:offset_<=0)) {controls();return;}
         int target=0;
         if(forward) {
             target=nextOffset_;
-            if(searchPageTrail_.size()>=maxMemberPageTrail_)searchPageTrail_.removeFirst();
-            searchPageTrail_.append(offset_);
+            recordSearchOffset(searchPageTrail_,offset_);
         } else if(!searchPageTrail_.isEmpty())target=searchPageTrail_.takeLast();
         else target=qMax(0,offset_-pageLimit_);
         expectedSearchTotal_=searchPageTotal_;
@@ -906,7 +909,7 @@ class F012Inspector final : public QWidget {
             for(const auto &row:rows.toArray())
                 if(row.toObject().value("reference").toObject()==returningNet_)++matches;
             if(category_!="net-search" || matches!=1) {
-                clearSearchReturn();clearDetails();timeout_.stop();
+                resetSearchPagination();clearSearchReturn();clearDetails();timeout_.stop();
                 status_->setText("FAILED / exact Net Search return reference unavailable");
                 controls();return;
             }
@@ -1330,6 +1333,13 @@ public:
     void setMemberReturnFaultForTest(int fault) {memberReturnFault_=fault;}
     void setMemberPageFaultForTest(int fault) {memberPageFault_=fault;}
     void setSearchPageFaultForTest(int fault) {searchPageFault_=fault;}
+    static bool searchTrailBoundForTest() {
+        QList<int> trail;
+        for(int i=0;i<=maxMemberPageTrail_;++i)recordSearchOffset(trail,i);
+        if(trail.size()!=maxMemberPageTrail_ || trail.front()!=1 || trail.back()!=maxMemberPageTrail_)return false;
+        for(int i=maxMemberPageTrail_;i>0;--i)if(trail.takeLast()!=i)return false;
+        return trail.isEmpty();
+    }
     void holdPublicationForTest(bool hold) {holdPublicationForTest_=hold;}
     void setInspectionTimeoutForTest(int ms) {if(!completing_ && ms>=20 && ms<=60000)timeoutMs_=ms;}
     void killInspectionWorkerForTest() {if(worker_->state()!=QProcess::NotRunning)worker_->kill();}
