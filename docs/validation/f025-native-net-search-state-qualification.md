@@ -20,3 +20,7 @@ Candidate only. Base `ceba7e3baf611589fb95050013aead028cbf63fa`. [F024 final acc
 | Q08 | Exact-head CI/Codex, protected SHA-guarded squash, exact-main push/Qt, same-PR final acceptance |
 
 No PASS by compilation or queued CI. Final receipt must identify exact reviewed HEAD and verified main. No physical SI/product acceptance claim.
+
+## Historical CI interruption and correction — 2026-12-06 KST
+
+Candidate `982f820f3d66b730129404cd2faff9dfc0861c70`: 13/14 PR workflows passed; exact-HEAD Codex zero findings. All four F025 actual Qt receipts passed their eight query-state flags and independent verifier. Windows ARM64 original job [145680256984](https://github.com/july-rust/BoardSI/actions/runs/47522012642/job/145680256984) started 12:53:18 UTC, cancelled 13:23:23 UTC; retry [145860257984](https://github.com/july-rust/BoardSI/actions/runs/47522012642/job/145860257984) started 22:53:57 UTC, cancelled 23:23:58 UTC (both December 5). Both stopped during additional Qt Quick install after successful F025 receipt; retry artifact 15957864996. The ~30-minute elapsed times match the configured 30-minute job timeout, strongly indicating aggregate budget exhaustion rather than a demonstrated product failure. The specific cancellation reason is not independently exposed by the API. Increase only the Windows ARM64 aggregate job budget to 45 minutes, retaining all required steps, individual test timeouts, performance thresholds, and protection rules. Revalidate the new exact HEAD on every required workflow and Codex. Q07/Q08 not yet accepted.
