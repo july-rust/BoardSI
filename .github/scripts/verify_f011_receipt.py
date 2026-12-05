@@ -195,6 +195,30 @@ def main() -> None:
     for r in members:
         assert all(r[k] is True for k in ("exact_detail_and_page", "artwork_state_preserved",
                    "same_worker", "unchanged_sha", "search_context_restored")), r
+    pagination = data["f023_cases"]
+    assert sorted(r["count"] for r in pagination) == [128, 10000, 100000], pagination
+    for r in pagination:
+        assert type(r["first_size"]) is int and 0 < r["first_size"] <= 128, r
+        assert all(r[k] is True for k in ("bidirectional", "range_verified", "state_and_sha", "member_return")), r
+    boundaries = data["f023_boundaries"]
+    assert [r["total"] for r in boundaries] == [0, 1, 127, 128, 129, 255, 256, 257, 300], boundaries
+    for r in boundaries:
+        starts, sizes, total = r["starts"], r["sizes"], r["total"]
+        assert starts and len(starts) == len(sizes) and starts[0] == 0, r
+        assert all(type(s) is int and (0 if total == 0 else 1) <= s <= 128 for s in sizes), r
+        assert all(starts[i] + sizes[i] == starts[i + 1] for i in range(len(starts) - 1)), r
+        assert starts[-1] + sizes[-1] == total and sum(sizes) == total, r
+        assert r["byte_budget"] is (total == 300) and r["exact_rows_and_reverse"] is True and r["unchanged_sha"] is True, r
+        if total == 300:
+            assert sizes[0] < 128 and len(starts) >= 3, r
+        else:
+            assert sizes == ([0] if total == 0 else [min(128, total - s) for s in range(0, total, 128)]), r
+    negative = data["f023_negative"]
+    assert set(negative) == {"manual_and_empty_end", "superseded", "bad_offset_total_reference",
+                            "cancel_timeout_crash_hide_close_reopen", "file_replacement"}, negative
+    assert all(negative[k] is True for k in negative if k != "file_replacement"), negative
+    assert negative["file_replacement"] in ("DENIED_BY_READ_GUARD", "INVALIDATED_ON_REPLACE"), negative
+    print("F023 actual Native Net Member pagination receipt verified")
     print("F022 actual Native Net Member return receipt verified")
     print("F021 actual Native Net Search return receipt verified")
     print("F020 actual Native Net Member Layer reveal receipt verified")

@@ -566,7 +566,10 @@ fn run() -> Result<Value, String> {
     // vendor-source claim. The source adapter supplies a small valid template;
     // synthetic copies deliberately exercise the persistence/display path.
     #[cfg(feature = "f0031-qualification")]
-    if (args.len() == 3 || args.len() == 4) && arg_text(&args, 0)? == "f011-seed" {
+    if (args.len() == 3 || args.len() == 4)
+        && matches!(arg_text(&args, 0)?.as_str(), "f011-seed" | "f023-seed")
+    {
+        let budget_fixture = arg_text(&args, 0)? == "f023-seed";
         let path = arg_path(&args, 1)?;
         let count: usize = arg_text(&args, 2)?
             .parse()
@@ -632,7 +635,11 @@ fn run() -> Result<Value, String> {
                 continue;
             }
             let mut item = trace.clone();
-            item.meta.id.source_object = format!("f011-synthetic-{i}");
+            item.meta.id.source_object = if budget_fixture {
+                format!("f023-budget-{i:06}-{}", "x".repeat(460))
+            } else {
+                format!("f011-synthetic-{i}")
+            };
             item.meta.provenance.source_object_type = "F011 synthetic test trace".into();
             if i % 2 == 1 {
                 item.layer = back.clone();
@@ -642,7 +649,15 @@ fn run() -> Result<Value, String> {
             board.traces.push(item);
         }
         save(&path, &board).map_err(native_error)?;
-        return receipt("f011-seed", &path, false);
+        return receipt(
+            if budget_fixture {
+                "f023-seed"
+            } else {
+                "f011-seed"
+            },
+            &path,
+            false,
+        );
     }
     // Qualification-only fixture: many distinct stored Net names, not
     // a large geometry fixture or a claim about a vendor CAD importer.

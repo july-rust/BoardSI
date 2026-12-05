@@ -221,6 +221,8 @@ static int runF011LargeArtworkSelftest(const QString &nativeBinary) {
     QJsonObject f020MemberReveal, f021Return;
     QJsonArray f021Cases, f022Cases;
     QJsonObject f022Return;
+    QJsonArray f023Cases, f023Boundaries;
+    QJsonObject f023Negative;
     QJsonObject inspectionLifecycle;
     qint64 workerRss=-1;
     auto finish=[&](qint64 &elapsedMs,qint64 &maxGap) {
@@ -1318,6 +1320,40 @@ static int runF011LargeArtworkSelftest(const QString &nativeBinary) {
                 }
                 auto *backToMembers=panel->findChild<QPushButton *>("f022BackToNetMembers");
                 if(!backToMembers || backToMembers->isEnabled())return 1;
+                auto *previousPage=panel->findChild<QPushButton *>("f023PreviousMemberPage");
+                auto *nextPage=panel->findChild<QPushButton *>("f012InspectionNext");
+                auto *range=panel->findChild<QLabel *>("f023MemberPageStatus");
+                if(!previousPage || !nextPage || !range || previousPage->isEnabled() ||
+                   range->text()!=QString("1–%1 / %2").arg(fields->topLevelItemCount()).arg(count))return 1;
+                const auto firstPage=raw->toPlainText();
+                const int firstSize=fields->topLevelItemCount();
+                const auto pageLayer=filter->currentIndex();
+                const auto pageZoom=view->transform();
+                const auto pageCenter=view->mapToScene(view->viewport()->rect().center());
+                const auto pageHighlight=nativeView->netHighlightForTest();
+                const bool pageCheckpoint=nativeView->canRestoreBeforeNetFit();
+                if(count>128) {
+                    if(!nextPage->isEnabled())return 1;
+                    nextPage->click();
+                    if(!waitIdle() || !previousPage->isEnabled() || !backToSearch->isEnabled() ||
+                       offset->value()!=firstSize || range->text()!=QString("%1–%2 / %3")
+                           .arg(firstSize+1).arg(firstSize+fields->topLevelItemCount()).arg(count))return 1;
+                    const auto secondPage=raw->toPlainText();
+                    const int secondSize=fields->topLevelItemCount();
+                    if(!nextPage->isEnabled())return 1;
+                    nextPage->click();
+                    if(!waitIdle() || offset->value()!=firstSize+secondSize)return 1;
+                    previousPage->click();
+                    if(!waitIdle() || offset->value()!=firstSize || raw->toPlainText()!=secondPage)return 1;
+                    previousPage->click();
+                    if(!waitIdle() || offset->value()!=0 || raw->toPlainText()!=firstPage || previousPage->isEnabled())return 1;
+                    nextPage->click();
+                    if(!waitIdle() || raw->toPlainText()!=secondPage || !previousPage->isEnabled())return 1;
+                } else if(nextPage->isEnabled())return 1;
+                if(filter->currentIndex()!=pageLayer || view->transform()!=pageZoom ||
+                   view->mapToScene(view->viewport()->rect().center())!=pageCenter ||
+                   nativeView->netHighlightForTest()!=pageHighlight ||
+                   nativeView->canRestoreBeforeNetFit()!=pageCheckpoint || digestOf()!=before)return 1;
                 const auto memberPage=raw->toPlainText();
                 auto *memberRow=fields->topLevelItem(0);
                 if(!memberRow)return 1;
@@ -1342,6 +1378,9 @@ static int runF011LargeArtworkSelftest(const QString &nativeBinary) {
                    nativeView->netHighlightForTest()!=memberHighlight ||
                    nativeView->canRestoreBeforeNetFit()!=memberCheckpoint ||
                    inspector->inspectionWorkerPidForTest()!=initialPid || digestOf()!=before)return 1;
+                if(count>128 && (!previousPage->isEnabled() || offset->value()!=firstSize))return 1;
+                f023Cases.append(QJsonObject{{"count",count},{"first_size",firstSize},
+                    {"bidirectional",true},{"range_verified",true},{"state_and_sha",true},{"member_return",true}});
                 f022Cases.append(QJsonObject{{"count",count},{"exact_detail_and_page",true},
                     {"artwork_state_preserved",true},{"same_worker",true},{"unchanged_sha",true},
                     {"search_context_restored",true}});
@@ -2237,6 +2276,151 @@ static int runF011LargeArtworkSelftest(const QString &nativeBinary) {
            !open() || backToMembers->isEnabled() || backToSearch->isEnabled() || digestOf()!=digest)return 1;
         f022Return["cancel_timeout_crash_hide_close_reopen"]=true;
     }
+    // F023 targeted actual Worker boundary and byte-budget cases.
+    {
+        auto *fields=panel->findChild<QTreeWidget *>("f012InspectionFields");
+        auto *previous=panel->findChild<QPushButton *>("f023PreviousMemberPage");
+        auto *nextPage=panel->findChild<QPushButton *>("f012InspectionNext");
+        auto *range=panel->findChild<QLabel *>("f023MemberPageStatus");
+        auto *f023Search=panel->findChild<QPushButton *>("f014NetSearch");
+        auto *f023SearchText=panel->findChild<QLineEdit *>("f014NetSearchText");
+        auto *f023SearchMode=panel->findChild<QComboBox *>("f014NetSearchMode");
+        auto *cancel=panel->findChild<QPushButton *>("f012InspectionCancel");
+        if(!fields || !previous || !nextPage || !range || !f023Search || !f023SearchText || !f023SearchMode || !cancel)return 1;
+        const auto until=[&](const std::function<bool()> &done,int limit=60000) {
+            QElapsedTimer clock;clock.start();QEventLoop loop;QTimer poll;poll.setInterval(5);
+            QObject::connect(&poll,&QTimer::timeout,&loop,[&]{if(done() || clock.elapsed()>limit)loop.quit();});
+            if(!done()){poll.start();loop.exec();poll.stop();}
+            return done();
+        };
+        const auto idle=[&]{return until([&]{return query->isEnabled();});};
+        const auto clearPage=[&]{return !previous->isEnabled() && !nextPage->isEnabled() && range->text().isEmpty() && raw->toPlainText().isEmpty();};
+        for(const int fixture:{0,1,127,128,129,255,256,257,300}) {
+            panel->forget();
+            const bool budget=fixture==300;
+            const auto file=dir.filePath(QString("f023-%1.bsi").arg(fixture));
+            QProcess seed;
+            auto env=QProcessEnvironment::systemEnvironment();env.remove("BOARDSI_ARTWORK_REQUEST");
+            seed.setProcessEnvironment(env);
+            seed.start(nativeBinary,{fixture==0?"f014-net-seed":budget?"f023-seed":"f011-seed",
+                        file,QString::number(fixture==0?2:fixture)});
+            if(!seed.waitForStarted(15000) || !seed.waitForFinished(120000) ||
+               seed.exitStatus()!=QProcess::NormalExit || seed.exitCode()!=0)return 1;
+            const auto digest=[&] {
+                QFile f(file);QCryptographicHash hash(QCryptographicHash::Sha256);
+                if(!f.open(QIODevice::ReadOnly) || !hash.addData(&f))return QByteArray();
+                return hash.result();
+            };
+            const auto before=digest();
+            qint64 ms=0,gap=0;
+            if(before.size()!=32 || !window.openNativeCandidate(file) || !finish(ms,gap))return 1;
+            if(!toggle->isChecked())toggle->click();
+            const auto begin=[&]{
+                f023SearchText->setText(fixture==0?"F014_NET_000001":"CLK");
+                f023SearchMode->setCurrentIndex(f023SearchMode->findData("exact"));f023Search->click();
+                if(!idle() || fields->topLevelItemCount()!=1)return false;
+                fields->itemDoubleClicked(fields->topLevelItem(0),0);
+                return idle() && status->text().startsWith("Native snapshot /");
+            };
+            if(!begin())return 1;
+            const auto pid=inspector->inspectionWorkerPidForTest();
+            QStringList ids;
+            for(int i=0;i<fixture;++i)ids<<(budget?QString("f023-budget-%1-").arg(i,6,10,QChar('0'))+QString(460,QChar('x')):
+                                                   QString("f011-synthetic-%1").arg(i));
+            std::sort(ids.begin(),ids.end());
+            const auto check=[&](int first) {
+                const auto rows=QJsonDocument::fromJson(raw->toPlainText().toUtf8()).array();
+                const int size=int(rows.size());
+                if(first<0 || first>fixture || size>128 || size>fixture-first ||
+                   (first<fixture && size==0) || (!budget && size!=qMin(128,fixture-first)) ||
+                   offset->value()!=first || previous->isEnabled()!=(first>0) ||
+                   nextPage->isEnabled()!=(first+size<fixture) ||
+                   range->text()!=(size?QString("%1–%2 / %3").arg(first+1).arg(first+size).arg(fixture):
+                                        QString("0 / %1").arg(fixture)))return false;
+                for(int j=0;j<size;++j) {
+                    const auto ref=rows.at(j).toObject().value("reference").toObject();
+                    if(ref.value("index").toInt(-1)!=first+j ||
+                       ref.value("category")!="traces" ||
+                       ref.value("id").toObject().value("source_object")!=ids.at(first+j))return false;
+                }
+                return inspector->inspectionWorkerPidForTest()==pid && digest()==before;
+            };
+            QVector<int> starts,sizes;int first=0;
+            while(true) {
+                if(!check(first)) {qWarning()<<"F023 boundary"<<fixture<<first<<range->text();return 1;}
+                starts.append(first);sizes.append(fields->topLevelItemCount());
+                if(!nextPage->isEnabled())break;
+                first+=fields->topLevelItemCount();nextPage->click();if(!idle())return 1;
+            }
+            if(budget && (sizes.front()>=128 || starts.size()<3))return 1;
+            for(int i=int(starts.size())-2;i>=0;--i) {
+                previous->click();if(!idle() || !check(starts.at(i)))return 1;
+            }
+            QJsonArray offsets,counts;
+            for(int i=0;i<starts.size();++i){offsets.append(starts.at(i));counts.append(sizes.at(i));}
+            if(fixture==257) {
+                offset->setValue(137);
+                if(!clearPage())return 1;
+                query->click();if(!idle() || !check(137))return 1;
+                previous->click();if(!idle() || !check(9))return 1;
+                offset->setValue(fixture);query->click();
+                if(!idle() || !check(fixture))return 1;
+                f023Negative["manual_and_empty_end"]=true;
+                if(!begin() || !nextPage->isEnabled())return 1;
+                nextPage->click();if(!idle() || !previous->isEnabled())return 1;
+                previous->click();f023SearchText->setText("absent-F023");f023Search->click();
+                if(!idle() || !range->text().isEmpty() || previous->isEnabled() ||
+                   fields->topLevelItemCount()!=0 || inspector->inspectionWorkerPidForTest()!=pid)return 1;
+                f023Negative["superseded"]=true;
+                const auto second=[&]{
+                    if(!begin() || !nextPage->isEnabled())return false;
+                    nextPage->click();return idle() && previous->isEnabled();
+                };
+                for(int fault=1;fault<=3;++fault) {
+                    if(!second())return 1;
+                    inspector->setMemberPageFaultForTest(fault);previous->click();
+                    if(!idle() || !clearPage() || !status->text().startsWith("FAILED"))return 1;
+                }
+                f023Negative["bad_offset_total_reference"]=true;
+                if(!second())return 1;
+                previous->click();cancel->click();
+                if(!idle() || !clearPage() || !status->text().startsWith("CANCELLED"))return 1;
+                if(!second())return 1;
+                inspector->setInspectionTimeoutForTest(2500);
+                inspector->holdPublicationForTest(true);previous->click();
+                const bool held=until([&]{return inspector->publishingForTest();},2000);
+                const bool timedOut=held && until([&]{return query->isEnabled();},6000);
+                inspector->holdPublicationForTest(false);inspector->setInspectionTimeoutForTest(60000);
+                if(!timedOut || !clearPage() || !status->text().contains("inspection timeout"))return 1;
+                if(!second())return 1;
+                inspector->killInspectionWorkerForTest();
+                if(!until([&]{return clearPage() && status->text().startsWith("FAILED");}))return 1;
+                if(!second())return 1;
+                toggle->click();
+                if(!clearPage())return 1;
+                toggle->click();if(!second())return 1;
+                panel->forget();
+                if(!until([&]{return inspector->inspectionIdleForTest();}) || !clearPage() ||
+                   !window.openNativeCandidate(file) || !finish(ms,gap) || digest()!=before)return 1;
+                if(!toggle->isChecked())toggle->click();
+                if(!second())return 1;
+                f023Negative["cancel_timeout_crash_hide_close_reopen"]=true;
+                // Actual same-content file replacement: platform read guard or watcher invalidation.
+                const auto displaced=dir.filePath("f023-displaced.bsi");
+#ifdef Q_OS_WIN
+                if(QFile::rename(file,displaced) || digest()!=before || !previous->isEnabled())return 1;
+                f023Negative["file_replacement"]="DENIED_BY_READ_GUARD";
+#else
+                if(!QFile::rename(file,displaced) || !QFile::copy(displaced,file) ||
+                   !until([&]{return clearPage() && !query->isEnabled();}) || digest()!=before)return 1;
+                f023Negative["file_replacement"]="INVALIDATED_ON_REPLACE";
+#endif
+            }
+            f023Boundaries.append(QJsonObject{{"total",fixture},{"starts",offsets},{"sizes",counts},
+                {"byte_budget",budget},{"exact_rows_and_reverse",true},{"unchanged_sha",digest()==before}});
+            if(digest()!=before)return 1;
+        }
+    }
     panel->forget();
     const QJsonObject evidence{{"schema","boardsi-f011-qualification-v1"},{"pass",true},
         {"host_arch",QSysInfo::currentCpuArchitecture()},
@@ -2251,7 +2435,7 @@ static int runF011LargeArtworkSelftest(const QString &nativeBinary) {
         {"f018_layer_navigation",f018LayerNavigation},{"f018_timings",f018Timings},
         {"f020_member_reveal",f020MemberReveal},{"f020_timings",f020Timings},
         {"f021_return",f021Return},{"f021_cases",f021Cases},
-        {"f022_return",f022Return},{"f022_cases",f022Cases},
+        {"f022_return",f022Return},{"f022_cases",f022Cases},{"f023_cases",f023Cases},{"f023_boundaries",f023Boundaries},{"f023_negative",f023Negative},
         {"physical_si","NOT_RUN"}};
     QSaveFile proof("qt-f011-qualification.json");
     const auto encoded=QJsonDocument(evidence).toJson(QJsonDocument::Indented);
