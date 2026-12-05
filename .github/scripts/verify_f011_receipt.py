@@ -174,6 +174,17 @@ def main() -> None:
     assert all(len(r["action_ms"]) == 5 and all(type(t) is int and t >= 0 for t in r["action_ms"])
                and r["same_worker"] is True and r["exact_reference"] is True
                and r["state_preserved"] is True for r in reveal), reveal
+    assert data["f021_return"] == {
+        "nonzero_offset_and_search_edits": True, "superseded_return": True,
+        "duplicate_exact_identity": True, "lifecycle_and_sha": True,
+    }, data["f021_return"]
+    returns = data["f021_cases"]
+    assert sorted(r["count"] for r in returns) == [128, 10000, 100000], returns
+    for r in returns:
+        assert r["mode"] == ("partial" if r["count"] == 100000 else "exact"), r
+        assert all(r[k] is True for k in ("exact_page_and_reference",
+                   "artwork_state_preserved", "same_worker", "unchanged_sha")), r
+    print("F021 actual Native Net Search return receipt verified")
     print("F020 actual Native Net Member Layer reveal receipt verified")
     print("F018 actual Native Artwork layer navigation receipt verified")
     print("F017 actual Native Artwork layer summary receipt verified")

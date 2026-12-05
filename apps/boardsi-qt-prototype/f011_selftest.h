@@ -218,7 +218,8 @@ static int runF011LargeArtworkSelftest(const QString &nativeBinary) {
     QJsonArray f015Highlight;
     QJsonObject f015Lifecycle,f016ViewRestore,f017LayerSummary,f018LayerNavigation;
     QJsonArray f018Timings, f020Timings;
-    QJsonObject f020MemberReveal;
+    QJsonObject f020MemberReveal, f021Return;
+    QJsonArray f021Cases;
     QJsonObject inspectionLifecycle;
     qint64 workerRss=-1;
     auto finish=[&](qint64 &elapsedMs,qint64 &maxGap) {
@@ -1286,6 +1287,56 @@ static int runF011LargeArtworkSelftest(const QString &nativeBinary) {
                     f020MemberReveal["shared_via_disabled"]=true;
                     f020MemberReveal["highlight_and_checkpoint"]=true;
                 }
+                // F021 actual search -> members -> original exact page.
+                auto *backToSearch=panel->findChild<QPushButton *>("f021BackToNetSearch");
+                if(!backToSearch || backToSearch->isEnabled())return 1;
+                {const QSignalBlocker block(view->scene());view->scene()->clearSelection();}
+                filter->setCurrentIndex(0);
+                searchText->setText(count==100000?"CL":"CLK");
+                searchMode->setCurrentIndex(searchMode->findData(count==100000?"partial":"exact"));
+                search->click();
+                if(!waitIdle() || fields->topLevelItemCount()!=1)return 1;
+                const auto searchPage=raw->toPlainText();
+                auto *netRow=fields->topLevelItem(0);
+                const auto netRef=netRow->data(0,Qt::UserRole).value<QJsonObject>();
+                fields->setCurrentItem(netRow);
+                if(count<=10000) {
+                    highlight->click();
+                    if(!waitIdle() || !fitNet->isEnabled())return 1;
+                    fitNet->click();
+                    if(!nativeView->canRestoreBeforeNetFit())return 1;
+                    filter->setCurrentIndex(filter->findText("B.Cu"));
+                }
+                fields->itemDoubleClicked(netRow,0);
+                if(!waitIdle() || !backToSearch->isEnabled())return 1;
+                if(count<=10000) {
+                    fields->setCurrentItem(fields->topLevelItem(0));
+                    if(!reveal->isEnabled())return 1;
+                    reveal->click();
+                    if(filter->currentText()!="F.Cu" || view->scene()->selectedItems().size()!=1)return 1;
+                }
+                const auto returnLayer=filter->currentIndex();
+                const auto returnZoom=view->transform();
+                const auto returnCenter=view->mapToScene(view->viewport()->rect().center());
+                const auto returnSelection=view->scene()->selectedItems();
+                const auto returnHighlight=nativeView->netHighlightForTest();
+                const bool returnCheckpoint=nativeView->canRestoreBeforeNetFit();
+                backToSearch->click();
+                if(!waitIdle() || backToSearch->isEnabled() ||
+                   !status->text().startsWith("Net Search /") || raw->toPlainText()!=searchPage ||
+                   !fields->currentItem() ||
+                   fields->currentItem()->data(0,Qt::UserRole).value<QJsonObject>()!=netRef ||
+                   searchText->text()!=(count==100000?"CL":"CLK") ||
+                   searchMode->currentData()!=(count==100000?"partial":"exact") ||
+                   filter->currentIndex()!=returnLayer || view->transform()!=returnZoom ||
+                   view->mapToScene(view->viewport()->rect().center())!=returnCenter ||
+                   view->scene()->selectedItems()!=returnSelection ||
+                   nativeView->netHighlightForTest()!=returnHighlight ||
+                   nativeView->canRestoreBeforeNetFit()!=returnCheckpoint ||
+                   digestOf()!=before)return 1;
+                f021Cases.append(QJsonObject{{"count",count},{"mode",searchMode->currentData().toString()},
+                    {"exact_page_and_reference",true},{"artwork_state_preserved",true},
+                    {"same_worker",true},{"unchanged_sha",true}});
                 clear->click();
                 if(reveal->isEnabled() || digestOf()!=before)return 1;
                 {const QSignalBlocker block(view->scene());view->scene()->clearSelection();}
@@ -1592,6 +1643,35 @@ static int runF011LargeArtworkSelftest(const QString &nativeBinary) {
                 });
                 poll.start();loop.exec();poll.stop();return condition();
             };
+            auto *backToSearch=panel->findChild<QPushButton *>("f021BackToNetSearch");
+            if(!backToSearch)return 1;
+            searchText->setText("F014_NET_");searchMode->setCurrentIndex(searchMode->findData("partial"));
+            search->click();
+            if(!until([&]{return query->isEnabled();}) || !nextSearch->isEnabled())return 1;
+            nextSearch->click();
+            if(!until([&]{return query->isEnabled();}) || fields->topLevelItemCount()<2)return 1;
+            const auto secondPage=raw->toPlainText();
+            auto *secondRow=fields->topLevelItem(1);
+            const auto secondRef=secondRow->data(0,Qt::UserRole).value<QJsonObject>();
+            fields->itemDoubleClicked(secondRow,0);
+            if(!until([&]{return query->isEnabled();}) || !backToSearch->isEnabled())return 1;
+            // Unsubmitted edits must not replace the saved search.
+            searchText->setText("other");searchMode->setCurrentIndex(searchMode->findData("exact"));
+            backToSearch->click();
+            if(!until([&]{return query->isEnabled();}) || backToSearch->isEnabled() ||
+               raw->toPlainText()!=secondPage || !fields->currentItem() ||
+               fields->currentItem()->data(0,Qt::UserRole).value<QJsonObject>()!=secondRef ||
+               searchText->text()!="F014_NET_" || searchMode->currentData()!="partial" ||
+               inspector->inspectionWorkerPidForTest()!=pid)return 1;
+            f021Return["nonzero_offset_and_search_edits"]=true;
+            fields->itemDoubleClicked(fields->currentItem(),0);
+            if(!until([&]{return query->isEnabled();}) || !backToSearch->isEnabled())return 1;
+            backToSearch->click();
+            searchText->setText("absent-F021");search->click();
+            if(!until([&]{return query->isEnabled();}) || backToSearch->isEnabled() ||
+               !status->text().startsWith("Net Search /") || fields->topLevelItemCount()!=0 ||
+               inspector->inspectionWorkerPidForTest()!=pid)return 1;
+            f021Return["superseded_return"]=true;
             const auto empty=[&]{return raw->toPlainText().isEmpty() && fields->topLevelItemCount()==0;};
             const auto retry=[&]{
                 searchText->setText("F014_NET_000001");
@@ -1970,17 +2050,29 @@ static int runF011LargeArtworkSelftest(const QString &nativeBinary) {
            view->scene()->selectedItems().size()!=1 ||
            view->scene()->selectedItems().front()->data(2).value<QJsonObject>()!=member)return 1;
         f020MemberReveal["duplicate_net_and_ambiguous_primitive"]=true;
+        auto *backToSearch=panel->findChild<QPushButton *>("f021BackToNetSearch");
+        if(!backToSearch || !backToSearch->isEnabled())return 1;
+        const auto duplicatePid=inspector->inspectionWorkerPidForTest();
+        const auto duplicateSelection=view->scene()->selectedItems();
+        backToSearch->click();
+        if(!until([&]{return query->isEnabled();}) || backToSearch->isEnabled() ||
+           fields->topLevelItemCount()!=2 || !fields->currentItem() ||
+           fields->currentItem()->data(0,Qt::UserRole).value<QJsonObject>()
+               .value("id").toObject().value("source_object")!="f015-net-b" ||
+           inspector->inspectionWorkerPidForTest()!=duplicatePid ||
+           view->scene()->selectedItems()!=duplicateSelection || filter->currentText()!="B.Cu")return 1;
+        f021Return["duplicate_exact_identity"]=true;
         // Every new query invalidates the published member before its
         // response. Reuse the real Worker fault mechanism, not mock events.
         const auto pauseMember=[&](const QString &tag) {
-            if(!memberFor("b","F.Cu") || !reveal->isEnabled())return false;
+            if(!memberFor("b","F.Cu") || !reveal->isEnabled() || !backToSearch->isEnabled())return false;
             const auto marker=dir.filePath("f020-"+tag+".signal");
             QFile::remove(marker);
             qputenv("BOARDSI_F012_QUAL_MODE","pause-before-inspect");
             qputenv("BOARDSI_F012_QUAL_MARKER",QFile::encodeName(marker));
             query->click();
             const bool ok=until([&]{return QFileInfo::exists(marker);},5000) &&
-                cancel->isEnabled() && !reveal->isEnabled();
+                cancel->isEnabled() && !reveal->isEnabled() && !backToSearch->isEnabled();
             qunsetenv("BOARDSI_F012_QUAL_MODE");qunsetenv("BOARDSI_F012_QUAL_MARKER");
             return ok;
         };
@@ -2006,6 +2098,15 @@ static int runF011LargeArtworkSelftest(const QString &nativeBinary) {
            !open() || reveal->isEnabled() || !memberFor("b","F.Cu") || !reveal->isEnabled() ||
            digestOf()!=digest)return 1;
         f020MemberReveal["cancel_timeout_crash_close_reopen"]=true;
+        if(!backToSearch->isEnabled())return 1;
+        toggle->click();
+        if(backToSearch->isEnabled())return 1;
+        toggle->click();
+        if(backToSearch->isEnabled() || !memberFor("b","F.Cu") || !backToSearch->isEnabled())return 1;
+        panel->forget();
+        if(backToSearch->isEnabled() || !until([&]{return inspector->inspectionIdleForTest();}) ||
+           !open() || backToSearch->isEnabled() || digestOf()!=digest)return 1;
+        f021Return["lifecycle_and_sha"]=true;
     }
     panel->forget();
     const QJsonObject evidence{{"schema","boardsi-f011-qualification-v1"},{"pass",true},
@@ -2020,6 +2121,7 @@ static int runF011LargeArtworkSelftest(const QString &nativeBinary) {
         {"f016_view_restore",f016ViewRestore},{"f017_layer_summary",f017LayerSummary},
         {"f018_layer_navigation",f018LayerNavigation},{"f018_timings",f018Timings},
         {"f020_member_reveal",f020MemberReveal},{"f020_timings",f020Timings},
+        {"f021_return",f021Return},{"f021_cases",f021Cases},
         {"physical_si","NOT_RUN"}};
     QSaveFile proof("qt-f011-qualification.json");
     const auto encoded=QJsonDocument(evidence).toJson(QJsonDocument::Indented);
