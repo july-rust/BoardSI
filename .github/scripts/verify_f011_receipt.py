@@ -1,4 +1,5 @@
 """Verify the actual F011 GUI-generated receipt, never a console-only PASS."""
+import hashlib
 import json
 import sys
 from pathlib import Path
@@ -218,6 +219,17 @@ def main() -> None:
                             "cancel_timeout_crash_hide_close_reopen", "file_replacement"}, negative
     assert all(negative[k] is True for k in negative if k != "file_replacement"), negative
     assert negative["file_replacement"] in ("DENIED_BY_READ_GUARD", "INVALIDATED_ON_REPLACE"), negative
+    def verify_search_page_ids(r, large=False):
+        prefix = "f014-net-" if large else "f024-net-"
+        suffix = "x" * 460 if r["byte_budget"] else ""
+        expected = [
+            hashlib.sha256("".join(
+                f"{prefix}{i + 1:06d}{suffix}\n" for i in range(start, start + size)
+            ).encode("utf-8")).hexdigest()
+            for start, size in zip(r["starts"], r["sizes"])
+        ]
+        assert r["page_source_id_sha256"] == expected, r
+
     search_pages = data["f024_boundaries"]
     assert [r["total"] for r in search_pages] == [0, 1, 127, 128, 129, 255, 256, 257, 300], search_pages
     for r in search_pages:
@@ -227,6 +239,7 @@ def main() -> None:
         assert all(starts[i] + sizes[i] == starts[i + 1] for i in range(len(starts) - 1)), r
         assert starts[-1] + sizes[-1] == total and sum(sizes) == total, r
         assert r["byte_budget"] is (total == 300), r
+        verify_search_page_ids(r)
         assert all(r[k] is True for k in ("exact_rows_and_reverse", "same_worker", "unchanged_sha")), r
         if total == 300:
             assert sizes[0] < 128 and len(starts) >= 3, r
@@ -237,9 +250,10 @@ def main() -> None:
     for r in large_search:
         assert r["starts"] == [0, 128, 256] and r["sizes"] == [128, 128, 128], r
         assert r["byte_budget"] is False, r
+        verify_search_page_ids(r, large=True)
         assert all(r[k] is True for k in ("exact_rows_and_reverse", "same_worker", "unchanged_sha")), r
     search_negative = data["f024_negative"]
-    assert set(search_negative) == {"duplicate_partial_return_history", "manual_and_empty_end", "superseded",
+    assert set(search_negative) == {"bounded_trail", "duplicate_partial_return_history", "manual_and_empty_end", "superseded",
                                     "bad_offset_total_reference_query", "cancel_timeout_crash_hide_close_reopen",
                                     "file_replacement"}, search_negative
     assert all(search_negative[k] is True for k in search_negative if k != "file_replacement"), search_negative
