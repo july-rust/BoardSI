@@ -2282,11 +2282,11 @@ static int runF011LargeArtworkSelftest(const QString &nativeBinary) {
         auto *previous=panel->findChild<QPushButton *>("f023PreviousMemberPage");
         auto *nextPage=panel->findChild<QPushButton *>("f012InspectionNext");
         auto *range=panel->findChild<QLabel *>("f023MemberPageStatus");
-        auto *search=panel->findChild<QPushButton *>("f014NetSearch");
-        auto *searchText=panel->findChild<QLineEdit *>("f014NetSearchText");
-        auto *searchMode=panel->findChild<QComboBox *>("f014NetSearchMode");
+        auto *f023Search=panel->findChild<QPushButton *>("f014NetSearch");
+        auto *f023SearchText=panel->findChild<QLineEdit *>("f014NetSearchText");
+        auto *f023SearchMode=panel->findChild<QComboBox *>("f014NetSearchMode");
         auto *cancel=panel->findChild<QPushButton *>("f012InspectionCancel");
-        if(!fields || !previous || !nextPage || !range || !search || !searchText || !searchMode || !cancel)return 1;
+        if(!fields || !previous || !nextPage || !range || !f023Search || !f023SearchText || !f023SearchMode || !cancel)return 1;
         const auto until=[&](const std::function<bool()> &done,int limit=60000) {
             QElapsedTimer clock;clock.start();QEventLoop loop;QTimer poll;poll.setInterval(5);
             QObject::connect(&poll,&QTimer::timeout,&loop,[&]{if(done() || clock.elapsed()>limit)loop.quit();});
@@ -2316,8 +2316,8 @@ static int runF011LargeArtworkSelftest(const QString &nativeBinary) {
             if(before.size()!=32 || !window.openNativeCandidate(file) || !finish(ms,gap))return 1;
             if(!toggle->isChecked())toggle->click();
             const auto begin=[&]{
-                searchText->setText(fixture==0?"F014_NET_000001":"CLK");
-                searchMode->setCurrentIndex(searchMode->findData("exact"));search->click();
+                f023SearchText->setText(fixture==0?"F014_NET_000001":"CLK");
+                f023SearchMode->setCurrentIndex(f023SearchMode->findData("exact"));f023Search->click();
                 if(!idle() || fields->topLevelItemCount()!=1)return false;
                 fields->itemDoubleClicked(fields->topLevelItem(0),0);
                 return idle() && status->text().startsWith("Native snapshot /");
@@ -2368,7 +2368,7 @@ static int runF011LargeArtworkSelftest(const QString &nativeBinary) {
                 f023Negative["manual_and_empty_end"]=true;
                 if(!begin() || !nextPage->isEnabled())return 1;
                 nextPage->click();if(!idle() || !previous->isEnabled())return 1;
-                previous->click();searchText->setText("absent-F023");search->click();
+                previous->click();f023SearchText->setText("absent-F023");f023Search->click();
                 if(!idle() || !range->text().isEmpty() || previous->isEnabled() ||
                    fields->topLevelItemCount()!=0 || inspector->inspectionWorkerPidForTest()!=pid)return 1;
                 f023Negative["superseded"]=true;

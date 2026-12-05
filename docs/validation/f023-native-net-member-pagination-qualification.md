@@ -14,3 +14,5 @@ Preserve F021 initial Windows timer failure and #46/EB-02 OPEN. No physical SI o
 
 ## Historical candidates
 - `b8ce9906`: F004 independent golden jobs failed `cargo fmt --all -- --check` (three qualification-only seed formatting hunks); golden oracle itself passed. Exact logged hunks applied, no threshold or golden change. [CI](https://github.com/july-rust/BoardSI/actions/runs/47489705893/job/145579387711).
+
+- `964b4b18`: 12/14 PR workflows passed; Linux and macOS actual F023 verifier passed. Windows x64/ARM64 Qt and F7 relocation builds failed C4456/C2220 (three shadowed test locals, /W4 /WX); subsequent missing artifact errors are downstream. Rename targeted locals, no warning suppression. [Windows Qt log](https://github.com/july-rust/BoardSI/actions/runs/47489887081/job/145580648460). Retest all exact-head workflows.
