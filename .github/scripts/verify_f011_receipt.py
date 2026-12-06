@@ -342,6 +342,40 @@ def main() -> None:
             assert case["reason"].startswith("Net Search /"), case
         else:
             assert case["reason"] == "Inspection selection cleared", case
+    member_cancelled = data["f030_state"]
+    member_keys = {"valid_cancel", "latest_submission", "cancelled_total_mismatch",
+                   "superseded_total_mismatch"}
+    assert set(member_cancelled) == member_keys | {"inherited_regression_and_sha"}
+    assert all(value is True for value in member_cancelled.values()), member_cancelled
+    member_evidence = data["f030_evidence"]
+    assert set(member_evidence) == member_keys
+    for key, case in member_evidence.items():
+        fault = key.endswith("total_mismatch")
+        latest = key == "latest_submission"
+        expected = {"offset": 128, "expected_total": 257, "received_total": 258 if fault else 257,
+                    "row_count": 128, "next": 256, "member_receipts": 1, "member_publications": 0,
+                    "search_receipts": int(latest), "search_publications": int(latest),
+                    "search_dispatches": int(latest), "published_rows": 0}
+        for field, value in expected.items():
+            assert type(case[field]) is int and case[field] == value, (key, field, case)
+        assert case["offset"] + case["row_count"] == case["next"] < case["received_total"], case
+        for field in ("worker_before", "worker_after"):
+            assert isinstance(case[field], str) and case[field].isascii() and case[field].isdigit(), case
+        assert int(case["worker_before"]) > 0, case
+        assert int(case["worker_after"]) == (0 if fault else int(case["worker_before"])), case
+        assert case["same_worker"] is (not fault) and case["session_ready"] is (not fault), case
+        assert case["pending"] is False and case["unchanged_sha"] is True, case
+        for field in ("sha_before", "sha_after"):
+            assert isinstance(case[field], str) and len(case[field]) == 64 and all(c in "0123456789abcdef" for c in case[field]), case
+        assert case["sha_before"] == case["sha_after"], case
+        assert case["range"] == ("0 / 0" if latest else ""), case
+        if fault:
+            assert case["reason"] == "FAILED / inconsistent Net Member total", case
+        elif latest:
+            assert case["reason"].startswith("Net Search /") and case["fresh_exact_member_oracle"] is True, case
+        else:
+            assert case["reason"] == "Inspection selection cleared", case
+    print("F030 actual Native cancelled Net Member page receipt verified")
     print("F029 actual Native cancelled Net Search page receipt verified")
     print("F028 actual Native cancelled Highlight compact receipt verified")
     print("F027 actual Native Net Highlight ABA receipt verified")

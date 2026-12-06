@@ -223,7 +223,7 @@ static int runF011LargeArtworkSelftest(const QString &nativeBinary) {
     QJsonObject f022Return;
     QJsonArray f023Cases, f023Boundaries, f024Boundaries, f024Large;
     QJsonObject f024Negative, f025State, f026State, f027State, f027Evidence, f028State, f028Evidence;
-    QJsonObject f029State, f029Evidence;
+    QJsonObject f029State, f029Evidence, f030State, f030Evidence;
     QJsonObject f023Negative;
     QJsonObject inspectionLifecycle;
     qint64 workerRss=-1;
@@ -2509,10 +2509,11 @@ static int runF011LargeArtworkSelftest(const QString &nativeBinary) {
         auto *nextPage=panel->findChild<QPushButton *>("f012InspectionNext");
         auto *range=panel->findChild<QLabel *>("f023MemberPageStatus");
         auto *f023Search=panel->findChild<QPushButton *>("f014NetSearch");
+        auto *f030Clear=panel->findChild<QPushButton *>("f014NetClear");
         auto *f023SearchText=panel->findChild<QLineEdit *>("f014NetSearchText");
         auto *f023SearchMode=panel->findChild<QComboBox *>("f014NetSearchMode");
         auto *cancel=panel->findChild<QPushButton *>("f012InspectionCancel");
-        if(!fields || !previous || !nextPage || !range || !f023Search || !f023SearchText || !f023SearchMode || !cancel)return 1;
+        if(!fields || !previous || !nextPage || !range || !f023Search || !f023SearchText || !f023SearchMode || !cancel || !f030Clear)return 1;
         const auto until=[&](const std::function<bool()> &done,int limit=60000) {
             QElapsedTimer clock;clock.start();QEventLoop loop;QTimer poll;poll.setInterval(5);
             QObject::connect(&poll,&QTimer::timeout,&loop,[&]{if(done() || clock.elapsed()>limit)loop.quit();});
@@ -2598,6 +2599,74 @@ static int runF011LargeArtworkSelftest(const QString &nativeBinary) {
                 if(!idle() || range->text()!="0 / 0" || previous->isEnabled() ||
                    fields->topLevelItemCount()!=0 || inspector->inspectionWorkerPidForTest()!=pid)return 1;
                 f023Negative["superseded"]=true;
+                // F030: exercise a real second-page receipt before readyRead can drain it.
+                for(int f030Case=0;f030Case<4;++f030Case) {
+                    if(!begin() || !nextPage->isEnabled() || range->text()!="1–128 / 257")return 1;
+                    const auto workerBefore=inspector->inspectionWorkerPidForTest();
+                    const auto shaBefore=digest();
+                    const int memberReceipts=inspector->memberReceiptsForTest();
+                    const int memberPublications=inspector->memberPublicationsForTest();
+                    const int searchReceipts=inspector->searchReceiptsForTest();
+                    const int searchPublications=inspector->searchPublicationsForTest();
+                    const int searchDispatches=inspector->searchDispatchesForTest();
+                    if(workerBefore<=0 || shaBefore!=before)return 1;
+                    nextPage->click();
+                    if(query->isEnabled() || inspector->publishingForTest() ||
+                       inspector->inspectionWorkerPidForTest()!=workerBefore || offset->value()!=128)return 1;
+                    const bool replace=f030Case%2!=0, fault=f030Case>=2;
+                    if(fault)inspector->setCancelledMemberTotalFaultForTest();
+                    if(replace) {
+                        f023SearchText->setText("absent-F030");f023Search->click();
+                    } else f030Clear->click();
+                    if(query->isEnabled() || inspector->publishingForTest() ||
+                       inspector->searchPendingForTest()!=replace || !idle())return 1;
+                    if(fault && !until([&]{return inspector->inspectionIdleForTest();}))return 1;
+                    auto receipt=inspector->cancelledMemberReceiptForTest();
+                    const int mr=inspector->memberReceiptsForTest()-memberReceipts;
+                    const int mp=inspector->memberPublicationsForTest()-memberPublications;
+                    const int sr=inspector->searchReceiptsForTest()-searchReceipts;
+                    const int sp=inspector->searchPublicationsForTest()-searchPublications;
+                    const int sd=inspector->searchDispatchesForTest()-searchDispatches;
+                    const auto workerAfter=inspector->inspectionWorkerPidForTest();
+                    const auto shaAfter=digest();
+                    const bool same=workerAfter==workerBefore;
+                    const bool ready=inspector->inspectionSessionReadyForTest();
+                    const bool pending=inspector->searchPendingForTest();
+                    const int publishedRows=fields->topLevelItemCount();
+                    const int latest=(!fault && replace)?1:0;
+                    const auto reason=status->text();
+                    if(receipt.value("offset").toInt(-1)!=128 ||
+                       receipt.value("expected_total").toInt(-1)!=257 ||
+                       receipt.value("received_total").toInt(-1)!=(fault?258:257) ||
+                       receipt.value("row_count").toInt(-1)!=128 ||
+                       receipt.value("next").toInt(-1)!=256 || shaAfter!=before || pending ||
+                       publishedRows!=0 || same==fault || ready==fault || (fault && workerAfter!=0) ||
+                       mr!=1 || mp!=0 || sr!=latest || sp!=latest || sd!=latest) {
+                        qWarning()<<"F030 receipt"<<f030Case<<receipt<<reason<<mr<<mp<<sr<<sp<<sd;return 1;
+                    }
+                    if(fault) {
+                        if(!clearPage() || reason!="FAILED / inconsistent Net Member total")return 1;
+                    } else if(replace) {
+                        const auto parsed=QJsonDocument::fromJson(raw->toPlainText().toUtf8());
+                        if(range->text()!="0 / 0" || offset->value()!=0 ||
+                           previous->isEnabled() || nextPage->isEnabled() ||
+                           !reason.startsWith("Net Search /") || !parsed.isArray() || !parsed.array().isEmpty())return 1;
+                    } else if(!clearPage() || reason!="Inspection selection cleared")return 1;
+                    receipt["member_receipts"]=mr;receipt["member_publications"]=mp;
+                    receipt["search_receipts"]=sr;receipt["search_publications"]=sp;receipt["search_dispatches"]=sd;
+                    receipt["worker_before"]=QString::number(workerBefore);receipt["worker_after"]=QString::number(workerAfter);
+                    receipt["same_worker"]=same;receipt["session_ready"]=ready;receipt["pending"]=pending;
+                    receipt["published_rows"]=publishedRows;receipt["range"]=range->text();receipt["reason"]=reason;
+                    receipt["sha_before"]=QString::fromLatin1(shaBefore.toHex());
+                    receipt["sha_after"]=QString::fromLatin1(shaAfter.toHex());receipt["unchanged_sha"]=shaAfter==shaBefore;
+                    if(f030Case==1) {
+                        if(!begin() || !check(0) || digest()!=before)return 1;
+                        receipt["fresh_exact_member_oracle"]=true;
+                    }
+                    const QString key=f030Case==0?"valid_cancel":f030Case==1?"latest_submission":
+                        f030Case==2?"cancelled_total_mismatch":"superseded_total_mismatch";
+                    f030Evidence[key]=receipt;f030State[key]=true;
+                }
                 const auto second=[&]{
                     if(!begin() || !nextPage->isEnabled())return false;
                     nextPage->click();return idle() && previous->isEnabled();
@@ -2641,6 +2710,8 @@ static int runF011LargeArtworkSelftest(const QString &nativeBinary) {
                    !until([&]{return clearPage() && !query->isEnabled();}) || digest()!=before)return 1;
                 f023Negative["file_replacement"]="INVALIDATED_ON_REPLACE";
 #endif
+                f030State["inherited_regression_and_sha"]=digest()==before &&
+                    f023Negative.value("cancel_timeout_crash_hide_close_reopen").toBool();
             }
             f023Boundaries.append(QJsonObject{{"total",fixture},{"starts",offsets},{"sizes",counts},
                 {"byte_budget",budget},{"exact_rows_and_reverse",true},{"unchanged_sha",digest()==before}});
@@ -3020,6 +3091,7 @@ static int runF011LargeArtworkSelftest(const QString &nativeBinary) {
         {"f024_boundaries",f024Boundaries},{"f024_large",f024Large},{"f024_negative",f024Negative},
         {"f025_state",f025State},{"f026_state",f026State},{"f027_state",f027State},{"f027_evidence",f027Evidence},{"f028_state",f028State},{"f028_evidence",f028Evidence},
         {"f029_state",f029State},{"f029_evidence",f029Evidence},
+        {"f030_state",f030State},{"f030_evidence",f030Evidence},
         {"physical_si","NOT_RUN"}};
     QSaveFile proof("qt-f011-qualification.json");
     const auto encoded=QJsonDocument(evidence).toJson(QJsonDocument::Indented);
