@@ -316,7 +316,7 @@ def main() -> None:
     assert latest["frames"] == 2 and latest["commits"] == 1, latest
     assert latest["same_worker"] is True and latest["unchanged_sha"] is True, latest
     assert latest["net"] == fresh["net"] and latest["members"] == fresh["members"], latest
-    assert latest["staged_after"] == 0 and latest["committed_after"] == latest["matched_after"] == 1, latest
+    assert latest["staged_after"] == 0 and latest["committed_after"] == 2 and latest["matched_after"] == 1, latest
     print("F028 actual Native cancelled Highlight compact receipt verified")
     print("F027 actual Native Net Highlight ABA receipt verified")
     print("F026 actual Native Net Search ABA receipt verified")
