@@ -222,7 +222,7 @@ static int runF011LargeArtworkSelftest(const QString &nativeBinary) {
     QJsonArray f021Cases, f022Cases;
     QJsonObject f022Return;
     QJsonArray f023Cases, f023Boundaries, f024Boundaries, f024Large;
-    QJsonObject f024Negative, f025State;
+    QJsonObject f024Negative, f025State, f026State;
     QJsonObject f023Negative;
     QJsonObject inspectionLifecycle;
     qint64 workerRss=-1;
@@ -2568,6 +2568,76 @@ static int runF011LargeArtworkSelftest(const QString &nativeBinary) {
                 if(!check(128) || raw->toPlainText()!=f025Page || !fields->isEnabled() ||
                    !fields->currentItem() || fields->currentItem()->data(0,Qt::UserRole).value<QJsonObject>()!=f025Ref)return 1;
                 f025State["mode_edit_exact_restore"]=true;
+                // F026: click and edit synchronously, without pumping the event loop.
+                // A running persistent session has sent the page but cannot collect
+                // its queued readyRead signal until this stack returns.
+                const auto inFlight=[&]{
+                    return !query->isEnabled() && !inspector->publishingForTest() &&
+                           inspector->inspectionWorkerPidForTest()==pid;
+                };
+                const auto rejected=[&]{
+                    return idle() && clearPage() && fields->topLevelItemCount()==0 &&
+                           status->text().contains("Search input changed") &&
+                           inspector->inspectionWorkerPidForTest()==pid;
+                };
+                previous->click();
+                if(!inFlight())return 1;
+                f024Text->setText("absent-F026");
+                f024Text->setText("F024_NET");
+                if(!inFlight() || !rejected()){qWarning()<<"F026 text ABA";return 1;}
+                f026State["text_aba"]=true;
+                if(!second())return 1;
+                previous->click();
+                if(!inFlight())return 1;
+                f024Mode->setCurrentIndex(f024Mode->findData("partial"));
+                f024Mode->setCurrentIndex(f024Mode->findData("exact"));
+                if(!inFlight() || !rejected()){qWarning()<<"F026 mode ABA";return 1;}
+                f026State["mode_aba"]=true;
+                if(!second())return 1;
+                inspector->holdPublicationForTest(true);previous->click();
+                const bool f026Held=until([&]{return inspector->publishingForTest();},2000);
+                if(f026Held) {
+                    f024Text->setText("absent-F026");
+                    f024Text->setText("F024_NET");
+                }
+                inspector->holdPublicationForTest(false);
+                if(!f026Held || !rejected()){qWarning()<<"F026 publication ABA";return 1;}
+                f026State["publication_aba"]=true;
+                // A queued submission is also unfinished until the previous
+                // request has drained. Editing it must not revive it on ABA.
+                if(!second())return 1;
+                previous->click();
+                if(!inFlight())return 1;
+                f024Text->setText("absent-F026");f024Search->click();
+                f024Text->setText("F024_NET");f024Text->setText("absent-F026");
+                if(!inFlight() || !rejected()){qWarning()<<"F026 queued ABA";return 1;}
+                f026State["queued_aba"]=true;
+                f024Text->setText("F024_NET");f024Search->click();
+                if(!idle() || !check(0)){qWarning()<<"F026 fresh submit";return 1;}
+                f026State["fresh_submission"]=true;
+                if(!second())return 1;
+                previous->click();
+                if(!inFlight())return 1;
+                f024Text->setText(f024Text->text());
+                f024Mode->setCurrentIndex(f024Mode->currentIndex());
+                if(!idle() || !check(0))return 1;
+                f026State["same_value_no_invalidation"]=true;
+                if(!second())return 1;
+                fields->setCurrentItem(fields->topLevelItem(1));
+                const auto f026Ref=fields->currentItem()->data(0,Qt::UserRole).value<QJsonObject>();
+                const auto f026Page=raw->toPlainText(),f026Range=range->text();
+                f024Text->setText("absent-F026");f024Text->setText("F024_NET");
+                if(!query->isEnabled() || !check(128) || raw->toPlainText()!=f026Page ||
+                   range->text()!=f026Range || !fields->currentItem() ||
+                   fields->currentItem()->data(0,Qt::UserRole).value<QJsonObject>()!=f026Ref)return 1;
+                fields->itemDoubleClicked(fields->currentItem(),0);
+                if(!idle() || !back->isEnabled())return 1;
+                f024Text->setText("absent-F026");
+                back->click();
+                if(!idle() || !check(128) || raw->toPlainText()!=f026Page ||
+                   f024Text->text()!="F024_NET" || !fields->currentItem() ||
+                   fields->currentItem()->data(0,Qt::UserRole).value<QJsonObject>()!=f026Ref)return 1;
+                f026State["completed_restore_and_back"]=true;
                 // The Inspect button must use a fresh search rather than the
                 // old page's nonzero offset when the draft no longer matches.
                 f024Text->setText("absent-F025");query->click();
@@ -2625,6 +2695,7 @@ static int runF011LargeArtworkSelftest(const QString &nativeBinary) {
                 if(!second())return 1;
                 f024Negative["cancel_timeout_crash_hide_close_reopen"]=true;
                 f025State["lifecycle_and_sha"]=digest()==before;
+                f026State["lifecycle_and_sha"]=digest()==before && f025State.value("lifecycle_and_sha").toBool();
                 const auto displaced=dir.filePath("f024-displaced.bsi");
 #ifdef Q_OS_WIN
                 if(QFile::rename(file,displaced) || digest()!=before || !previous->isEnabled())return 1;
@@ -2657,7 +2728,7 @@ static int runF011LargeArtworkSelftest(const QString &nativeBinary) {
         {"f021_return",f021Return},{"f021_cases",f021Cases},
         {"f022_return",f022Return},{"f022_cases",f022Cases},{"f023_cases",f023Cases},{"f023_boundaries",f023Boundaries},{"f023_negative",f023Negative},
         {"f024_boundaries",f024Boundaries},{"f024_large",f024Large},{"f024_negative",f024Negative},
-        {"f025_state",f025State},
+        {"f025_state",f025State},{"f026_state",f026State},
         {"physical_si","NOT_RUN"}};
     QSaveFile proof("qt-f011-qualification.json");
     const auto encoded=QJsonDocument(evidence).toJson(QJsonDocument::Indented);
