@@ -222,7 +222,7 @@ static int runF011LargeArtworkSelftest(const QString &nativeBinary) {
     QJsonArray f021Cases, f022Cases;
     QJsonObject f022Return;
     QJsonArray f023Cases, f023Boundaries, f024Boundaries, f024Large;
-    QJsonObject f024Negative, f025State, f026State;
+    QJsonObject f024Negative, f025State, f026State, f027State, f027Evidence;
     QJsonObject f023Negative;
     QJsonObject inspectionLifecycle;
     qint64 workerRss=-1;
@@ -1060,6 +1060,47 @@ static int runF011LargeArtworkSelftest(const QString &nativeBinary) {
                         return 1;
                     }
                     f015Highlight.append(record);
+                    // F027 runs outside the existing F015 performance sample.
+                    if(count==10000) {
+                        if(!fields->currentItem())return 1;
+                        const auto pageBefore=raw->toPlainText();
+                        const auto refBefore=fields->currentItem()->data(0,Qt::UserRole).value<QJsonObject>();
+                        qsizetype stagedBefore=0;
+                        bool hookRan=false,hookValid=false;
+                        inspector->afterHighlightBatchForTest([&]{
+                            hookRan=true;stagedBefore=panel->highlightStagedCountForTest();
+                            hookValid=stagedBefore>0 && stagedBefore<count &&
+                                inspector->highlightInFlightForTest() &&
+                                panel->highlightAcceptedCountForTest()==0 &&
+                                nativeView->netHighlightForTest().isEmpty();
+                            searchText->setText("absent-F027");searchText->setText("CLK");
+                        });
+                        QElapsedTimer f027Clock;f027Clock.start();highlight->click();
+                        QEventLoop f027Loop;QTimer f027Poll;f027Poll.setInterval(5);
+                        QObject::connect(&f027Poll,&QTimer::timeout,&f027Loop,[&]{
+                            if(query->isEnabled() || f027Clock.elapsed()>=60000)f027Loop.quit();
+                        });
+                        if(!query->isEnabled()){f027Poll.start();f027Loop.exec();f027Poll.stop();}
+                        inspector->afterHighlightBatchForTest({});
+                        if(!hookRan || !hookValid || !query->isEnabled() ||
+                           inspector->highlightInFlightForTest() || inspector->highlightPendingForTest() ||
+                           panel->highlightStagedCountForTest()!=0 || panel->highlightAcceptedCountForTest()!=0 ||
+                           panel->highlightMatchedCountForTest()!=0 || !nativeView->netHighlightForTest().isEmpty() ||
+                           fitNet->isEnabled() || raw->toPlainText()!=pageBefore || !fields->currentItem() ||
+                           fields->currentItem()->data(0,Qt::UserRole).value<QJsonObject>()!=refBefore ||
+                           inspector->inspectionWorkerPidForTest()!=initialPid) {
+                            qWarning()<<"F027 multibatch abort";return 1;
+                        }
+                        QFile finalFile(file);QCryptographicHash finalHash(QCryptographicHash::Sha256);
+                        if(!finalFile.open(QIODevice::ReadOnly) || !finalHash.addData(&finalFile) ||
+                           finalHash.result()!=digest)return 1;
+                        f027Evidence["multibatch"]=QJsonObject{{"fixture_count",count},
+                            {"staged_before",double(stagedBefore)},{"staged_after",double(panel->highlightStagedCountForTest())},
+                            {"committed_after",double(panel->highlightAcceptedCountForTest())},
+                            {"matched_after",double(panel->highlightMatchedCountForTest())},
+                            {"same_worker",true},{"unchanged_sha",true}};
+                        f027State["multibatch_staging_abort"]=true;
+                    }
                 }
             }
             if(count==128 || count==100000) {
@@ -2067,6 +2108,62 @@ static int runF011LargeArtworkSelftest(const QString &nativeBinary) {
            !nativeView->netHighlightForTest().isEmpty() || fitNet->isEnabled())return 1;
         if(!retry())return 1;
         f015Lifecycle["queued_selection_invalidation"]=true;
+        // F027: actual controls, no event pumping between request and ABA edits.
+        if(!fields->currentItem())return 1;
+        const auto f027Pid=inspector->inspectionWorkerPidForTest();
+        const auto f027Page=raw->toPlainText();
+        const auto f027Ref=fields->currentItem()->data(0,Qt::UserRole).value<QJsonObject>();
+        const auto f027Committed=nativeView->netHighlightForTest();
+        fitNet->click();
+        if(!restoreNet->isEnabled())return 1;
+        const auto f027Transform=view->transform();
+        searchText->setText("absent-F027");
+        if(fitNet->isEnabled() || nativeView->netHighlightForTest()!=f027Committed)return 1;
+        searchText->setText("DUP");
+        if(!exact("a",2) || !restoreNet->isEnabled() || view->transform()!=f027Transform ||
+           nativeView->netHighlightForTest()!=f027Committed || !summaryRow("Total",2,2))return 1;
+        restoreNet->click();
+        f027State["committed_state_preserved"]=true;
+        const auto f027Rejected=[&]{
+            return until([&]{return query->isEnabled();}) &&
+                !inspector->highlightInFlightForTest() && !inspector->highlightPendingForTest() &&
+                panel->highlightStagedCountForTest()==0 && panel->highlightAcceptedCountForTest()==0 &&
+                panel->highlightMatchedCountForTest()==0 && nativeView->netHighlightForTest().isEmpty() &&
+                !fitNet->isEnabled() && !restoreNet->isEnabled() && summaryState("No Highlight") &&
+                raw->toPlainText()==f027Page && fields->currentItem() &&
+                fields->currentItem()->data(0,Qt::UserRole).value<QJsonObject>()==f027Ref &&
+                inspector->inspectionWorkerPidForTest()==f027Pid;
+        };
+        clearHighlight->click();highlight->click();
+        if(!inspector->highlightInFlightForTest())return 1;
+        searchText->setText("absent-F027");searchText->setText("DUP");
+        if(!f027Rejected()){qWarning()<<"F027 text ABA";return 1;}
+        f027State["highlight_text_aba"]=true;
+        highlight->click();
+        if(!inspector->highlightInFlightForTest())return 1;
+        searchMode->setCurrentIndex(searchMode->findData("partial"));
+        searchMode->setCurrentIndex(searchMode->findData("exact"));
+        if(!f027Rejected()){qWarning()<<"F027 mode ABA";return 1;}
+        f027State["highlight_mode_aba"]=true;
+        highlight->click();highlight->click();
+        if(!inspector->highlightInFlightForTest() || !inspector->highlightPendingForTest())return 1;
+        searchText->setText("absent-F027");searchText->setText("DUP");
+        if(!f027Rejected()){qWarning()<<"F027 pending ABA";return 1;}
+        f027State["pending_highlight_aba"]=true;
+        highlight->click();
+        if(!until([&]{return fitNet->isEnabled() && nativeView->netHighlightPaintedForTest();}) ||
+           !exact("a",2) || inspector->inspectionWorkerPidForTest()!=f027Pid)return 1;
+        QJsonArray actualRefs;
+        for(auto *item:nativeView->netHighlightForTest())actualRefs.append(item->data(2).value<QJsonObject>());
+        f027Evidence["fresh"]=QJsonObject{{"net",f027Ref},{"members",actualRefs},
+            {"same_worker",true},{"matched",double(panel->highlightMatchedCountForTest())}};
+        f027State["fresh_highlight"]=true;
+        clearHighlight->click();highlight->click();
+        if(!inspector->highlightInFlightForTest())return 1;
+        searchText->setText(searchText->text());searchMode->setCurrentIndex(searchMode->currentIndex());
+        if(!until([&]{return fitNet->isEnabled() && nativeView->netHighlightPaintedForTest();}) ||
+           !exact("a",2) || inspector->inspectionWorkerPidForTest()!=f027Pid)return 1;
+        f027State["same_value_no_invalidation"]=true;
         const auto pause=[&](const QString &tag) {
             if(!findNet("a"))return false;
             const auto marker=dir.filePath("f015-"+tag+".signal");
@@ -2114,6 +2211,8 @@ static int runF011LargeArtworkSelftest(const QString &nativeBinary) {
         f017LayerSummary["lifecycle_and_sha"]=true;
         f016ViewRestore["close_reopen_discards_checkpoint_and_preserves_sha"]=true;
         f015Lifecycle["unchanged_sha"]=true;
+        f027State["lifecycle_and_sha"]=digestOf()==digest &&
+            f027Evidence.value("multibatch").toObject().value("unchanged_sha").toBool();
         // A same-content file replacement is still a different file identity.
         // Windows holds an actual deny-write/delete handle; Unix must reject
         // the replacement and clear the already published highlight.
@@ -2728,7 +2827,7 @@ static int runF011LargeArtworkSelftest(const QString &nativeBinary) {
         {"f021_return",f021Return},{"f021_cases",f021Cases},
         {"f022_return",f022Return},{"f022_cases",f022Cases},{"f023_cases",f023Cases},{"f023_boundaries",f023Boundaries},{"f023_negative",f023Negative},
         {"f024_boundaries",f024Boundaries},{"f024_large",f024Large},{"f024_negative",f024Negative},
-        {"f025_state",f025State},{"f026_state",f026State},
+        {"f025_state",f025State},{"f026_state",f026State},{"f027_state",f027State},{"f027_evidence",f027Evidence},
         {"physical_si","NOT_RUN"}};
     QSaveFile proof("qt-f011-qualification.json");
     const auto encoded=QJsonDocument(evidence).toJson(QJsonDocument::Indented);
