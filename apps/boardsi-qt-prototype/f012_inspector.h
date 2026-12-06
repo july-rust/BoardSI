@@ -259,13 +259,23 @@ class F012Inspector final : public QWidget {
         category_="net-search";offset_=savedSearchOffset_;
         nextOffset_=fields_->topLevelItemCount()>0?savedSearchNext_:-1;
     }
+    bool searchInputMatches() const {
+        return !activeSearchText_.isEmpty() && activeSearchText_==netSearchText_->text() &&
+            activeSearchMode_==netSearchMode_->currentData().toString();
+    }
     QJsonObject selectedNet() const {
-        if(categoryBox_->currentData()!="net-search" || publishing_ ||
+        if(categoryBox_->currentData()!="net-search" || publishing_ || !searchInputMatches() ||
+           !ready_ || changed_ || suspended_ || stopping_ || !worker_ ||
+           worker_->state()!=QProcess::Running || !pendingSearchText_.isEmpty() ||
+           !pendingSelection_.isEmpty() || publishedCategory_!="net-search" || searchPageTotal_<0 ||
            (category_!="net-search" && highlightRequest_.isEmpty()))return {};
-        const auto *item=fields_->currentItem();
+        auto *item=fields_->currentItem();
         if(!item)return {};
         const auto ref=item->data(0,Qt::UserRole).value<QJsonObject>();
-        return ref.value("category")=="nets" && ref.value("id").toObject().value("kind")=="Net"
+        const int row=fields_->indexOfTopLevelItem(item);
+        return row>=0 && row<publishedMemberRefs_.size() &&
+            ref==publishedMemberRefs_.at(row).toObject() &&
+            ref.value("category")=="nets" && ref.value("id").toObject().value("kind")=="Net"
             && ref.value("index").toInt(-1)>=0 ? ref : QJsonObject();
     }
     void startHighlight() {
@@ -365,7 +375,7 @@ class F012Inspector final : public QWidget {
             worker_ && worker_->state()==QProcess::Running && pendingSelection_.isEmpty() &&
             pendingSearchText_.isEmpty() && pendingHighlight_.isEmpty() && highlightRequest_.isEmpty() &&
             selection_.isEmpty() && categoryBox_->currentData()=="net-search" &&
-            category_=="net-search" && publishedCategory_==category_ &&
+            searchInputMatches() && category_=="net-search" && publishedCategory_==category_ &&
             searchPageTotal_>=0 && offset_>=0 && offset_<=searchPageTotal_;
     }
     static void recordSearchOffset(QList<int> &trail,int value) {
@@ -550,6 +560,15 @@ class F012Inspector final : public QWidget {
         controls();
         maxPublicationSliceMs_=qMax(maxPublicationSliceMs_,clock.elapsed());
     }
+    void searchInputsChanged() {
+        // A draft edit never clears a completed visual checkpoint. An unfinished
+        // publication, however, must not install rows for an obsolete draft.
+        if(publishing_ && category_=="net-search" && !searchInputMatches()) {
+            abortPublication();
+            status_->setText("Search input changed / submit Net Search");
+        }
+        controls();
+    }
     void controls() {
         const bool busy=stopping_ || completing_ || !pendingSelection_.isEmpty() || !pendingSearchText_.isEmpty();
         const bool available=!path_.isEmpty() && !changed_ && !suspended_ && !busy;
@@ -568,11 +587,19 @@ class F012Inspector final : public QWidget {
         previous_->setVisible(memberCategory || searchCategory);
         previous_->setEnabled(pageReady && offset_>0);
         memberPageStatus_->setVisible(memberCategory || searchCategory);
-        memberPageStatus_->setText(!pageReady?QString():publishedMemberRefs_.isEmpty()?
+        const bool stale=searchCategory && publishedCategory_=="net-search" &&
+            searchPageTotal_>=0 && ready_ && !changed_ && !suspended_ && !stopping_ &&
+            !searchInputMatches();
+        if(!publishing_)fields_->setEnabled(!stale);
+        memberPageStatus_->setText(stale?QString("Previous results / submit Net Search"):
+            !pageReady?QString():publishedMemberRefs_.isEmpty()?
             QString("0 / %1").arg(pageTotal):QString("%1–%2 / %3").arg(offset_+1)
                 .arg(offset_+publishedMemberRefs_.size()).arg(pageTotal));
         next_->setEnabled(available && nextOffset_>=0 && (!(memberCategory || searchCategory) || pageReady));
-        query_->setText(searchCategory && startIndex_->value()>0?"Inspect offset":"Inspect / First page");
+        // A mismatched draft can only start a fresh search, not inspect an
+        // offset of the previous query (including direct/manual origins).
+        query_->setText(searchCategory && startIndex_->value()>0 && searchInputMatches()?
+            "Inspect offset":"Inspect / First page");
         cancel_->setEnabled(busy);
         const bool searchable=!path_.isEmpty() && !changed_ && !suspended_ && !stopping_;
         netSearchText_->setEnabled(searchable);
@@ -698,6 +725,8 @@ class F012Inspector final : public QWidget {
                     auto rows=altered.value("rows").toArray();
                     if(rows.size()>1) {rows.replace(1,rows.at(0));altered["rows"]=rows;}
                 } else if(searchPageFault_==4)altered["search_text"]="F024-invalid";
+                else if(searchPageFault_==5)altered["search_mode"]="F025-invalid";
+                else if(searchPageFault_==6)altered["request"]="F025-obsolete";
                 searchPageFault_=0;finishPage(altered);return;
             }
 #endif
@@ -839,6 +868,11 @@ class F012Inspector final : public QWidget {
                 if(fields_->topLevelItemCount()==0)nextOffset_=-1;
                 startPendingSelection();controls();return;
             }
+            if(!searchInputMatches()) {
+                // A staged Highlight is not a committed visual checkpoint.
+                // Do not apply membership from the now-obsolete input.
+                clearNetHighlight();restoreSearchPage();timeout_.stop();controls();return;
+            }
             QJsonArray memberRows;
             int memberEnd=offset_;
             const QStringList categories={"traces","arcs","areas","pads","vias","pins"};
@@ -904,6 +938,11 @@ class F012Inspector final : public QWidget {
             controls();return;
         }
         if(!accepted) {timeout_.stop();startPendingSelection();controls();return;}
+        if(category_=="net-search" && !searchInputMatches()) {
+            resetSearchPagination();clearSearchReturn();nextOffset_=-1;clearDetails();
+            timeout_.stop();status_->setText("Search input changed / submit Net Search");
+            startPendingSelection();controls();return;
+        }
         if(!returningNet_.isEmpty()) {
             int matches=0;
             for(const auto &row:rows.toArray())
@@ -1225,6 +1264,9 @@ public:
             else navigationStatus_->setText(revealMember_(ref,true));
             controls();
         });
+        connect(netSearchText_,&QLineEdit::textChanged,this,[this]{searchInputsChanged();});
+        connect(netSearchMode_,QOverload<int>::of(&QComboBox::currentIndexChanged),
+                this,[this](int){searchInputsChanged();});
         connect(netSearch_,&QPushButton::clicked,this,[this]{queueNetSearch();});
         connect(netSearchText_,&QLineEdit::returnPressed,this,[this]{queueNetSearch();});
         connect(netClear_,&QPushButton::clicked,this,[this]{
@@ -1263,8 +1305,7 @@ public:
                 const auto index=ref.value("index").toInt(-1);
                 if(index<0 || index>parentIndex_->maximum())return;
                 const int row=fields_->indexOfTopLevelItem(item);
-                if(!ready_ || worker_->state()!=QProcess::Running ||
-                   categoryBox_->currentData()!="net-search" || publishedCategory_!="net-search" ||
+                if(!searchPageReady() ||
                    row<0 || row>=publishedMemberRefs_.size() ||
                    ref!=publishedMemberRefs_.at(row).toObject() ||
                    ref.value("id").toObject().value("kind")!="Net")return;

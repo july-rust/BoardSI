@@ -258,6 +258,12 @@ def main() -> None:
                                     "file_replacement"}, search_negative
     assert all(search_negative[k] is True for k in search_negative if k != "file_replacement"), search_negative
     assert search_negative["file_replacement"] in ("DENIED_BY_READ_GUARD", "INVALIDATED_ON_REPLACE"), search_negative
+    search_state = data["f025_state"]
+    assert set(search_state) == {"text_edit_exact_restore", "mode_edit_exact_restore",
+                                 "fresh_submission", "edit_during_request", "edit_during_publication",
+                                 "latest_submission", "malformed_mode_request", "lifecycle_and_sha"}, search_state
+    assert all(value is True for value in search_state.values()), search_state
+    print("F025 actual Native Net Search query-state receipt verified")
     print("F024 actual Native Net Search pagination receipt verified")
     print("F023 actual Native Net Member pagination receipt verified")
     print("F022 actual Native Net Member return receipt verified")

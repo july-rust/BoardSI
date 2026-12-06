@@ -1312,9 +1312,10 @@ jobs:
     if: ${{ !cancelled() && (needs.classify.result != 'success' || needs.classify.outputs.docs_only != 'true') }}
     name: Qt native Windows ARM64
     runs-on: windows-11-arm
-    # F011 adds an observed multi-minute 100k fixture and lifecycle suite.
-    # Only the aggregate CI job budget grows; runtime/test limits are unchanged.
-    timeout-minutes: 30
+    # F025: two full Windows ARM64 attempts hit the 30-minute aggregate job cap
+    # after passing Native inspection, before the required Qt Quick/RHI suite.
+    # Bound the whole job at 45m; keep every test and its individual limits unchanged.
+    timeout-minutes: 45
     env:
       BOARDSI_CI_NAME: Windows ARM64
       BOARDSI_CI_RUNNER: windows-11-arm
