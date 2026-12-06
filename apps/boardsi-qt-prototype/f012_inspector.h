@@ -44,6 +44,7 @@ class F012Inspector final : public QWidget {
     int publicationSlices_=0;
 #ifdef BOARDSI_RUNTIME_TEST
     bool holdPublicationForTest_=false;
+    std::function<void()> afterHighlightBatchForTest_;
 #endif
     QString binary_, path_, digest_, request_, category_, session_, document_, generation_;
     bool ready_=false, stopping_=false, restartForFault_=false;
@@ -241,6 +242,8 @@ class F012Inspector final : public QWidget {
     int highlightLastCategory_=-1, highlightLastIndex_=-1;
     qsizetype highlightMaxBytes_=0;
     bool highlightCommitted_=false;
+    // Sticky for the entire unfinished Highlight, not reset by later batches.
+    bool highlightRequestEdited_=false;
     std::function<bool()> beginHighlight_;
     std::function<bool(const QJsonArray &)> appendHighlight_;
     std::function<QString(int)> commitHighlight_;
@@ -298,7 +301,7 @@ class F012Inspector final : public QWidget {
             controls();return;
         }
         savedSearchOffset_=offset_;savedSearchNext_=nextOffset_;
-        highlightRequest_=ref;
+        highlightRequest_=ref;highlightRequestEdited_=false;
         selection_=QJsonObject();offset_=0;nextOffset_=-1;
         category_="net-members:"+QString::number(ref.value("index").toInt());
         request_=QUuid::createUuid().toString(QUuid::Id128);
@@ -574,6 +577,10 @@ class F012Inspector final : public QWidget {
         // until a new page starts; a completed page uses F025 value equality.
         if(completing_ && category_=="net-search")
             searchRequestEdited_=true;
+        if(completing_ && !highlightRequest_.isEmpty())
+            highlightRequestEdited_=true;
+        // A queued Highlight has not begun. Discard it on any actual draft edit.
+        if(!pendingHighlight_.isEmpty())clearNetHighlight();
         if(!pendingSearchText_.isEmpty()) {
             // A queued submission has not started yet. It is just as obsolete
             // after a draft edit, even if the original text is later restored.
@@ -886,11 +893,6 @@ class F012Inspector final : public QWidget {
                 if(fields_->topLevelItemCount()==0)nextOffset_=-1;
                 startPendingSelection();controls();return;
             }
-            if(!searchInputMatches()) {
-                // A staged Highlight is not a committed visual checkpoint.
-                // Do not apply membership from the now-obsolete input.
-                clearNetHighlight();restoreSearchPage();timeout_.stop();controls();return;
-            }
             QJsonArray memberRows;
             int memberEnd=offset_;
             const QStringList categories={"traces","arcs","areas","pads","vias","pins"};
@@ -938,14 +940,30 @@ class F012Inspector final : public QWidget {
                 }
             }
             highlightMaxBytes_=qMax(highlightMaxBytes_,lastBytes_);
-            if(total>2000000 || (highlightTotal_>=0 && total!=highlightTotal_) ||
-               !appendHighlight_ || !commitHighlight_ || !appendHighlight_(memberRows)) {
+            if(total>2000000 || (highlightTotal_>=0 && total!=highlightTotal_)) {
+                failSession("FAILED / Net highlight membership receipt");return;
+            }
+            // Validate the outstanding compact frame before discarding a stale
+            // Highlight. Never append its rows or dispatch another batch.
+            if(highlightRequestEdited_ || !searchInputMatches()) {
+                clearNetHighlight();restoreSearchPage();timeout_.stop();
+                highlightStatus_->setText("Search input changed / submit Highlight Net");
+                controls();return;
+            }
+            if(!appendHighlight_ || !commitHighlight_ || !appendHighlight_(memberRows)) {
                 failSession("FAILED / Net highlight membership receipt");return;
             }
             highlightTotal_=total;
             if(memberEnd<total) {
                 offset_=memberEnd;request_=QUuid::createUuid().toString(QUuid::Id128);
-                completing_=true;valid_=true;sendPage();controls();return;
+                completing_=true;valid_=true;sendPage();controls();
+#ifdef BOARDSI_RUNTIME_TEST
+                if(afterHighlightBatchForTest_) {
+                    auto hook=std::move(afterHighlightBatchForTest_);
+                    afterHighlightBatchForTest_={};hook();
+                }
+#endif
+                return;
             }
             if(selectedNet()!=highlightRequest_) {
                 clearNetHighlight();restoreSearchPage();timeout_.stop();controls();return;
@@ -1405,6 +1423,9 @@ public:
     bool inspectionIdleForTest() const {return !completing_ && worker_->state()==QProcess::NotRunning;}
     bool inspectionSessionReadyForTest() const {return ready_ && !changed_ && worker_->state()==QProcess::Running;}
     qsizetype highlightMaxBytesForTest() const {return highlightMaxBytes_;}
+    bool highlightInFlightForTest() const {return completing_ && !highlightRequest_.isEmpty();}
+    bool highlightPendingForTest() const {return !pendingHighlight_.isEmpty();}
+    void afterHighlightBatchForTest(std::function<void()> hook) {afterHighlightBatchForTest_=std::move(hook);}
 #endif
     void setNetHighlightCallbacks(std::function<bool()> begin,
                                   std::function<bool(const QJsonArray &)> append,

@@ -1368,6 +1368,9 @@ public:
 #ifdef BOARDSI_RUNTIME_TEST
     void holdRenderForTest(bool hold) {if(!running_)holdRenderForTest_=hold;}
     qsizetype stagedCountForTest() const {return stagedScene_?renderIndex_:0;}
+    qsizetype highlightStagedCountForTest() const {return highlightStaged_.size();}
+    qsizetype highlightAcceptedCountForTest() const {return highlightAccepted_.size();}
+    qsizetype highlightMatchedCountForTest() const {return highlightMatchedRefs_.size();}
     qint64 workerPidForTest() const {return child_->processId();}
     qint64 workerMsForTest() const {return workerMs_;}
     QJsonObject openSessionReceiptForTest() const {return openReady_;}
