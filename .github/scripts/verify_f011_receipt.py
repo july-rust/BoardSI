@@ -268,6 +268,26 @@ def main() -> None:
                              "queued_aba", "fresh_submission", "same_value_no_invalidation",
                              "completed_restore_and_back", "lifecycle_and_sha"}, revision
     assert all(value is True for value in revision.values()), revision
+    highlight_revision = data["f027_state"]
+    assert set(highlight_revision) == {"highlight_text_aba", "highlight_mode_aba", "pending_highlight_aba",
+                                       "multibatch_staging_abort", "fresh_highlight", "same_value_no_invalidation",
+                                       "committed_state_preserved", "lifecycle_and_sha"}, highlight_revision
+    assert all(value is True for value in highlight_revision.values()), highlight_revision
+    highlight_evidence = data["f027_evidence"]
+    assert set(highlight_evidence) == {"multibatch", "fresh"}, highlight_evidence
+    batch = highlight_evidence["multibatch"]
+    assert batch["fixture_count"] == 10000 and 0 < batch["staged_before"] < 10000, batch
+    assert batch["staged_after"] == batch["committed_after"] == batch["matched_after"] == 0, batch
+    assert batch["same_worker"] is True and batch["unchanged_sha"] is True, batch
+    fresh = highlight_evidence["fresh"]
+    assert fresh["same_worker"] is True and fresh["matched"] == 1, fresh
+    assert fresh["net"]["category"] == "nets" and fresh["net"]["id"]["kind"] == "Net", fresh
+    assert fresh["net"]["id"]["source_object"] == "f015-net-a", fresh
+    members = fresh["members"]
+    assert len(members) == 2 and members[0] == members[1], fresh
+    assert all(m["category"] == "traces" and m["id"]["kind"] == "Trace" and
+               m["id"]["source_index"] == 0 and m["id"]["source_object"] == "f015-trace-a" for m in members), fresh
+    print("F027 actual Native Net Highlight ABA receipt verified")
     print("F026 actual Native Net Search ABA receipt verified")
     print("F025 actual Native Net Search query-state receipt verified")
     print("F024 actual Native Net Search pagination receipt verified")
