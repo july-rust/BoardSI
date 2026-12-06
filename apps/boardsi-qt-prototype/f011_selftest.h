@@ -222,7 +222,7 @@ static int runF011LargeArtworkSelftest(const QString &nativeBinary) {
     QJsonArray f021Cases, f022Cases;
     QJsonObject f022Return;
     QJsonArray f023Cases, f023Boundaries, f024Boundaries, f024Large;
-    QJsonObject f024Negative, f025State, f026State, f027State, f027Evidence;
+    QJsonObject f024Negative, f025State, f026State, f027State, f027Evidence, f028State, f028Evidence;
     QJsonObject f023Negative;
     QJsonObject inspectionLifecycle;
     qint64 workerRss=-1;
@@ -1612,6 +1612,78 @@ static int runF011LargeArtworkSelftest(const QString &nativeBinary) {
                 return 1;
             }
             f013Mixed.append(perf);
+            // F028 fault cases intentionally invalidate the Worker, so run
+            // after the inherited same-PID and performance gates.
+            if(count==10000) {
+                auto *search=panel->findChild<QPushButton *>("f014NetSearch");
+                auto *searchText=panel->findChild<QLineEdit *>("f014NetSearchText");
+                auto *searchMode=panel->findChild<QComboBox *>("f014NetSearchMode");
+                auto *fields=panel->findChild<QTreeWidget *>("f012InspectionFields");
+                auto *highlight=panel->findChild<QPushButton *>("f015HighlightNet");
+                auto *clearHighlight=panel->findChild<QPushButton *>("f015ClearHighlight");
+                auto *fitNet=panel->findChild<QPushButton *>("f015FitNet");
+                auto *summary=panel->findChild<QTreeWidget *>("f017NetArtworkLayerSummary");
+                auto *nativeView=static_cast<F011NativeArtworkView *>(view);
+                if(!search || !searchText || !searchMode || !fields || !highlight || !clearHighlight || !fitNet || !summary)return 1;
+                const auto wait028=[&](const std::function<bool()> &done) {
+                    QElapsedTimer clock;clock.start();QEventLoop loop;QTimer poll;poll.setInterval(5);
+                    QObject::connect(&poll,&QTimer::timeout,&loop,[&]{if(done() || clock.elapsed()>=60000)loop.quit();});
+                    if(!done()){poll.start();loop.exec();poll.stop();}return done();
+                };
+                const auto hash028=[&] {
+                    QFile f(file);QCryptographicHash h(QCryptographicHash::Sha256);
+                    if(!f.open(QIODevice::ReadOnly) || !h.addData(&f))return QByteArray();return h.result();
+                };
+                const auto digest028=hash028();if(digest028.size()!=32)return 1;
+                const auto search028=[&] {
+                    searchText->setText("CLK");searchMode->setCurrentIndex(searchMode->findData("exact"));search->click();
+                    if(!wait028([&]{return query->isEnabled();}) || !inspector->inspectionSessionReadyForTest() ||
+                       fields->topLevelItemCount()!=1 || !status->text().startsWith("Net Search /"))return false;
+                    fields->setCurrentItem(fields->topLevelItem(0));return highlight->isEnabled();
+                };
+                for(int fault=2;fault<=4;++fault) {
+                    if(!search028())return 1;
+                    const int frames=inspector->highlightFramesForTest(),commits=inspector->highlightCommitsForTest();
+                    const auto pid=inspector->inspectionWorkerPidForTest();
+                    qsizetype staged=0;bool hookRan=false,hookValid=false;
+                    inspector->afterHighlightBatchForTest([&]{
+                        hookRan=true;staged=panel->highlightStagedCountForTest();
+                        hookValid=staged>0 && staged<count && inspector->highlightInFlightForTest() &&
+                            panel->highlightAcceptedCountForTest()==0 && nativeView->netHighlightForTest().isEmpty();
+                        clearHighlight->click();inspector->setCancelledHighlightFaultForTest(fault);
+                    });
+                    highlight->click();
+                    const bool idle=wait028([&]{return inspector->inspectionIdleForTest();});
+                    inspector->afterHighlightBatchForTest({});
+                    const QString reason=fault==2?"FAILED / Net highlight grouped receipt":
+                        fault==3?"FAILED / Net highlight membership receipt":"FAILED / Net highlight compact receipt";
+                    if(!idle || !hookRan || !hookValid || status->text()!=reason ||
+                       inspector->inspectionSessionReadyForTest() || inspector->highlightInFlightForTest() ||
+                       inspector->highlightPendingForTest() || inspector->highlightFramesForTest()-frames!=2 ||
+                       inspector->highlightCommitsForTest()!=commits || fitNet->isEnabled() ||
+                       panel->highlightStagedCountForTest()!=0 || panel->highlightAcceptedCountForTest()!=0 ||
+                       panel->highlightMatchedCountForTest()!=0 || !nativeView->netHighlightForTest().isEmpty() ||
+                       summary->topLevelItemCount()!=1 || summary->topLevelItem(0)->text(0)!="SESSION INVALIDATED" ||
+                       inspector->inspectionWorkerPidForTest()!=0 || hash028()!=digest028) {
+                        qWarning()<<"F028 cancelled multibatch"<<fault<<status->text()<<staged;return 1;
+                    }
+                    const QString key=fault==2?"group":fault==3?"total":"order";
+                    f028Evidence[key]=QJsonObject{{"fixture_count",count},{"staged_before",double(staged)},
+                        {"staged_after",double(panel->highlightStagedCountForTest())},
+                        {"committed_after",double(panel->highlightAcceptedCountForTest())},
+                        {"matched_after",double(panel->highlightMatchedCountForTest())},
+                        {"frames",inspector->highlightFramesForTest()-frames},
+                        {"commits",inspector->highlightCommitsForTest()-commits},
+                        {"same_worker",inspector->inspectionWorkerPidForTest()==pid},
+                        {"session_ready",inspector->inspectionSessionReadyForTest()},
+                        {"pending",inspector->highlightPendingForTest()},{"reason",status->text()},
+                        {"unchanged_sha",hash028()==digest028}};
+                    f028State[fault==2?"invalid_cancelled_group_fail_closed":fault==3?
+                        "invalid_cancelled_multibatch_total_fail_closed":"invalid_cancelled_multibatch_order_fail_closed"]=true;
+                }
+                // Recover only through a fresh explicit query.
+                if(!search028())return 1;
+            }
             if(toggle->isChecked())toggle->click();
         }
         if(count==10000) {
@@ -2164,6 +2236,58 @@ static int runF011LargeArtworkSelftest(const QString &nativeBinary) {
         if(!until([&]{return fitNet->isEnabled() && nativeView->netHighlightPaintedForTest();}) ||
            !exact("a",2) || inspector->inspectionWorkerPidForTest()!=f027Pid)return 1;
         f027State["same_value_no_invalidation"]=true;
+        // F028: Clear Highlight drains the real reply; Inspector Cancel
+        // intentionally retains its existing hard session cancellation.
+        const auto f028Counts=[&](int frames,int commits) {
+            return QJsonObject{{"frames",inspector->highlightFramesForTest()-frames},
+                {"commits",inspector->highlightCommitsForTest()-commits},
+                {"staged_after",double(panel->highlightStagedCountForTest())},
+                {"committed_after",double(panel->highlightAcceptedCountForTest())},
+                {"matched_after",double(panel->highlightMatchedCountForTest())},
+                {"same_worker",inspector->inspectionWorkerPidForTest()==f027Pid},
+                {"unchanged_sha",digestOf()==digest}};
+        };
+        int f028Frames=inspector->highlightFramesForTest(),f028Commits=inspector->highlightCommitsForTest();
+        highlight->click();if(!inspector->highlightInFlightForTest())return 1;
+        clearHighlight->click();
+        if(!f027Rejected() || inspector->highlightFramesForTest()-f028Frames!=1 ||
+           inspector->highlightCommitsForTest()!=f028Commits || digestOf()!=digest)return 1;
+        f028Evidence["cancel"]=f028Counts(f028Frames,f028Commits);
+        f028State["valid_cancel_discard"]=true;
+        f028Frames=inspector->highlightFramesForTest();f028Commits=inspector->highlightCommitsForTest();
+        highlight->click();highlight->click();
+        if(!inspector->highlightInFlightForTest() || !inspector->highlightPendingForTest())return 1;
+        if(!until([&]{return fitNet->isEnabled() && nativeView->netHighlightPaintedForTest();}) ||
+           !exact("a",2) || inspector->highlightFramesForTest()-f028Frames!=2 ||
+           inspector->highlightCommitsForTest()-f028Commits!=1 ||
+           inspector->inspectionWorkerPidForTest()!=f027Pid || digestOf()!=digest)return 1;
+        auto latest=f028Counts(f028Frames,f028Commits);
+        latest["net"]=fields->currentItem()->data(0,Qt::UserRole).value<QJsonObject>();
+        QJsonArray latestMembers;
+        for(auto *item:nativeView->netHighlightForTest())latestMembers.append(item->data(2).value<QJsonObject>());
+        latest["members"]=latestMembers;
+        f028Evidence["supersession"]=latest;
+        f028State["valid_supersession_latest_only"]=true;
+        // Queue a replacement, then damage the cancelled frame. It must not
+        // dispatch the pending Highlight in the invalidated session.
+        f028Frames=inspector->highlightFramesForTest();f028Commits=inspector->highlightCommitsForTest();
+        highlight->click();highlight->click();
+        if(!inspector->highlightInFlightForTest() || !inspector->highlightPendingForTest())return 1;
+        inspector->setCancelledHighlightFaultForTest(1);
+        if(!until([&]{return inspector->inspectionIdleForTest();}) ||
+           status->text()!="FAILED / Net highlight compact receipt" ||
+           inspector->inspectionSessionReadyForTest() || inspector->highlightInFlightForTest() ||
+           inspector->highlightPendingForTest() || inspector->highlightFramesForTest()-f028Frames!=1 ||
+           inspector->highlightCommitsForTest()!=f028Commits || !summaryState("SESSION INVALIDATED") ||
+           !nativeView->netHighlightForTest().isEmpty() || fitNet->isEnabled() ||
+           panel->highlightStagedCountForTest()!=0 || panel->highlightAcceptedCountForTest()!=0 ||
+           panel->highlightMatchedCountForTest()!=0 || digestOf()!=digest)return 1;
+        auto badTuple=f028Counts(f028Frames,f028Commits);
+        badTuple["reason"]=status->text();badTuple["session_ready"]=inspector->inspectionSessionReadyForTest();
+        badTuple["pending"]=inspector->highlightPendingForTest();
+        f028Evidence["tuple"]=badTuple;
+        f028State["invalid_cancelled_tuple_fail_closed"]=true;
+        if(!retry())return 1;
         const auto pause=[&](const QString &tag) {
             if(!findNet("a"))return false;
             const auto marker=dir.filePath("f015-"+tag+".signal");
@@ -2827,7 +2951,7 @@ static int runF011LargeArtworkSelftest(const QString &nativeBinary) {
         {"f021_return",f021Return},{"f021_cases",f021Cases},
         {"f022_return",f022Return},{"f022_cases",f022Cases},{"f023_cases",f023Cases},{"f023_boundaries",f023Boundaries},{"f023_negative",f023Negative},
         {"f024_boundaries",f024Boundaries},{"f024_large",f024Large},{"f024_negative",f024Negative},
-        {"f025_state",f025State},{"f026_state",f026State},{"f027_state",f027State},{"f027_evidence",f027Evidence},
+        {"f025_state",f025State},{"f026_state",f026State},{"f027_state",f027State},{"f027_evidence",f027Evidence},{"f028_state",f028State},{"f028_evidence",f028Evidence},
         {"physical_si","NOT_RUN"}};
     QSaveFile proof("qt-f011-qualification.json");
     const auto encoded=QJsonDocument(evidence).toJson(QJsonDocument::Indented);

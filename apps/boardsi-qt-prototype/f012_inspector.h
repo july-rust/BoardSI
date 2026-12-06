@@ -45,6 +45,8 @@ class F012Inspector final : public QWidget {
 #ifdef BOARDSI_RUNTIME_TEST
     bool holdPublicationForTest_=false;
     std::function<void()> afterHighlightBatchForTest_;
+    int cancelledHighlightFaultForTest_=0;
+    int highlightFramesForTest_=0, highlightCommitsForTest_=0;
 #endif
     QString binary_, path_, digest_, request_, category_, session_, document_, generation_;
     bool ready_=false, stopping_=false, restartForFault_=false;
@@ -253,7 +255,10 @@ class F012Inspector final : public QWidget {
     void clearNetHighlight() {
         pendingHighlight_=QJsonObject();pendingHighlightName_.clear();
         if(!highlightRequest_.isEmpty() && completing_)valid_=false;
-        highlightCommitted_=false;committedHighlight_=QJsonObject();highlightTotal_=-1;
+        highlightCommitted_=false;committedHighlight_=QJsonObject();
+        // Artwork cancellation is independent of the outstanding receipt. Keep
+        // the preceding batch total/order until the frame has drained.
+        if(highlightRequest_.isEmpty())highlightTotal_=-1;
         if(clearHighlightArtwork_)clearHighlightArtwork_();
         highlightStatus_->clear();
         setLayerSummary({{"No Highlight"}});
@@ -261,6 +266,10 @@ class F012Inspector final : public QWidget {
     void restoreSearchPage() {
         if(highlightRequest_.isEmpty())return;
         highlightRequest_=QJsonObject();
+        highlightTotal_=-1;highlightLastCategory_=-1;highlightLastIndex_=-1;
+#ifdef BOARDSI_RUNTIME_TEST
+        cancelledHighlightFaultForTest_=0;
+#endif
         category_="net-search";offset_=savedSearchOffset_;
         nextOffset_=fields_->topLevelItemCount()>0?savedSearchNext_:-1;
     }
@@ -676,6 +685,9 @@ class F012Inspector final : public QWidget {
         if(!highlightRequest_.isEmpty()) {
             frame.insert("net_reference",highlightRequest_);
             frame.insert("highlight_batch",true);
+#ifdef BOARDSI_RUNTIME_TEST
+            ++highlightFramesForTest_;
+#endif
         }
         if(category_=="net-search") {
             frame.insert("search_text",activeSearchText_);
@@ -752,6 +764,37 @@ class F012Inspector final : public QWidget {
                 else if(searchPageFault_==5)altered["search_mode"]="F025-invalid";
                 else if(searchPageFault_==6)altered["request"]="F025-obsolete";
                 searchPageFault_=0;finishPage(altered);return;
+            }
+#endif
+#ifdef BOARDSI_RUNTIME_TEST
+            // Mutate an actual cancelled Worker reply, leaving the common
+            // identity envelope intact. Production validation must reject it.
+            if(cancelledHighlightFaultForTest_ && !valid_ && !highlightRequest_.isEmpty()) {
+                const int fault=cancelledHighlightFaultForTest_;cancelledHighlightFaultForTest_=0;
+                auto altered=obj;
+                auto rows=altered.value("rows").toArray();
+                auto following=altered.value("following").toArray();
+                if(fault==1 && !rows.isEmpty()) {
+                    auto tuple=rows.at(0).toArray();tuple.removeLast();rows.replace(0,tuple);
+                    altered["rows"]=rows;
+                } else if(fault==2 && !following.isEmpty()) {
+                    auto page=following.at(0).toObject();page["offset"]=page.value("offset").toInt()+1;
+                    following.replace(0,page);altered["following"]=following;
+                } else if(fault==3 && highlightTotal_>=0 && !following.isEmpty()) {
+                    // Keep the frame internally consistent; only the total
+                    // established by the preceding frame should reject this.
+                    altered["total"]=altered.value("total").toInt()+1;
+                    for(int i=0;i<following.size();++i) {
+                        auto page=following.at(i).toObject();page["total"]=page.value("total").toInt()+1;
+                        following.replace(i,page);
+                    }
+                    altered["following"]=following;
+                } else if(fault==4 && highlightLastCategory_>=0 && !rows.isEmpty()) {
+                    const QStringList categories={"traces","arcs","areas","pads","vias","pins"};
+                    auto tuple=rows.at(0).toArray();tuple.replace(0,categories.at(highlightLastCategory_));
+                    tuple.replace(1,highlightLastIndex_);rows.replace(0,tuple);altered["rows"]=rows;
+                }
+                finishPage(altered);return;
             }
 #endif
             finishPage(obj);
@@ -888,11 +931,6 @@ class F012Inspector final : public QWidget {
             }
         }
         if(!highlightRequest_.isEmpty()) {
-            if(!accepted) {
-                restoreSearchPage();timeout_.stop();
-                if(fields_->topLevelItemCount()==0)nextOffset_=-1;
-                startPendingSelection();controls();return;
-            }
             QJsonArray memberRows;
             int memberEnd=offset_;
             const QStringList categories={"traces","arcs","areas","pads","vias","pins"};
@@ -943,6 +981,13 @@ class F012Inspector final : public QWidget {
             if(total>2000000 || (highlightTotal_>=0 && total!=highlightTotal_)) {
                 failSession("FAILED / Net highlight membership receipt");return;
             }
+            // Cancellation/supersession suppresses use, not validation. A
+            // well-formed discarded frame may hand off to the latest request.
+            if(!accepted) {
+                restoreSearchPage();timeout_.stop();
+                if(fields_->topLevelItemCount()==0)nextOffset_=-1;
+                startPendingSelection();controls();return;
+            }
             // Validate the outstanding compact frame before discarding a stale
             // Highlight. Never append its rows or dispatch another batch.
             if(highlightRequestEdited_ || !searchInputMatches()) {
@@ -970,6 +1015,9 @@ class F012Inspector final : public QWidget {
             }
             timeout_.stop();committedHighlight_=highlightRequest_;restoreSearchPage();
             highlightCommitted_=true;
+#ifdef BOARDSI_RUNTIME_TEST
+            ++highlightCommitsForTest_;
+#endif
             highlightStatus_->setText(highlightName_+" / "+commitHighlight_(total));
             controls();return;
         }
@@ -1426,6 +1474,9 @@ public:
     bool highlightInFlightForTest() const {return completing_ && !highlightRequest_.isEmpty();}
     bool highlightPendingForTest() const {return !pendingHighlight_.isEmpty();}
     void afterHighlightBatchForTest(std::function<void()> hook) {afterHighlightBatchForTest_=std::move(hook);}
+    void setCancelledHighlightFaultForTest(int fault) {cancelledHighlightFaultForTest_=fault;}
+    int highlightFramesForTest() const {return highlightFramesForTest_;}
+    int highlightCommitsForTest() const {return highlightCommitsForTest_;}
 #endif
     void setNetHighlightCallbacks(std::function<bool()> begin,
                                   std::function<bool(const QJsonArray &)> append,
