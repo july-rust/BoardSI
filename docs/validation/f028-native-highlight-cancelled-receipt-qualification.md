@@ -14,3 +14,7 @@ Source-confirmed: accepted=false skipped compact validation; clearNetHighlight r
 | Q06 | Independent receipt verifier, exact-head CI/Codex, four actual Qt targets, SHA-guarded protected squash and exact-main push receipts |
 
 Test-only fault injection modifies real Worker receipts after cancellation, without altering the common identity envelope. Large negative cases after inherited performance samples. Linux offscreen provisional; physical SI NOT_RUN. Preserve first failures, no PASS by compilation or queued CI. Same-PR final receipt authoritative; no recursive documentation-only PR.
+
+## Initial CI failure retained — 2026-12-06 KST
+
+Candidate `36dd425837f13efca960a2df5440924d26565baa`: 11/14 workflows SUCCESS; M0 F6, F7 and Qt runtime failed due to test compilation warnings treated as errors. [Windows x64](https://github.com/july-rust/BoardSI/actions/runs/47608583846/job/145952995806): MSVC C4456 local summary shadows earlier declaration, C2220. [Linux x64](https://github.com/july-rust/BoardSI/actions/runs/47608583846/job/145952995848): GCC -Werror=misleading-indentation in hash helper. [macOS ARM64](https://github.com/july-rust/BoardSI/actions/runs/47608583846/job/145952995844): actual F028 receipt and independent verifier PASS for initial HEAD only. Rename test-local variable and split return statement, no test/gate/threshold relaxation. Revalidate final exact HEAD, including Codex and all actual targets. Initial [Codex receipt](https://github.com/july-rust/BoardSI/pull/705#issuecomment-7451584908) zero findings, superseded by new HEAD.

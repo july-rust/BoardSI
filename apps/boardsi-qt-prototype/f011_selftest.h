@@ -1622,9 +1622,9 @@ static int runF011LargeArtworkSelftest(const QString &nativeBinary) {
                 auto *highlight=panel->findChild<QPushButton *>("f015HighlightNet");
                 auto *clearHighlight=panel->findChild<QPushButton *>("f015ClearHighlight");
                 auto *fitNet=panel->findChild<QPushButton *>("f015FitNet");
-                auto *summary=panel->findChild<QTreeWidget *>("f017NetArtworkLayerSummary");
+                auto *f028Summary=panel->findChild<QTreeWidget *>("f017NetArtworkLayerSummary");
                 auto *nativeView=static_cast<F011NativeArtworkView *>(view);
-                if(!search || !searchText || !searchMode || !fields || !highlight || !clearHighlight || !fitNet || !summary)return 1;
+                if(!search || !searchText || !searchMode || !fields || !highlight || !clearHighlight || !fitNet || !f028Summary)return 1;
                 const auto wait028=[&](const std::function<bool()> &done) {
                     QElapsedTimer clock;clock.start();QEventLoop loop;QTimer poll;poll.setInterval(5);
                     QObject::connect(&poll,&QTimer::timeout,&loop,[&]{if(done() || clock.elapsed()>=60000)loop.quit();});
@@ -1632,7 +1632,8 @@ static int runF011LargeArtworkSelftest(const QString &nativeBinary) {
                 };
                 const auto hash028=[&] {
                     QFile f(file);QCryptographicHash h(QCryptographicHash::Sha256);
-                    if(!f.open(QIODevice::ReadOnly) || !h.addData(&f))return QByteArray();return h.result();
+                    if(!f.open(QIODevice::ReadOnly) || !h.addData(&f))return QByteArray();
+                    return h.result();
                 };
                 const auto digest028=hash028();if(digest028.size()!=32)return 1;
                 const auto search028=[&] {
@@ -1663,7 +1664,7 @@ static int runF011LargeArtworkSelftest(const QString &nativeBinary) {
                        inspector->highlightCommitsForTest()!=commits || fitNet->isEnabled() ||
                        panel->highlightStagedCountForTest()!=0 || panel->highlightAcceptedCountForTest()!=0 ||
                        panel->highlightMatchedCountForTest()!=0 || !nativeView->netHighlightForTest().isEmpty() ||
-                       summary->topLevelItemCount()!=1 || summary->topLevelItem(0)->text(0)!="SESSION INVALIDATED" ||
+                       f028Summary->topLevelItemCount()!=1 || f028Summary->topLevelItem(0)->text(0)!="SESSION INVALIDATED" ||
                        inspector->inspectionWorkerPidForTest()!=0 || hash028()!=digest028) {
                         qWarning()<<"F028 cancelled multibatch"<<fault<<status->text()<<staged;return 1;
                     }
