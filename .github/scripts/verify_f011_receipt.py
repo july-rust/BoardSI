@@ -263,6 +263,12 @@ def main() -> None:
                                  "fresh_submission", "edit_during_request", "edit_during_publication",
                                  "latest_submission", "malformed_mode_request", "lifecycle_and_sha"}, search_state
     assert all(value is True for value in search_state.values()), search_state
+    revision = data["f026_state"]
+    assert set(revision) == {"text_aba", "mode_aba", "publication_aba",
+                             "queued_aba", "fresh_submission", "same_value_no_invalidation",
+                             "completed_restore_and_back", "lifecycle_and_sha"}, revision
+    assert all(value is True for value in revision.values()), revision
+    print("F026 actual Native Net Search ABA receipt verified")
     print("F025 actual Native Net Search query-state receipt verified")
     print("F024 actual Native Net Search pagination receipt verified")
     print("F023 actual Native Net Member pagination receipt verified")

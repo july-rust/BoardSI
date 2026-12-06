@@ -57,6 +57,8 @@ class F012Inspector final : public QWidget {
     QPushButton *netSearch_, *netClear_;
     QLabel *navigationStatus_;
     QString activeSearchText_, activeSearchMode_, pendingSearchText_, pendingSearchMode_;
+    // Sticky per-request invalidation: equality after ABA cannot revive a page.
+    bool searchRequestEdited_=false;
     std::function<QString(const QJsonObject &)> navigateObject_;
     std::function<QString(const QJsonObject &,bool)> revealMember_;
     QPushButton *showMemberLayer_;
@@ -487,6 +489,11 @@ class F012Inspector final : public QWidget {
     void publishSlice() {
         BOARDSI_F019_SCOPE("inspector_publish");
         if(!publishing_)return;
+        if(category_=="net-search" && (searchRequestEdited_ || !searchInputMatches())) {
+            abortPublication();
+            status_->setText("Search input changed / submit Net Search");
+            controls();return;
+        }
         QElapsedTimer clock;clock.start();
         const auto end=qMin(publicationRow_+qsizetype(16),publicationRows_.size());
         while(publicationRow_<end) {
@@ -563,7 +570,17 @@ class F012Inspector final : public QWidget {
     void searchInputsChanged() {
         // A draft edit never clears a completed visual checkpoint. An unfinished
         // publication, however, must not install rows for an obsolete draft.
-        if(publishing_ && category_=="net-search" && !searchInputMatches()) {
+        // Signals report actual value changes. Keep the invalidation sticky
+        // until a new page starts; a completed page uses F025 value equality.
+        if(completing_ && category_=="net-search")
+            searchRequestEdited_=true;
+        if(!pendingSearchText_.isEmpty()) {
+            // A queued submission has not started yet. It is just as obsolete
+            // after a draft edit, even if the original text is later restored.
+            pendingSearchText_.clear();pendingSearchMode_.clear();
+            status_->setText("Search input changed / submit Net Search");
+        }
+        if(publishing_ && category_=="net-search" && searchRequestEdited_) {
             abortPublication();
             status_->setText("Search input changed / submit Net Search");
         }
@@ -755,6 +772,7 @@ class F012Inspector final : public QWidget {
             controls();return;
         }
         request_=QUuid::createUuid().toString(QUuid::Id128);
+        searchRequestEdited_=false;
         valid_=true;completing_=true;
         clearDetails();
         status_->setText("RUNNING / validating native snapshot");
@@ -938,7 +956,7 @@ class F012Inspector final : public QWidget {
             controls();return;
         }
         if(!accepted) {timeout_.stop();startPendingSelection();controls();return;}
-        if(category_=="net-search" && !searchInputMatches()) {
+        if(category_=="net-search" && (searchRequestEdited_ || !searchInputMatches())) {
             resetSearchPagination();clearSearchReturn();nextOffset_=-1;clearDetails();
             timeout_.stop();status_->setText("Search input changed / submit Net Search");
             startPendingSelection();controls();return;
