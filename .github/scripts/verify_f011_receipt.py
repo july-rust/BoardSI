@@ -20,9 +20,15 @@ def verify_f031(evidence, mixed, source_sha):
     assert evidence["sha_before"] == evidence["sha_after"]
     pre, warm = evidence["pre_warm_requests"], evidence["warm_requests"]
     assert isinstance(pre, list) and isinstance(warm, list)
-    assert 2 <= len(pre) <= 156 and len(warm) == mixed["samples"] == 100
+    assert len(pre) in (8, 9) and len(warm) == mixed["samples"] == 100
     assert pre[0]["category"] == "nets" and pre[-1]["category"] == "layers"
     assert all(r["category"] == "net-members:" for r in pre[1:-1])
+    # Existing setup: first member page, optional first via page, then five
+    # offset-128 return-navigation asks, bracketed by nets/layers.
+    assert [r["offset"] for r in pre] == ([0, 0] + ([5000] if len(pre) == 9 else [])
+                                            + [128] * 5 + [0])
+    assert pre[0]["parent_index"] == pre[-1]["parent_index"] == 0
+    assert all(r["parent_index"] == pre[1]["parent_index"] for r in pre[1:-1])
     keys = {"phase", "sequence", "category", "parent_index", "offset",
             "max_gap_ms", "elapsed_ms", "worker_pid"}
     for i, r in enumerate(pre + warm, 1):
@@ -45,8 +51,10 @@ def verify_f031(evidence, mixed, source_sha):
             assert r["parent_index"] == first
         elif mode in (0, 1, 2):
             assert r["parent_index"] == 0
+        elif mode == 4:
+            assert r["parent_index"] == pre[1]["parent_index"]
         else:
-            assert r["parent_index"] == warm[mode]["parent_index"]
+            assert r["parent_index"] == warm[5]["parent_index"]
     # Python max returns the first maximum, matching the declared tie policy.
     for phase, requests in (("pre_warm", pre), ("warm", warm)):
         peak = max(requests, key=lambda r: r["max_gap_ms"])
