@@ -287,6 +287,37 @@ def main() -> None:
     assert len(members) == 2 and members[0] == members[1], fresh
     assert all(m["category"] == "traces" and m["id"]["kind"] == "Trace" and
                m["id"]["source_index"] == 0 and m["id"]["source_object"] == "f015-trace-a" for m in members), fresh
+    cancelled = data["f028_state"]
+    assert set(cancelled) == {"valid_cancel_discard", "valid_supersession_latest_only",
+                              "invalid_cancelled_tuple_fail_closed", "invalid_cancelled_group_fail_closed",
+                              "invalid_cancelled_multibatch_total_fail_closed",
+                              "invalid_cancelled_multibatch_order_fail_closed"}, cancelled
+    assert all(value is True for value in cancelled.values()), cancelled
+    cancelled_evidence = data["f028_evidence"]
+    assert set(cancelled_evidence) == {"cancel", "supersession", "tuple", "group", "total", "order"}
+    for key in ("cancel", "tuple", "group", "total", "order"):
+        case = cancelled_evidence[key]
+        assert case["staged_after"] == case["committed_after"] == case["matched_after"] == case["commits"] == 0, case
+        assert case["unchanged_sha"] is True, case
+        assert case["frames"] == (1 if key in ("cancel", "tuple") else 2), case
+        if key == "cancel":
+            assert case["same_worker"] is True, case
+        else:
+            assert case["same_worker"] is False and case["session_ready"] is False and case["pending"] is False, case
+            assert case["reason"] == {
+                "tuple": "FAILED / Net highlight compact receipt",
+                "group": "FAILED / Net highlight grouped receipt",
+                "total": "FAILED / Net highlight membership receipt",
+                "order": "FAILED / Net highlight compact receipt",
+            }[key], case
+            if key != "tuple":
+                assert case["fixture_count"] == 10000 and 0 < case["staged_before"] < 10000, case
+    latest = cancelled_evidence["supersession"]
+    assert latest["frames"] == 2 and latest["commits"] == 1, latest
+    assert latest["same_worker"] is True and latest["unchanged_sha"] is True, latest
+    assert latest["net"] == fresh["net"] and latest["members"] == fresh["members"], latest
+    assert latest["staged_after"] == 0 and latest["committed_after"] == 2 and latest["matched_after"] == 1, latest
+    print("F028 actual Native cancelled Highlight compact receipt verified")
     print("F027 actual Native Net Highlight ABA receipt verified")
     print("F026 actual Native Net Search ABA receipt verified")
     print("F025 actual Native Net Search query-state receipt verified")
