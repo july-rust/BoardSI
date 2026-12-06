@@ -87,6 +87,9 @@ class F012Inspector final : public QWidget {
     int memberReturnFault_=0;
     int memberPageFault_=0;
     int searchPageFault_=0;
+    bool cancelledSearchTotalFaultForTest_=false;
+    int searchReceiptsForTest_=0, searchPublicationsForTest_=0;
+    QJsonObject cancelledSearchReceiptForTest_;
 #endif
     QString publishedCategory_;
     void clearMemberReturn() {
@@ -378,6 +381,9 @@ class F012Inspector final : public QWidget {
     }
     QList<int> searchPageTrail_;
     int searchPageTotal_=-1, expectedSearchTotal_=-1;
+    // UI resets may discard the pagination trail, but not the validation
+    // contract of a page already dispatched (or awaiting session ready).
+    int inFlightSearchTotal_=-1;
     void resetSearchPagination() {
         searchPageTrail_.clear();searchPageTotal_=-1;expectedSearchTotal_=-1;
 #ifdef BOARDSI_RUNTIME_TEST
@@ -571,6 +577,9 @@ class F012Inspector final : public QWidget {
             clearMemberReturn();
         }
         publishedCategory_=category_;
+#ifdef BOARDSI_RUNTIME_TEST
+        if(category_=="net-search")++searchPublicationsForTest_;
+#endif
         publicationRows_=QJsonArray();publicationText_.clear();
         publishing_=false;completing_=false;timeout_.stop();
         fields_->setEnabled(true);details_->setEnabled(true);
@@ -651,6 +660,10 @@ class F012Inspector final : public QWidget {
         clearHighlight_->setEnabled(searchable && (highlightCommitted_ || !highlightRequest_.isEmpty() || !pendingHighlight_.isEmpty()));
     }
     void invalidate() {
+        inFlightSearchTotal_=-1;
+#ifdef BOARDSI_RUNTIME_TEST
+        cancelledSearchTotalFaultForTest_=false;
+#endif
         resetSearchPagination();resetMemberPagination();
         clearSearchReturn();
         clearNetHighlight();restoreSearchPage();
@@ -753,6 +766,14 @@ class F012Inspector final : public QWidget {
             }
 #endif
 #ifdef BOARDSI_RUNTIME_TEST
+            // Alter only a real, discarded Net Search page. For the 257-Net
+            // fixture the next offset remains valid when total is increased.
+            if(cancelledSearchTotalFaultForTest_ && !valid_ && category_=="net-search") {
+                cancelledSearchTotalFaultForTest_=false;
+                auto altered=obj;
+                altered["total"]=obj.value("total").toInt()+1;
+                finishPage(altered);return;
+            }
             if(searchPageFault_ && category_=="net-search") {
                 auto altered=obj;
                 if(searchPageFault_==1)altered["offset"]=offset_+1;
@@ -816,11 +837,15 @@ class F012Inspector final : public QWidget {
             startIndex_->setMaximum(category_=="net-search"?std::numeric_limits<int>::max():2000000);
             startIndex_->setValue(offset_);
         }
+        inFlightSearchTotal_=-1;
         if(category_=="net-search" &&
            (activeSearchText_.isEmpty() || activeSearchText_.toUtf8().size()>512)) {
+            expectedSearchTotal_=-1;
             clearDetails();status_->setText("Enter a Net name (1–512 UTF-8 bytes)");
             controls();return;
         }
+        inFlightSearchTotal_=category_=="net-search" && selection_.isEmpty()?expectedSearchTotal_:-1;
+        expectedSearchTotal_=-1;
         request_=QUuid::createUuid().toString(QUuid::Id128);
         searchRequestEdited_=false;
         valid_=true;completing_=true;
@@ -842,10 +867,21 @@ class F012Inspector final : public QWidget {
         completing_=false;
         const bool accepted=valid_;
         valid_=false;
+        // Consume the request-owned contract before any subsequent dispatch.
+        const int receiptSearchTotal=inFlightSearchTotal_;
+        inFlightSearchTotal_=-1;
         const auto rows=result.value("rows");
         const auto total=result.value("total").toInt(-1);
         const auto next=result.value("next");
         const int size=int(rows.toArray().size());
+#ifdef BOARDSI_RUNTIME_TEST
+        if(category_=="net-search" && highlightRequest_.isEmpty() && selection_.isEmpty()) {
+            ++searchReceiptsForTest_;
+            if(!accepted)cancelledSearchReceiptForTest_=QJsonObject{
+                {"offset",result.value("offset")},{"expected_total",receiptSearchTotal},
+                {"received_total",total},{"row_count",size},{"next",next}};
+        }
+#endif
         if(offset_<0 || offset_>std::numeric_limits<int>::max()-size) {
             failSession("FAILED / inspection page range overflow");return;
         }
@@ -893,7 +929,7 @@ class F012Inspector final : public QWidget {
         }
         const bool searchPage=category_=="net-search" && highlightRequest_.isEmpty() && selection_.isEmpty();
         if(searchPage) {
-            if(expectedSearchTotal_>=0 && total!=expectedSearchTotal_) {
+            if(receiptSearchTotal>=0 && total!=receiptSearchTotal) {
                 failSession("FAILED / inconsistent Net Search total");return;
             }
             QList<int> indices;
@@ -1132,6 +1168,10 @@ class F012Inspector final : public QWidget {
             if(restartForFault_ && valid_) {
                 restartForFault_=false;launchSession();controls();return;
             }
+            inFlightSearchTotal_=-1;
+#ifdef BOARDSI_RUNTIME_TEST
+            cancelledSearchTotalFaultForTest_=false;
+#endif
             abortPublication();
             restartForFault_=false;completing_=false;valid_=false;timeout_.stop();
             if(!expected) {
@@ -1166,6 +1206,10 @@ class F012Inspector final : public QWidget {
     void watchAcceptedPath(const QString &path,const QString &digest) {
         if(!watcher_.files().isEmpty())watcher_.removePaths(watcher_.files());
         resetSearchPagination();resetMemberPagination();
+        inFlightSearchTotal_=-1;
+#ifdef BOARDSI_RUNTIME_TEST
+        cancelledSearchTotalFaultForTest_=false;
+#endif
         path_=path;digest_=digest;nextOffset_=-1;lastBytes_=0;
         activeSearchText_.clear();activeSearchMode_.clear();
         pendingSearchText_.clear();pendingSearchMode_.clear();
@@ -1458,6 +1502,11 @@ public:
     void setMemberReturnFaultForTest(int fault) {memberReturnFault_=fault;}
     void setMemberPageFaultForTest(int fault) {memberPageFault_=fault;}
     void setSearchPageFaultForTest(int fault) {searchPageFault_=fault;}
+    void setCancelledSearchTotalFaultForTest() {cancelledSearchTotalFaultForTest_=true;}
+    int searchReceiptsForTest() const {return searchReceiptsForTest_;}
+    int searchPublicationsForTest() const {return searchPublicationsForTest_;}
+    QJsonObject cancelledSearchReceiptForTest() const {return cancelledSearchReceiptForTest_;}
+    bool searchPendingForTest() const {return !pendingSearchText_.isEmpty() || !pendingSelection_.isEmpty() || !pendingHighlight_.isEmpty();}
     static bool searchTrailBoundForTest() {
         QList<int> trail;
         for(int i=0;i<=maxMemberPageTrail_;++i)recordSearchOffset(trail,i);

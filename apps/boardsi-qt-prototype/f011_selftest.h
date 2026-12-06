@@ -223,6 +223,7 @@ static int runF011LargeArtworkSelftest(const QString &nativeBinary) {
     QJsonObject f022Return;
     QJsonArray f023Cases, f023Boundaries, f024Boundaries, f024Large;
     QJsonObject f024Negative, f025State, f026State, f027State, f027Evidence, f028State, f028Evidence;
+    QJsonObject f029State, f029Evidence;
     QJsonObject f023Negative;
     QJsonObject inspectionLifecycle;
     qint64 workerRss=-1;
@@ -2653,11 +2654,12 @@ static int runF011LargeArtworkSelftest(const QString &nativeBinary) {
         auto *nextPage=panel->findChild<QPushButton *>("f012InspectionNext");
         auto *range=panel->findChild<QLabel *>("f023MemberPageStatus");
         auto *f024Search=panel->findChild<QPushButton *>("f014NetSearch");
+        auto *f029Clear=panel->findChild<QPushButton *>("f014NetClear");
         auto *f024Text=panel->findChild<QLineEdit *>("f014NetSearchText");
         auto *f024Mode=panel->findChild<QComboBox *>("f014NetSearchMode");
         auto *back=panel->findChild<QPushButton *>("f021BackToNetSearch");
         auto *cancel=panel->findChild<QPushButton *>("f012InspectionCancel");
-        if(!fields || !previous || !nextPage || !range || !f024Search || !f024Text || !f024Mode || !back || !cancel)return 1;
+        if(!fields || !previous || !nextPage || !range || !f024Search || !f024Text || !f024Mode || !back || !cancel || !f029Clear)return 1;
         const auto until=[&](const std::function<bool()> &done,int limit=60000) {
             QElapsedTimer clock;clock.start();QEventLoop loop;QTimer poll;poll.setInterval(5);
             QObject::connect(&poll,&QTimer::timeout,&loop,[&]{if(done() || clock.elapsed()>limit)loop.quit();});
@@ -2889,6 +2891,69 @@ static int runF011LargeArtworkSelftest(const QString &nativeBinary) {
                    inspector->inspectionWorkerPidForTest()!=pid)return 1;
                 f024Negative["superseded"]=true;
                 f025State["latest_submission"]=true;
+                // F029: actual second-page receipt, cancelled before readyRead.
+                // A distinct fault hook survives UI pagination resets.
+                for(int f029Case=0;f029Case<4;++f029Case) {
+                    if(!begin() || !nextPage->isEnabled() || range->text()!="1–128 / 257")return 1;
+                    const auto f029Pid=inspector->inspectionWorkerPidForTest();
+                    const int f029Receipts=inspector->searchReceiptsForTest();
+                    const int f029Publications=inspector->searchPublicationsForTest();
+                    nextPage->click();
+                    if(query->isEnabled() || inspector->publishingForTest() ||
+                       inspector->inspectionWorkerPidForTest()!=f029Pid || offset->value()!=128)return 1;
+                    const bool f029Replace=f029Case%2!=0;
+                    const bool f029Fault=f029Case>=2;
+                    if(f029Fault)inspector->setCancelledSearchTotalFaultForTest();
+                    if(f029Replace) {
+                        f024Text->setText("absent-F029");f024Search->click();
+                    } else f029Clear->click();
+                    if(query->isEnabled() || inspector->publishingForTest() ||
+                       inspector->searchPendingForTest()!=f029Replace || !idle())return 1;
+                    if(f029Fault && !until([&]{return inspector->inspectionIdleForTest();}))return 1;
+                    auto f029Receipt=inspector->cancelledSearchReceiptForTest();
+                    const int f029FrameCount=inspector->searchReceiptsForTest()-f029Receipts;
+                    const int f029PublishCount=inspector->searchPublicationsForTest()-f029Publications;
+                    const bool f029Same=inspector->inspectionWorkerPidForTest()==f029Pid;
+                    const bool f029Ready=inspector->inspectionSessionReadyForTest();
+                    const bool f029Pending=inspector->searchPendingForTest();
+                    const bool f029Sha=digest()==before;
+                    const int f029Rows=fields->topLevelItemCount();
+                    const bool f029Empty=clearPage();
+                    const auto f029Reason=status->text();
+                    if(f029Receipt.value("offset").toInt(-1)!=128 ||
+                       f029Receipt.value("expected_total").toInt(-1)!=257 ||
+                       f029Receipt.value("received_total").toInt(-1)!=(f029Fault?258:257) ||
+                       f029Receipt.value("row_count").toInt(-1)!=128 ||
+                       f029Receipt.value("next").toInt(-1)!=256 || !f029Sha || f029Pending ||
+                       f029Rows!=0 || f029Same==f029Fault || f029Ready==f029Fault ||
+                       f029FrameCount!=(!f029Fault && f029Replace?2:1) ||
+                       f029PublishCount!=(!f029Fault && f029Replace?1:0)) {
+                        qWarning()<<"F029 receipt"<<f029Case<<f029Receipt<<f029Reason;return 1;
+                    }
+                    if(f029Fault) {
+                        if(!f029Empty || f029Reason!="FAILED / inconsistent Net Search total")return 1;
+                    } else if(f029Replace) {
+                        if(range->text()!="0 / 0" || offset->value()!=0 ||
+                           previous->isEnabled() || nextPage->isEnabled() ||
+                           !f029Reason.startsWith("Net Search /") ||
+                           !QJsonDocument::fromJson(raw->toPlainText().toUtf8()).isArray() ||
+                           !QJsonDocument::fromJson(raw->toPlainText().toUtf8()).array().isEmpty())return 1;
+                    } else if(!f029Empty || f029Reason!="Inspection selection cleared")return 1;
+                    f029Receipt["receipts"]=f029FrameCount;
+                    f029Receipt["publications"]=f029PublishCount;
+                    f029Receipt["published_rows"]=f029Rows;
+                    f029Receipt["range"]=range->text();
+                    f029Receipt["same_worker"]=f029Same;
+                    f029Receipt["session_ready"]=f029Ready;
+                    f029Receipt["pending"]=f029Pending;
+                    f029Receipt["unchanged_sha"]=f029Sha;
+                    f029Receipt["reason"]=f029Reason;
+                    const QString f029Key=f029Case==0?"valid_cancel":f029Case==1?"latest_submission":
+                        f029Case==2?"cancelled_total_mismatch":"superseded_total_mismatch";
+                    f029Evidence[f029Key]=f029Receipt;
+                    f029State[f029Key]=true;
+                    if(f029Case==1 && (!begin() || !check(0) || digest()!=before))return 1;
+                }
                 for(int fault=1;fault<=6;++fault) {
                     if(!second())return 1;
                     inspector->setSearchPageFaultForTest(fault);previous->click();
@@ -2920,6 +2985,7 @@ static int runF011LargeArtworkSelftest(const QString &nativeBinary) {
                 f024Negative["cancel_timeout_crash_hide_close_reopen"]=true;
                 f025State["lifecycle_and_sha"]=digest()==before;
                 f026State["lifecycle_and_sha"]=digest()==before && f025State.value("lifecycle_and_sha").toBool();
+                f029State["inherited_regression_and_sha"]=digest()==before && f026State.value("lifecycle_and_sha").toBool();
                 const auto displaced=dir.filePath("f024-displaced.bsi");
 #ifdef Q_OS_WIN
                 if(QFile::rename(file,displaced) || digest()!=before || !previous->isEnabled())return 1;
@@ -2953,6 +3019,7 @@ static int runF011LargeArtworkSelftest(const QString &nativeBinary) {
         {"f022_return",f022Return},{"f022_cases",f022Cases},{"f023_cases",f023Cases},{"f023_boundaries",f023Boundaries},{"f023_negative",f023Negative},
         {"f024_boundaries",f024Boundaries},{"f024_large",f024Large},{"f024_negative",f024Negative},
         {"f025_state",f025State},{"f026_state",f026State},{"f027_state",f027State},{"f027_evidence",f027Evidence},{"f028_state",f028State},{"f028_evidence",f028Evidence},
+        {"f029_state",f029State},{"f029_evidence",f029Evidence},
         {"physical_si","NOT_RUN"}};
     QSaveFile proof("qt-f011-qualification.json");
     const auto encoded=QJsonDocument(evidence).toJson(QJsonDocument::Indented);
