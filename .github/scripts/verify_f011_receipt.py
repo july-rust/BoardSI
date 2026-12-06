@@ -317,6 +317,32 @@ def main() -> None:
     assert latest["same_worker"] is True and latest["unchanged_sha"] is True, latest
     assert latest["net"] == fresh["net"] and latest["members"] == fresh["members"], latest
     assert latest["staged_after"] == 0 and latest["committed_after"] == 2 and latest["matched_after"] == 1, latest
+    search_cancelled = data["f029_state"]
+    search_cancelled_keys = {"valid_cancel", "latest_submission", "cancelled_total_mismatch",
+                             "superseded_total_mismatch"}
+    assert set(search_cancelled) == search_cancelled_keys | {"inherited_regression_and_sha"}
+    assert all(v is True for v in search_cancelled.values()), search_cancelled
+    search_cancelled_evidence = data["f029_evidence"]
+    assert set(search_cancelled_evidence) == search_cancelled_keys
+    for key, case in search_cancelled_evidence.items():
+        fault = key.endswith("total_mismatch")
+        latest_search = key == "latest_submission"
+        assert case["offset"] == 128 and case["expected_total"] == 257, case
+        assert case["received_total"] == (258 if fault else 257), case
+        assert case["row_count"] == 128 and case["next"] == 256, case
+        assert case["offset"] + case["row_count"] == case["next"] < case["received_total"], case
+        assert case["receipts"] == (2 if latest_search else 1), case
+        assert case["publications"] == (1 if latest_search else 0) and case["published_rows"] == 0, case
+        assert case["same_worker"] is (not fault) and case["session_ready"] is (not fault), case
+        assert case["pending"] is False and case["unchanged_sha"] is True, case
+        assert case["range"] == ("0 / 0" if latest_search else ""), case
+        if fault:
+            assert case["reason"] == "FAILED / inconsistent Net Search total", case
+        elif latest_search:
+            assert case["reason"].startswith("Net Search /"), case
+        else:
+            assert case["reason"] == "Inspection selection cleared", case
+    print("F029 actual Native cancelled Net Search page receipt verified")
     print("F028 actual Native cancelled Highlight compact receipt verified")
     print("F027 actual Native Net Highlight ABA receipt verified")
     print("F026 actual Native Net Search ABA receipt verified")
