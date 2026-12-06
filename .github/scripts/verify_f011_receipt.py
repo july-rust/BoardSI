@@ -20,13 +20,12 @@ def verify_f031(evidence, mixed, source_sha):
     assert evidence["sha_before"] == evidence["sha_after"]
     pre, warm = evidence["pre_warm_requests"], evidence["warm_requests"]
     assert isinstance(pre, list) and isinstance(warm, list)
-    assert len(pre) in (8, 9) and len(warm) == mixed["samples"] == 100
+    assert len(pre) == 9 and len(warm) == mixed["samples"] == 100
     assert pre[0]["category"] == "nets" and pre[-1]["category"] == "layers"
     assert all(r["category"] == "net-members:" for r in pre[1:-1])
-    # Existing setup: first member page, optional first via page, then five
-    # offset-128 return-navigation asks, bracketed by nets/layers.
-    assert [r["offset"] for r in pre] == ([0, 0] + ([5000] if len(pre) == 9 else [])
-                                            + [128] * 5 + [0])
+    # The fixed 10K fixture's first member page is all traces; the first
+    # via page at offset 5000 is mandatory, not an optional measurement.
+    assert [r["offset"] for r in pre] == [0, 0, 5000, 128, 128, 128, 128, 128, 0]
     assert pre[0]["parent_index"] == pre[-1]["parent_index"] == 0
     assert all(r["parent_index"] == pre[1]["parent_index"] for r in pre[1:-1])
     keys = {"phase", "sequence", "category", "parent_index", "offset",
@@ -91,11 +90,24 @@ def verify_f031_negative_cases(evidence, mixed, source_sha):
     def wrong_peak(e):
         e["warm_peak"]["sequence"] += 1
 
-    for mutate in (wrong_max, missing_request_field, invalid_measurement, over_gate, wrong_peak):
+    def missing_via_request(e):
+        # Remove the mandatory request and repair the sequence and maxima,
+        # so only the incomplete schedule itself can cause rejection.
+        del e["pre_warm_requests"][2]
+        for i, r in enumerate(e["pre_warm_requests"] + e["warm_requests"], 1):
+            r["sequence"] = i
+        for phase in ("pre_warm", "warm"):
+            peak = max(e[phase + "_requests"], key=lambda r: r["max_gap_ms"])
+            e[phase + "_peak"] = dict(peak)
+            e[phase + "_max_gap_ms"] = peak["max_gap_ms"]
+        e["combined_max_gap_ms"] = max(e["pre_warm_max_gap_ms"], e["warm_max_gap_ms"])
+
+    for mutate in (wrong_max, missing_request_field, invalid_measurement, over_gate,
+                   wrong_peak, missing_via_request):
         altered, baseline = deepcopy(evidence), deepcopy(mixed)
         mutate(altered)
-        if mutate is over_gate:
-            baseline["max_timer_gap_ms"] = 101
+        if mutate in (over_gate, missing_via_request):
+            baseline["max_timer_gap_ms"] = altered["combined_max_gap_ms"]
         try:
             verify_f031(altered, baseline, source_sha)
         except (AssertionError, KeyError):
@@ -475,7 +487,7 @@ def main() -> None:
             assert case["reason"] == "Inspection selection cleared", case
     verify_f031(data["f031_evidence"], mixed[0], data["source_sha"])
     verify_f031_negative_cases(data["f031_evidence"], mixed[0], data["source_sha"])
-    print("F031 actual mixed 10K phase maxima, request attribution and five verifier negatives verified")
+    print("F031 actual mixed 10K phase maxima, request attribution and six verifier negatives verified")
     print("F030 actual Native cancelled Net Member page receipt verified")
     print("F029 actual Native cancelled Net Search page receipt verified")
     print("F028 actual Native cancelled Highlight compact receipt verified")

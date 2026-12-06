@@ -1660,7 +1660,7 @@ static int runF011LargeArtworkSelftest(const QString &nativeBinary) {
                 // Emit before the inherited gate can return early; never manufacture a success receipt.
                 qInfo().noquote()<<"F031 mixed 10K timing evidence"
                     <<QJsonDocument(f031Evidence).toJson(QJsonDocument::Compact);
-                if(f031PreRequests.isEmpty() || f031WarmRequests.size()!=repeats ||
+                if(f031PreRequests.size()!=9 || f031WarmRequests.size()!=repeats ||
                    prePeak.value("max_gap_ms").toInteger(-1)!=f031PreMax ||
                    warmPeak.value("max_gap_ms").toInteger(-1)!=f031WarmMax ||
                    maxGap!=qMax(f031PreMax,f031WarmMax) || after!=f031Before)return 1;
