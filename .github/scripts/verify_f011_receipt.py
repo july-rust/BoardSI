@@ -243,6 +243,86 @@ def verify_f033_negative_cases(e, gui, f031, source_sha):
         raise AssertionError("F033 verifier accepted " + label)
 
 
+def verify_f034(worker, gui, f031, source_sha, context):
+    """Same-host QPC boundary observations; no OS delivery/scheduling decomposition."""
+    verify_f033(worker, gui, f031, source_sha)
+    w, g = worker["f034"], gui["f034"]
+    fields = {"schema", "clock", "frequency", "marks", "response_digest",
+              "gui_pid", "run", "attempt", "job", "runner"}
+    assert set(w) == set(g) == fields
+    assert w["schema"] == "boardsi-f034-worker-qpc-v1"
+    assert g["schema"] == "boardsi-f034-gui-qpc-v1"
+    assert w["clock"] == g["clock"] == "windows-qpc"
+
+    def uint(s):
+        assert type(s) is str and s.isascii() and s.isdigit() and len(s) <= 19
+        n = int(s)
+        assert 0 < n <= 2**63-1 and str(n) == s
+        return n
+
+    freq = uint(w["frequency"])
+    assert freq == uint(g["frequency"])
+    assert uint(w["gui_pid"]) == uint(g["gui_pid"]) != uint(worker["worker_pid"])
+    for key in ("run", "attempt", "job", "runner"):
+        assert type(g[key]) is str and g[key] and w[key] == g[key] == context[key], key
+    digest = g["response_digest"]
+    assert type(digest) is str and len(digest) == 64 and all(c in "0123456789abcdef" for c in digest)
+    assert w["response_digest"] == digest
+
+    def marks(obj, names):
+        assert type(obj["marks"]) is list and len(obj["marks"]) == len(names)
+        assert all(type(m) is dict and set(m) == {"event", "tick"} for m in obj["marks"])
+        assert [m["event"] for m in obj["marks"]] == list(names)
+        ticks = [uint(m["tick"]) for m in obj["marks"]]
+        assert ticks == sorted(ticks)
+        return dict(zip(names, ticks))
+
+    a = marks(g, ("send_begin", "write_return", "ready_read", "first_collect",
+                  "complete_collect", "validate_end"))
+    b = marks(w, ("receive_complete", "decode_begin", "write_begin", "write_end", "flush_end"))
+    # QPC timestamps from different threads within one tick may be ambiguously ordered.
+    # Do not require write return before reception or flush before readyRead.
+    assert b["receive_complete"] >= a["send_begin"] - 1
+    assert a["ready_read"] >= b["write_begin"] - 1
+    assert a["complete_collect"] >= b["write_begin"] - 1
+
+    def us(start, end):
+        return (end-start)*1_000_000 / freq
+
+    return {"frequency_hz": freq, "tick_us": 1_000_000/freq,
+            "send_to_receive_us": us(a["send_begin"], b["receive_complete"]),
+            "receive_to_decode_us": us(b["receive_complete"], b["decode_begin"]),
+            "decode_to_flush_us": us(b["decode_begin"], b["flush_end"]),
+            "write_us": us(b["write_begin"], b["write_end"]),
+            "flush_us": us(b["write_end"], b["flush_end"]),
+            "write_start_to_ready_read_us": us(b["write_begin"], a["ready_read"]),
+            "ready_read_to_first_collect_us": us(a["ready_read"], a["first_collect"]),
+            "first_to_complete_collect_us": us(a["first_collect"], a["complete_collect"]),
+            "gui_send_to_complete_us": us(a["send_begin"], a["complete_collect"]),
+            "gui_complete_to_validate_us": us(a["complete_collect"], a["validate_end"]),
+            "pipe_vs_scheduling": "UNATTRIBUTED", "root_cause": "NOT VERIFIED"}
+
+
+def verify_f034_negative_cases(worker, gui, f031, source_sha, context):
+    from copy import deepcopy
+    mutations = (
+        ("missing boundary", lambda w, g: w["f034"]["marks"].pop()),
+        ("frequency mismatch", lambda w, g: w["f034"].update(frequency=str(int(g["f034"]["frequency"])+1))),
+        ("impossible order", lambda w, g: w["f034"]["marks"][0].update(tick="0")),
+        ("wrong request", lambda w, g: w.update(response_request="0"*32)),
+        ("wrong response digest", lambda w, g: w["f034"].update(response_digest="0"*64)),
+        ("duplicate boundary", lambda w, g: g["f034"]["marks"].__setitem__(2, deepcopy(g["f034"]["marks"][1]))),
+    )
+    for label, mutate in mutations:
+        w, g = deepcopy(worker), deepcopy(gui)
+        mutate(w, g)
+        try:
+            verify_f034(w, g, f031, source_sha, context)
+        except (AssertionError, KeyError, IndexError, TypeError, ValueError):
+            continue
+        raise AssertionError("F034 verifier accepted " + label)
+
+
 def verify_f032_negative_cases(e, f031, source_sha):
     from copy import deepcopy
     mutations = (
@@ -643,6 +723,19 @@ def main() -> None:
     print("F033 Worker timing:", json.dumps(verify_f033(data["f033_evidence"], data["f032_evidence"], data["f031_evidence"], data["source_sha"]), sort_keys=True))
     verify_f033_negative_cases(data["f033_evidence"], data["f032_evidence"], data["f031_evidence"], data["source_sha"])
     print("F033 independent verifier: six negatives rejected")
+    import os
+    if data["host_os"] == "windows" and data["host_arch"] == "x86_64":
+        context = {key: os.environ[env] for key, env in
+                   (("run", "GITHUB_RUN_ID"), ("attempt", "GITHUB_RUN_ATTEMPT"),
+                    ("job", "GITHUB_JOB"), ("runner", "RUNNER_NAME"))}
+        args = (data["f033_evidence"], data["f032_evidence"], data["f031_evidence"],
+                data["source_sha"], context)
+        print("F034 QPC boundaries:", json.dumps(verify_f034(*args), sort_keys=True))
+        verify_f034_negative_cases(*args)
+        print("F034 independent verifier: six negatives rejected")
+    else:
+        assert "f034" not in data["f033_evidence"] and "f034" not in data["f032_evidence"]
+        print("F034 QPC: N/A (not Windows x64)")
     print("F031 actual mixed 10K phase maxima, request attribution and six verifier negatives verified")
     print("F030 actual Native cancelled Net Member page receipt verified")
     print("F029 actual Native cancelled Net Search page receipt verified")

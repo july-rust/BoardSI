@@ -7,10 +7,15 @@ Existing mixed-10K pre-warm ask 3, net-members:0 offset 5000. Existing qualifica
 | ID | Requirement | Status |
 |---|---|---|
 | Q01 | Baseline and actual native session path | PASS |
-| Q02 | Bounded qualification trace | candidate |
-| Q03 | Independent receipt and six negatives | pending runtime |
-| Q04 | Four actual native Qt receipts | pending |
-| Q05 | Required CI and exact-head Codex | pending |
-| Q06 | Protected merge and exact-main evidence | pending |
+| Q02 | Bounded qualification trace | PASS |
+| Q03 | Independent receipt and six negatives | PASS |
+| Q04 | Four actual native Qt receipts | PASS |
+| Q05 | Required CI and exact-head Codex | PASS |
+| Q06 | Protected merge and exact-main evidence | PASS |
 
-Prior F005 failure preserved; #46/EB-02 OPEN; root cause and permanent remediation NOT VERIFIED; physical SI NOT_RUN; Linux offscreen provisional. Same-PR final acceptance policy. No F034.
+Prior F005 failure preserved; #46/EB-02 OPEN; root cause and permanent remediation NOT VERIFIED; physical SI NOT_RUN; Linux offscreen provisional. Same-PR final acceptance policy. F034 follows as a separate diagnostic scope.
+
+
+## Final acceptance
+
+[PR #710 final receipt](https://github.com/july-rust/BoardSI/pull/710#issuecomment-7479814957): Q01–Q06 PASS; PR 14/14, main 12/12, Qt 4/4, 24/24 negatives, exact-head Codex zero findings. Main `23a5548771779928e8add4f577b428dfa5d4ffb9`. Initial PR and main Windows x64 106 ms failures remain FAIL; retries 100 ms and 97 ms, respectively. F033 COMPLETE in its defined diagnostic scope; root cause and remediation NOT VERIFIED. #46/EB-02 OPEN.
