@@ -30,6 +30,11 @@
 #include <QVariant>
 #include <QVBoxLayout>
 #include <QWidget>
+#if defined(BOARDSI_RUNTIME_TEST) && defined(Q_OS_WIN) && defined(Q_PROCESSOR_X86_64)
+#include <QtCore/qt_windows.h>
+#include <QCoreApplication>
+#include <QCryptographicHash>
+#endif
 
 class F012Inspector final : public QWidget {
     QProcess *worker_=nullptr;
@@ -48,6 +53,17 @@ class F012Inspector final : public QWidget {
     QElapsedTimer f032Clock_;
     QJsonArray f032Events_;
     QJsonObject f032Identity_;
+#if defined(Q_OS_WIN) && defined(Q_PROCESSOR_X86_64)
+    // Fixed first-observation boundaries, only armed by the F032 target ask.
+    qint64 f034Ticks_[6]={};
+    qint64 f034Frequency_=0;
+    QString f034ResponseDigest_;
+    void f034Mark(int index) {
+        if(!f032Active_ || f034Ticks_[index]!=0)return;
+        LARGE_INTEGER value{};
+        f034Ticks_[index]=QueryPerformanceCounter(&value)?value.QuadPart:0;
+    }
+#endif
     void f032Mark(const char *name) {
         if(!f032Active_)return;
         if(f032Events_.size()>=4096){f032Overflow_=true;return;}
@@ -732,6 +748,9 @@ class F012Inspector final : public QWidget {
             f032Identity_=QJsonObject{{"request",request_},{"category",category_},
                 {"offset",offset_},{"worker_pid",QString::number(worker_->processId())},
                 {"sha256",digest_}};
+#if defined(Q_OS_WIN) && defined(Q_PROCESSOR_X86_64)
+            f034Mark(0);
+#endif
             f032Mark("send_begin");
         }
 #endif
@@ -763,6 +782,9 @@ class F012Inspector final : public QWidget {
             failSession("FAILED / inspection request limit or write");return;
         }
 #ifdef BOARDSI_RUNTIME_TEST
+#if defined(Q_OS_WIN) && defined(Q_PROCESSOR_X86_64)
+        f034Mark(1);
+#endif
         f032Mark("send_end");
         if(category_=="net-search")++searchDispatchesForTest_;
 #endif
@@ -770,6 +792,9 @@ class F012Inspector final : public QWidget {
     void collect() {
         BOARDSI_F019_SCOPE("inspector_collect");
 #ifdef BOARDSI_RUNTIME_TEST
+#if defined(Q_OS_WIN) && defined(Q_PROCESSOR_X86_64)
+        f034Mark(3);
+#endif
         f032Mark("collect_begin");
 #endif
         const auto chunk=worker_->readAllStandardOutput();
@@ -793,6 +818,12 @@ class F012Inspector final : public QWidget {
 #endif
 #ifdef BOARDSI_RUNTIME_TEST
         f032Mark("parse_begin");
+#endif
+#if defined(BOARDSI_RUNTIME_TEST) && defined(Q_OS_WIN) && defined(Q_PROCESSOR_X86_64)
+        if(f032Active_) {
+            f034Mark(4);
+            f034ResponseDigest_=QString::fromLatin1(QCryptographicHash::hash(output_,QCryptographicHash::Sha256).toHex());
+        }
 #endif
         lastBytes_=output_.size();
         QJsonParseError error;
@@ -1212,6 +1243,9 @@ class F012Inspector final : public QWidget {
             f032Identity_["response_sha256"]=result.value("sha256");
             f032Identity_["rows"]=size;
             f032Identity_["response_bytes"]=lastBytes_;
+#if defined(Q_OS_WIN) && defined(Q_PROCESSOR_X86_64)
+            f034Mark(5);
+#endif
             f032Mark("validate_end");
         }
 #endif
@@ -1254,7 +1288,12 @@ class F012Inspector final : public QWidget {
         startPage(index,ref);
     }
     void connectWorker() {
-        connect(worker_,&QProcess::readyReadStandardOutput,this,[this]{collect();});
+        connect(worker_,&QProcess::readyReadStandardOutput,this,[this]{
+#if defined(BOARDSI_RUNTIME_TEST) && defined(Q_OS_WIN) && defined(Q_PROCESSOR_X86_64)
+            f034Mark(2);
+#endif
+            collect();
+        });
         connect(worker_,&QProcess::readyReadStandardError,this,[this]{
             // Drain but never display untrusted worker stderr as metadata.
             worker_->readAllStandardError();
@@ -1597,11 +1636,28 @@ public:
     void beginF032ForTest(const QElapsedTimer &clock) {
         f032Clock_=clock;f032Active_=true;f032Overflow_=false;
         f032Events_=QJsonArray();f032Identity_=QJsonObject();
+#if defined(Q_OS_WIN) && defined(Q_PROCESSOR_X86_64)
+        for(auto &tick:f034Ticks_)tick=0;
+        f034ResponseDigest_.clear();
+        LARGE_INTEGER frequency{};
+        f034Frequency_=QueryPerformanceFrequency(&frequency)?frequency.QuadPart:0;
+#endif
     }
     QJsonObject endF032ForTest() {
         f032Active_=false;
-        return {{"identity",f032Identity_},{"events",f032Events_},{"overflow",f032Overflow_},
+        QJsonObject result{{"identity",f032Identity_},{"events",f032Events_},{"overflow",f032Overflow_},
                 {"publication",publicationTimingForTest()}};
+#if defined(Q_OS_WIN) && defined(Q_PROCESSOR_X86_64)
+        const char *names[]={"send_begin","write_return","ready_read","first_collect","complete_collect","validate_end"};
+        QJsonArray ticks;
+        for(int i=0;i<6;++i)ticks.append(QJsonObject{{"event",QString::fromLatin1(names[i])},{"tick",QString::number(f034Ticks_[i])}});
+        result["f034"]=QJsonObject{{"schema","boardsi-f034-gui-qpc-v1"},{"clock","windows-qpc"},
+            {"frequency",QString::number(f034Frequency_)},{"marks",ticks},{"response_digest",f034ResponseDigest_},
+            {"gui_pid",QString::number(QCoreApplication::applicationPid())},
+            {"run",qEnvironmentVariable("GITHUB_RUN_ID")},{"attempt",qEnvironmentVariable("GITHUB_RUN_ATTEMPT")},
+            {"job",qEnvironmentVariable("GITHUB_JOB")},{"runner",qEnvironmentVariable("RUNNER_NAME")}};
+#endif
+        return result;
     }
     QJsonObject publicationTimingForTest() const {
         return {{"prepare_ms",publicationPrepareMs_},{"max_slice_ms",maxPublicationSliceMs_},

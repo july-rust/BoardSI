@@ -401,9 +401,18 @@ static int runF011LargeArtworkSelftest(const QString &nativeBinary) {
         if(f033) {
             if(QFileInfo::exists(f033Path) || qEnvironmentVariableIsSet("BOARDSI_F033_TRACE_PATH") ||
                !qputenv("BOARDSI_F033_TRACE_PATH",QFile::encodeName(f033Path)))return 1;
+#if defined(Q_OS_WIN) && defined(Q_PROCESSOR_X86_64)
+            if(qEnvironmentVariableIsSet("BOARDSI_F034_GUI_PID") ||
+               !qputenv("BOARDSI_F034_GUI_PID",QByteArray::number(QCoreApplication::applicationPid())))return 1;
+#endif
         }
         const bool opened=window.openNativeCandidate(file) && finish(elapsed,gap);
-        if(f033)qunsetenv("BOARDSI_F033_TRACE_PATH");
+        if(f033) {
+            qunsetenv("BOARDSI_F033_TRACE_PATH");
+#if defined(Q_OS_WIN) && defined(Q_PROCESSOR_X86_64)
+            qunsetenv("BOARDSI_F034_GUI_PID");
+#endif
+        }
         if(!opened || panel->loadedPath()!=file) {
             qWarning().noquote()<<"F011 open"<<count<<panel->status();return 1;
         }

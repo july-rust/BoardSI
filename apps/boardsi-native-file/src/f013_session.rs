@@ -10,6 +10,37 @@ use std::{
     time::SystemTime,
 };
 
+// F034: Windows x64 qualification only; raw counter ticks share the OS clock.
+#[cfg(all(
+    feature = "f0031-qualification",
+    target_os = "windows",
+    target_arch = "x86_64"
+))]
+mod f034 {
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn QueryPerformanceCounter(value: *mut i64) -> i32;
+        fn QueryPerformanceFrequency(value: *mut i64) -> i32;
+    }
+    pub(super) fn counter() -> i64 {
+        let mut n = 0;
+        // The API writes one LARGE_INTEGER; zero signals failure in the receipt.
+        if unsafe { QueryPerformanceCounter(&mut n) } == 0 {
+            0
+        } else {
+            n
+        }
+    }
+    pub(super) fn frequency() -> i64 {
+        let mut n = 0;
+        if unsafe { QueryPerformanceFrequency(&mut n) } == 0 {
+            0
+        } else {
+            n
+        }
+    }
+}
+
 const MAX_REQUEST: usize = 20_000;
 const MAX_RESPONSE: usize = 60_000;
 const MAX_INDEX: usize = 1_000_000;
@@ -653,13 +684,37 @@ pub(super) fn run(args: &[OsString]) -> Result<(), String> {
     // so blocked stdin time is excluded. No protocol fields are added.
     #[cfg(feature = "f0031-qualification")]
     let mut trace_path = std::env::var_os("BOARDSI_F033_TRACE_PATH");
+    #[cfg(all(
+        feature = "f0031-qualification",
+        target_os = "windows",
+        target_arch = "x86_64"
+    ))]
+    let qpc_frequency = if trace_path.is_some() {
+        f034::frequency()
+    } else {
+        0
+    };
     loop {
+        #[cfg(all(
+            feature = "f0031-qualification",
+            target_os = "windows",
+            target_arch = "x86_64"
+        ))]
+        let mut qpc = [0_i64; 5];
         #[cfg(feature = "f0031-qualification")]
         let mut trace_clock = None;
         let Some(frame) = read_frame(&mut input, || {
             #[cfg(feature = "f0031-qualification")]
             if trace_path.is_some() {
+                #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
+                {
+                    qpc[0] = f034::counter(); // complete newline frame received
+                }
                 trace_clock = Some(std::time::Instant::now());
+                #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
+                {
+                    qpc[1] = f034::counter(); // immediately before JSON decode
+                }
             }
         })?
         else {
@@ -828,6 +883,10 @@ pub(super) fn run(args: &[OsString]) -> Result<(), String> {
             send_observed(&mut output, &result, |stage, size| {
                 marks[stage] = clock.elapsed().as_micros();
                 response_bytes = size;
+                #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
+                {
+                    qpc[stage - 3] = f034::counter();
+                }
             })?;
             // Record after flush: sidecar I/O is not part of the timed response.
             // create_new prevents stale or duplicate receipt replacement.
@@ -852,6 +911,36 @@ pub(super) fn run(args: &[OsString]) -> Result<(), String> {
                     "durations_us": durations,
                     "elapsed_us": elapsed
                 });
+                #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
+                let receipt = {
+                    use sha2::{Digest, Sha256};
+                    let mut receipt = receipt;
+                    let response_digest =
+                        format!("{:x}", Sha256::digest(format!("{result}\n").as_bytes()));
+                    let names = [
+                        "receive_complete",
+                        "decode_begin",
+                        "write_begin",
+                        "write_end",
+                        "flush_end",
+                    ];
+                    let ticks: Vec<_> = names
+                        .iter()
+                        .zip(qpc.iter())
+                        .map(|(name, tick)| json!({"event": name, "tick": tick.to_string()}))
+                        .collect();
+                    receipt["f034"] = json!({
+                        "schema": "boardsi-f034-worker-qpc-v1",
+                        "clock": "windows-qpc", "frequency": qpc_frequency.to_string(),
+                        "marks": ticks, "response_digest": response_digest,
+                        "gui_pid": std::env::var("BOARDSI_F034_GUI_PID").unwrap_or_default(),
+                        "run": std::env::var("GITHUB_RUN_ID").unwrap_or_default(),
+                        "attempt": std::env::var("GITHUB_RUN_ATTEMPT").unwrap_or_default(),
+                        "job": std::env::var("GITHUB_JOB").unwrap_or_default(),
+                        "runner": std::env::var("RUNNER_NAME").unwrap_or_default()
+                    });
+                    receipt
+                };
                 let encoded = receipt.to_string();
                 if encoded.len() >= 4096
                     || fs::OpenOptions::new()
