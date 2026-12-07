@@ -285,6 +285,8 @@ def verify_f034(worker, gui, f031, source_sha, context):
     assert b["receive_complete"] >= a["send_begin"] - 1
     assert a["ready_read"] >= b["write_begin"] - 1
     assert a["complete_collect"] >= b["write_begin"] - 1
+    # The GUI marks lie inside the independently timed F032 ask.
+    assert (a["validate_end"]-a["send_begin"])*1000 <= (gui["elapsed_ms"]+2)*freq
 
     def us(start, end):
         return (end-start)*1_000_000 / freq
@@ -308,7 +310,7 @@ def verify_f034_negative_cases(worker, gui, f031, source_sha, context):
     mutations = (
         ("missing boundary", lambda w, g: w["f034"]["marks"].pop()),
         ("frequency mismatch", lambda w, g: w["f034"].update(frequency=str(int(g["f034"]["frequency"])+1))),
-        ("impossible order", lambda w, g: w["f034"]["marks"][0].update(tick="0")),
+        ("impossible order", lambda w, g: w["f034"]["marks"][0].update(tick=str(int(w["f034"]["marks"][1]["tick"])+1))),
         ("wrong request", lambda w, g: w.update(response_request="0"*32)),
         ("wrong response digest", lambda w, g: w["f034"].update(response_digest="0"*64)),
         ("duplicate boundary", lambda w, g: g["f034"]["marks"].__setitem__(2, deepcopy(g["f034"]["marks"][1]))),
@@ -724,7 +726,10 @@ def main() -> None:
     verify_f033_negative_cases(data["f033_evidence"], data["f032_evidence"], data["f031_evidence"], data["source_sha"])
     print("F033 independent verifier: six negatives rejected")
     import os
-    if data["host_os"] == "windows" and data["host_arch"] == "x86_64":
+    is_windows_x64 = data["host_os"] == "windows" and data["host_arch"] == "x86_64"
+    if os.environ.get("RUNNER_OS") == "Windows" and os.environ.get("RUNNER_ARCH") == "X64":
+        assert is_windows_x64, "Windows x64 receipt host mismatch"
+    if is_windows_x64:
         context = {key: os.environ[env] for key, env in
                    (("run", "GITHUB_RUN_ID"), ("attempt", "GITHUB_RUN_ATTEMPT"),
                     ("job", "GITHUB_JOB"), ("runner", "RUNNER_NAME"))}

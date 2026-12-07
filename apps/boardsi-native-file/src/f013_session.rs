@@ -11,7 +11,11 @@ use std::{
 };
 
 // F034: Windows x64 qualification only; raw counter ticks share the OS clock.
-#[cfg(all(feature = "f0031-qualification", target_os = "windows", target_arch = "x86_64"))]
+#[cfg(all(
+    feature = "f0031-qualification",
+    target_os = "windows",
+    target_arch = "x86_64"
+))]
 mod f034 {
     #[link(name = "kernel32")]
     extern "system" {
@@ -21,11 +25,19 @@ mod f034 {
     pub(super) fn counter() -> i64 {
         let mut n = 0;
         // The API writes one LARGE_INTEGER; zero signals failure in the receipt.
-        if unsafe { QueryPerformanceCounter(&mut n) } == 0 { 0 } else { n }
+        if unsafe { QueryPerformanceCounter(&mut n) } == 0 {
+            0
+        } else {
+            n
+        }
     }
     pub(super) fn frequency() -> i64 {
         let mut n = 0;
-        if unsafe { QueryPerformanceFrequency(&mut n) } == 0 { 0 } else { n }
+        if unsafe { QueryPerformanceFrequency(&mut n) } == 0 {
+            0
+        } else {
+            n
+        }
     }
 }
 
@@ -672,10 +684,22 @@ pub(super) fn run(args: &[OsString]) -> Result<(), String> {
     // so blocked stdin time is excluded. No protocol fields are added.
     #[cfg(feature = "f0031-qualification")]
     let mut trace_path = std::env::var_os("BOARDSI_F033_TRACE_PATH");
-    #[cfg(all(feature = "f0031-qualification", target_os = "windows", target_arch = "x86_64"))]
-    let qpc_frequency = if trace_path.is_some() { f034::frequency() } else { 0 };
+    #[cfg(all(
+        feature = "f0031-qualification",
+        target_os = "windows",
+        target_arch = "x86_64"
+    ))]
+    let qpc_frequency = if trace_path.is_some() {
+        f034::frequency()
+    } else {
+        0
+    };
     loop {
-        #[cfg(all(feature = "f0031-qualification", target_os = "windows", target_arch = "x86_64"))]
+        #[cfg(all(
+            feature = "f0031-qualification",
+            target_os = "windows",
+            target_arch = "x86_64"
+        ))]
         let mut qpc = [0_i64; 5];
         #[cfg(feature = "f0031-qualification")]
         let mut trace_clock = None;
@@ -891,10 +915,20 @@ pub(super) fn run(args: &[OsString]) -> Result<(), String> {
                 let receipt = {
                     use sha2::{Digest, Sha256};
                     let mut receipt = receipt;
-                    let response_digest = format!("{:x}", Sha256::digest(format!("{result}\n").as_bytes()));
-                    let names = ["receive_complete", "decode_begin", "write_begin", "write_end", "flush_end"];
-                    let ticks: Vec<_> = names.iter().zip(qpc.iter()).map(|(name, tick)|
-                        json!({"event": name, "tick": tick.to_string()})).collect();
+                    let response_digest =
+                        format!("{:x}", Sha256::digest(format!("{result}\n").as_bytes()));
+                    let names = [
+                        "receive_complete",
+                        "decode_begin",
+                        "write_begin",
+                        "write_end",
+                        "flush_end",
+                    ];
+                    let ticks: Vec<_> = names
+                        .iter()
+                        .zip(qpc.iter())
+                        .map(|(name, tick)| json!({"event": name, "tick": tick.to_string()}))
+                        .collect();
                     receipt["f034"] = json!({
                         "schema": "boardsi-f034-worker-qpc-v1",
                         "clock": "windows-qpc", "frequency": qpc_frequency.to_string(),
