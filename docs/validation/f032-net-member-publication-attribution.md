@@ -8,11 +8,16 @@ Independent verifier enforces chronological complete span sequence, actual match
 
 | ID | Requirement | Status |
 |---|---|---|
-| Q01 | Baseline and existing measurement paths | candidate |
-| Q02 | Actual target instrumentation | candidate |
-| Q03 | Independent verifier and negatives | pending runtime |
-| Q04 | Four native Qt receipts | pending |
-| Q05 | Regression and final Codex | pending |
-| Q06 | Protected merge, exact-main acceptance | pending |
+| Q01 | Baseline and existing measurement paths | PASS |
+| Q02 | Actual target instrumentation | PASS |
+| Q03 | Independent verifier and negatives | PASS |
+| Q04 | Four native Qt receipts | PASS |
+| Q05 | Regression and final Codex | PASS |
+| Q06 | Protected merge, exact-main acceptance | PASS |
 
 F031 reconciliation included. Prior F005 failure preserved; root cause and remediation NOT VERIFIED. #46/EB-02 OPEN; Linux offscreen provisional; physical SI NOT_RUN. No F033. Same-PR final receipt authoritative; no recursive docs-only PR.
+
+
+## Final acceptance
+
+[PR #709 final receipt](https://github.com/july-rust/BoardSI/pull/709#issuecomment-7472413131): Q01–Q06 PASS; PR 14/14, main 12/12, native 4/4, eight negatives per target. Main `02836e33183009425c72f49d1c27ee275d414c30`. F032 COMPLETE in its diagnostic scope; Worker execution was NOT MEASURED by F032, root cause NOT VERIFIED. #46/EB-02 OPEN.

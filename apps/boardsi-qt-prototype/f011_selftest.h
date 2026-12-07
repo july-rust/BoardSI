@@ -224,6 +224,8 @@ static int runF011LargeArtworkSelftest(const QString &nativeBinary) {
     QJsonArray f023Cases, f023Boundaries, f024Boundaries, f024Large;
     QJsonObject f024Negative, f025State, f026State, f027State, f027Evidence, f028State, f028Evidence;
     QJsonObject f029State, f029Evidence, f030State, f030Evidence, f031Evidence, f032Evidence;
+    QJsonObject f033Evidence;
+    const auto f033Path=dir.filePath("f033-worker-timing.json");
     QJsonObject f023Negative;
     QJsonObject inspectionLifecycle;
     qint64 workerRss=-1;
@@ -394,8 +396,15 @@ static int runF011LargeArtworkSelftest(const QString &nativeBinary) {
         }
         qint64 elapsed=0,gap=0;
         QElapsedTimer coldClock;coldClock.start();
-        if(!window.openNativeCandidate(file) || !finish(elapsed,gap) ||
-           panel->loadedPath()!=file) {
+        // Arm only the existing Mixed 10K open-session, not later sessions.
+        const bool f033=mixed && count==10000;
+        if(f033) {
+            if(QFileInfo::exists(f033Path) || qEnvironmentVariableIsSet("BOARDSI_F033_TRACE_PATH") ||
+               !qputenv("BOARDSI_F033_TRACE_PATH",QFile::encodeName(f033Path)))return 1;
+        }
+        const bool opened=window.openNativeCandidate(file) && finish(elapsed,gap);
+        if(f033)qunsetenv("BOARDSI_F033_TRACE_PATH");
+        if(!opened || panel->loadedPath()!=file) {
             qWarning().noquote()<<"F011 open"<<count<<panel->status();return 1;
         }
         const auto coldMs=coldClock.elapsed();
@@ -1681,6 +1690,17 @@ static int runF011LargeArtworkSelftest(const QString &nativeBinary) {
                     {"worker_pid",QString::number(initialPid)}};
                 // Emit before the inherited gate can return early; never manufacture a success receipt.
                 f032Evidence["sha_after"]=QString::fromLatin1(after);
+                // Read only after the existing warm requests have completed:
+                // no polling, extra requests, or file I/O in the target ask.
+                QFile workerTrace(f033Path);
+                if(!workerTrace.open(QIODevice::ReadOnly) || workerTrace.size()<=0 ||
+                   workerTrace.size()>=4096)return 1;
+                QJsonParseError traceError;
+                const auto traceDoc=QJsonDocument::fromJson(workerTrace.read(4096),&traceError);
+                if(traceError.error!=QJsonParseError::NoError || !traceDoc.isObject())return 1;
+                f033Evidence=traceDoc.object();
+                qInfo().noquote()<<"F033 Worker timing evidence"
+                    <<QJsonDocument(f033Evidence).toJson(QJsonDocument::Compact);
                 qInfo().noquote()<<"F032 target page timing evidence"
                     <<QJsonDocument(f032Evidence).toJson(QJsonDocument::Compact);
                 qInfo().noquote()<<"F031 mixed 10K timing evidence"
@@ -3176,7 +3196,7 @@ static int runF011LargeArtworkSelftest(const QString &nativeBinary) {
         {"f025_state",f025State},{"f026_state",f026State},{"f027_state",f027State},{"f027_evidence",f027Evidence},{"f028_state",f028State},{"f028_evidence",f028Evidence},
         {"f029_state",f029State},{"f029_evidence",f029Evidence},
         {"f030_state",f030State},{"f030_evidence",f030Evidence},
-        {"f031_evidence",f031Evidence},{"f032_evidence",f032Evidence},
+        {"f031_evidence",f031Evidence},{"f032_evidence",f032Evidence},{"f033_evidence",f033Evidence},
         {"physical_si","NOT_RUN"}};
     QSaveFile proof("qt-f011-qualification.json");
     const auto encoded=QJsonDocument(evidence).toJson(QJsonDocument::Indented);

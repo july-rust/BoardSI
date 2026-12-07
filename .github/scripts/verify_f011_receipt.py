@@ -196,6 +196,53 @@ def verify_f032(e, f031, source_sha):
             "worker_execution_ms": "NOT MEASURED", "root_cause": "NOT VERIFIED"}
 
 
+def verify_f033(e, gui, f031, source_sha):
+    """Request-correlated durations only; independent clock epochs are not aligned."""
+    g = verify_f032(gui, f031, source_sha)
+    identity = gui["identity"]
+    assert e["schema"] == "boardsi-f033-worker-v1"
+    assert e["source_sha"] == source_sha == gui["source_sha"]
+    for field in ("request", "response_request", "category", "response_category",
+                  "offset", "response_offset", "sha256", "response_sha256",
+                  "worker_pid", "rows", "response_bytes"):
+        assert type(e[field]) is type(identity[field]) and e[field] == identity[field], field
+    marks = e["marks_us"]
+    durations = e["durations_us"]
+    assert isinstance(marks, list) and len(marks) == 8
+    assert all(type(v) is int and v >= 0 for v in marks)
+    assert marks[0] == 0 and marks == sorted(marks)
+    calculated = [b-a for a, b in zip(marks, marks[1:])]
+    assert isinstance(durations, list) and len(durations) == 7
+    assert all(type(v) is int for v in durations) and durations == calculated
+    assert type(e["elapsed_us"]) is int and e["elapsed_us"] == marks[-1] == sum(calculated)
+    phases = ("decode", "dispatch_validation", "member_query", "response_prepare",
+              "serialize", "write", "flush")
+    return {"worker_elapsed_us": marks[-1], "worker_phase_us": dict(zip(phases, calculated)),
+            "gui_send_to_first_collect_ms": g["send_to_first_collect_ms"],
+            "gui_target_gap_ms": g["target_gap_ms"],
+            "stdin_wait": "NOT MEASURED", "root_cause": "NOT VERIFIED"}
+
+
+def verify_f033_negative_cases(e, gui, f031, source_sha):
+    from copy import deepcopy
+    mutations = (
+        ("wrong request", lambda a: a.update(response_request="0"*32)),
+        ("wrong pid", lambda a: a.update(worker_pid="0")),
+        ("wrong source", lambda a: a.update(source_sha="0"*40)),
+        ("missing phase", lambda a: a["marks_us"].pop(3)),
+        ("invalid order", lambda a: a["marks_us"].__setitem__(3, -1)),
+        ("wrong duration", lambda a: a["durations_us"].__setitem__(2, a["durations_us"][2]+1)),
+    )
+    for label, mutate in mutations:
+        altered = deepcopy(e)
+        mutate(altered)
+        try:
+            verify_f033(altered, gui, f031, source_sha)
+        except (AssertionError, KeyError, IndexError, TypeError):
+            continue
+        raise AssertionError("F033 verifier accepted " + label)
+
+
 def verify_f032_negative_cases(e, f031, source_sha):
     from copy import deepcopy
     mutations = (
@@ -593,6 +640,9 @@ def main() -> None:
     print("F032 target page timing:", json.dumps(verify_f032(data["f032_evidence"], data["f031_evidence"], data["source_sha"]), sort_keys=True))
     verify_f032_negative_cases(data["f032_evidence"], data["f031_evidence"], data["source_sha"])
     print("F032 independent verifier: eight negatives rejected")
+    print("F033 Worker timing:", json.dumps(verify_f033(data["f033_evidence"], data["f032_evidence"], data["f031_evidence"], data["source_sha"]), sort_keys=True))
+    verify_f033_negative_cases(data["f033_evidence"], data["f032_evidence"], data["f031_evidence"], data["source_sha"])
+    print("F033 independent verifier: six negatives rejected")
     print("F031 actual mixed 10K phase maxima, request attribution and six verifier negatives verified")
     print("F030 actual Native cancelled Net Member page receipt verified")
     print("F029 actual Native cancelled Net Search page receipt verified")
