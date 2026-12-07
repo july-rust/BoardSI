@@ -504,15 +504,31 @@ fn stamp(path: &Path) -> Result<FileStamp, String> {
 }
 
 fn send(writer: &mut impl Write, value: &Value) -> Result<(), String> {
-    let bytes = value.to_string();
-    if bytes.len() + 1 >= MAX_RESPONSE {
-        return Err("BSI_F013_RESPONSE_LIMIT".into());
-    }
-    writeln!(writer, "{bytes}").map_err(|_| "BSI_F013_WRITE")?;
-    writer.flush().map_err(|_| "BSI_F013_WRITE".into())
+    send_observed(writer, value, |_, _| {})
 }
 
-fn read_frame(reader: &mut impl BufRead) -> Result<Option<Value>, String> {
+fn send_observed(
+    writer: &mut impl Write,
+    value: &Value,
+    mut mark: impl FnMut(usize, usize),
+) -> Result<(), String> {
+    let bytes = value.to_string();
+    let size = bytes.len() + 1;
+    if size >= MAX_RESPONSE {
+        return Err("BSI_F013_RESPONSE_LIMIT".into());
+    }
+    mark(5, size);
+    writeln!(writer, "{bytes}").map_err(|_| "BSI_F013_WRITE")?;
+    mark(6, size);
+    writer.flush().map_err(|_| "BSI_F013_WRITE")?;
+    mark(7, size);
+    Ok(())
+}
+
+fn read_frame(
+    reader: &mut impl BufRead,
+    before_decode: impl FnOnce(),
+) -> Result<Option<Value>, String> {
     let mut line = Vec::new();
     let count = reader
         .take((MAX_REQUEST + 1) as u64)
@@ -524,6 +540,7 @@ fn read_frame(reader: &mut impl BufRead) -> Result<Option<Value>, String> {
     if count > MAX_REQUEST || line.last() != Some(&b'\n') {
         return Err("BSI_F013_FRAME_LIMIT".into());
     }
+    before_decode();
     serde_json::from_slice(&line)
         .map(Some)
         .map_err(|_| "BSI_F013_FRAME_JSON".into())
@@ -631,7 +648,38 @@ pub(super) fn run(args: &[OsString]) -> Result<(), String> {
             "first_hash_ms":first_hash_ms,"load_ms":load_ms,"index_ms":index_ms,
             "integrity_ms":integrity_ms,"artwork_ms":artwork_start.elapsed().as_millis()}),
     )?;
-    while let Some(frame) = read_frame(&mut input)? {
+    // F033: only an explicitly armed qualification session can emit one
+    // sidecar. The clock starts after the complete newline frame is received,
+    // so blocked stdin time is excluded. No protocol fields are added.
+    #[cfg(feature = "f0031-qualification")]
+    let mut trace_path = std::env::var_os("BOARDSI_F033_TRACE_PATH");
+    loop {
+        #[cfg(feature = "f0031-qualification")]
+        let mut trace_clock = None;
+        let Some(frame) = read_frame(&mut input, || {
+            #[cfg(feature = "f0031-qualification")]
+            if trace_path.is_some() {
+                trace_clock = Some(std::time::Instant::now());
+            }
+        })?
+        else {
+            break;
+        };
+        #[cfg(feature = "f0031-qualification")]
+        let mut marks = [0_u128; 8];
+        #[cfg(feature = "f0031-qualification")]
+        if let Some(clock) = trace_clock.as_ref() {
+            marks[1] = clock.elapsed().as_micros();
+            if frame["action"] != "query"
+                || frame["category"] != "net-members:0"
+                || frame["offset"] != 5000
+                || !frame["selection"].is_null()
+                || frame.get("net_reference").is_some()
+                || frame.get("highlight_batch").is_some()
+            {
+                trace_clock = None;
+            }
+        }
         if frame["protocol"] != PROTOCOL
             || frame["session"] != session
             || frame["document"] != document
@@ -700,6 +748,10 @@ pub(super) fn run(args: &[OsString]) -> Result<(), String> {
                 return Err("BSI_F015_NET_REFERENCE".into());
             }
         }
+        #[cfg(feature = "f0031-qualification")]
+        if let Some(clock) = trace_clock.as_ref() {
+            marks[2] = clock.elapsed().as_micros();
+        }
         let mut result = if highlight_batch {
             let reference = net_reference.ok_or("BSI_F015_NET_REFERENCE")?;
             let parent = reference["index"]
@@ -737,6 +789,10 @@ pub(super) fn run(args: &[OsString]) -> Result<(), String> {
                 "selection":null,"rows":rows,"search_text":query,"search_mode":mode,
                 "physical_si":"NOT_RUN","physical_contact":"NOT_VERIFIED"})
         } else if let Some((total, rows)) = index.member_page(category, offset, limit)? {
+            #[cfg(feature = "f0031-qualification")]
+            if let Some(clock) = trace_clock.as_ref() {
+                marks[3] = clock.elapsed().as_micros();
+            }
             if selection.is_some() {
                 return Err("BSI_F013_SELECTION_INVALID".into());
             }
@@ -764,6 +820,51 @@ pub(super) fn run(args: &[OsString]) -> Result<(), String> {
         result["generation"] = json!(generation);
         if stamp(path)? != initial {
             return Err("BSI_SOURCE_CHANGED".into());
+        }
+        #[cfg(feature = "f0031-qualification")]
+        if let Some(clock) = trace_clock.as_ref() {
+            marks[4] = clock.elapsed().as_micros();
+            let mut response_bytes = 0;
+            send_observed(&mut output, &result, |stage, size| {
+                marks[stage] = clock.elapsed().as_micros();
+                response_bytes = size;
+            })?;
+            // Record after flush: sidecar I/O is not part of the timed response.
+            // create_new prevents stale or duplicate receipt replacement.
+            if let Some(path) = trace_path.take() {
+                let elapsed = marks[7];
+                let durations: Vec<_> = marks.windows(2).map(|w| w[1] - w[0]).collect();
+                let receipt = json!({
+                    "schema": "boardsi-f033-worker-v1",
+                    "source_sha": std::env::var("BOARDSI_SOURCE_HEAD_SHA").unwrap_or_default(),
+                    "worker_pid": std::process::id().to_string(),
+                    "request": request,
+                    "response_request": result["request"],
+                    "category": category,
+                    "response_category": result["category"],
+                    "offset": offset,
+                    "response_offset": result["offset"],
+                    "sha256": digest,
+                    "response_sha256": result["sha256"],
+                    "rows": result["rows"].as_array().map(Vec::len),
+                    "response_bytes": response_bytes,
+                    "marks_us": marks,
+                    "durations_us": durations,
+                    "elapsed_us": elapsed
+                });
+                let encoded = receipt.to_string();
+                if encoded.len() >= 4096
+                    || fs::OpenOptions::new()
+                        .write(true)
+                        .create_new(true)
+                        .open(path)
+                        .and_then(|mut file| file.write_all(encoded.as_bytes()))
+                        .is_err()
+                {
+                    eprintln!("F033 diagnostic receipt write failed");
+                }
+            }
+            continue;
         }
         send(&mut output, &result)?;
     }
@@ -812,17 +913,17 @@ mod tests {
     #[test]
     fn bounded_frames_reject_truncated_oversized_and_malformed_input() {
         let mut empty = io::Cursor::new(Vec::<u8>::new());
-        assert!(read_frame(&mut empty).unwrap().is_none());
+        assert!(read_frame(&mut empty, || {}).unwrap().is_none());
         for bytes in [
             b"{}".to_vec(),
             b"{not-json}\n".to_vec(),
             vec![b'x'; MAX_REQUEST + 1],
         ] {
-            assert!(read_frame(&mut io::Cursor::new(bytes)).is_err());
+            assert!(read_frame(&mut io::Cursor::new(bytes), || {}).is_err());
         }
         let mut two = io::Cursor::new(b"{}\n{}\n");
-        assert_eq!(read_frame(&mut two).unwrap(), Some(json!({})));
-        assert_eq!(read_frame(&mut two).unwrap(), Some(json!({})));
-        assert!(read_frame(&mut two).unwrap().is_none());
+        assert_eq!(read_frame(&mut two, || {}).unwrap(), Some(json!({})));
+        assert_eq!(read_frame(&mut two, || {}).unwrap(), Some(json!({})));
+        assert!(read_frame(&mut two, || {}).unwrap().is_none());
     }
 }
