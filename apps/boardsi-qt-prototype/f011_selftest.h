@@ -223,7 +223,7 @@ static int runF011LargeArtworkSelftest(const QString &nativeBinary) {
     QJsonObject f022Return;
     QJsonArray f023Cases, f023Boundaries, f024Boundaries, f024Large;
     QJsonObject f024Negative, f025State, f026State, f027State, f027Evidence, f028State, f028Evidence;
-    QJsonObject f029State, f029Evidence, f030State, f030Evidence;
+    QJsonObject f029State, f029Evidence, f030State, f030Evidence, f031Evidence;
     QJsonObject f023Negative;
     QJsonObject inspectionLifecycle;
     qint64 workerRss=-1;
@@ -813,6 +813,18 @@ static int runF011LargeArtworkSelftest(const QString &nativeBinary) {
             std::sort(traceIds.begin(),traceIds.end());
             std::sort(viaIds.begin(),viaIds.end());
             std::sort(drillIds.begin(),drillIds.end());
+            // F031: retain every original mixed-10K ask() timer sample's per-request maximum.
+            // This observes the existing gate, not the unmeasured time between asks.
+            const bool f031=count==10000;
+            bool f031Warm=false;
+            QJsonArray f031PreRequests,f031WarmRequests;
+            const auto f031Digest=[&] {
+                QFile f(file);QCryptographicHash hash(QCryptographicHash::Sha256);
+                if(!f.open(QIODevice::ReadOnly) || !hash.addData(&f))return QByteArray();
+                return hash.result().toHex();
+            };
+            const auto f031Before=f031?f031Digest():QByteArray();
+            if(f031 && f031Before.size()!=64)return 1;
             const auto ask=[&](const QString &kind,int parent,int first,QJsonArray &page,
                                qint64 &ms,qint64 &queryGap)->bool {
                 const int index=category->findData(kind);
@@ -820,17 +832,30 @@ static int runF011LargeArtworkSelftest(const QString &nativeBinary) {
                 category->setCurrentIndex(index);
                 parentIndex->setValue(parent);offset->setValue(first);
                 if(!query->isEnabled())return false;
+                const int actualParent=parentIndex->value(),actualOffset=offset->value();
+                if(f031 && f031PreRequests.size()+f031WarmRequests.size()>=256)return false;
                 QElapsedTimer timer;timer.start();
                 QEventLoop loop;QTimer poll;poll.setTimerType(Qt::PreciseTimer);poll.setInterval(5);
-                qint64 previous=0;
+                qint64 previous=0,requestGap=0;
                 QObject::connect(&poll,&QTimer::timeout,&loop,[&] {
                     const auto now=timer.elapsed();
-                    queryGap=qMax(queryGap,now-previous);previous=now;
+                    requestGap=qMax(requestGap,now-previous);previous=now;
                     if(query->isEnabled() || now>60000)loop.quit();
                 });
                 poll.start();query->click();
                 if(!query->isEnabled())loop.exec();
                 poll.stop();ms=timer.elapsed();
+                // Preserve the original cumulative maximum exactly, including pre-warm asks.
+                queryGap=qMax(queryGap,requestGap);
+                if(f031) {
+                    auto &requests=f031Warm?f031WarmRequests:f031PreRequests;
+                    requests.append(QJsonObject{
+                        {"phase",f031Warm?"warm":"pre_warm"},
+                        {"sequence",f031PreRequests.size()+f031WarmRequests.size()+1},
+                        {"category",kind},{"parent_index",actualParent},{"offset",actualOffset},
+                        {"max_gap_ms",requestGap},{"elapsed_ms",ms},
+                        {"worker_pid",QString::number(inspector->inspectionWorkerPidForTest())}});
+                }
                 page=QJsonDocument::fromJson(raw->toPlainText().toUtf8()).array();
                 const bool valid=query->isEnabled() && status->text().startsWith("Native snapshot /") &&
                     !page.isEmpty() && inspector->inspectionWorkerPidForTest()==initialPid;
@@ -1500,6 +1525,9 @@ static int runF011LargeArtworkSelftest(const QString &nativeBinary) {
             if(front<0)return 1;
             const int repeats=100;
             QVector<qint64> times;QJsonArray observations;
+            const qint64 f031PreMax=queryGap;
+            qint64 f031WarmMax=0;
+            f031Warm=true;
             qint64 maxGap=queryGap,maxWorker=0,maxQt=0,maxBytes=0;
             for(int i=0;i<repeats;++i) {
                 const int mode=i%6;
@@ -1588,6 +1616,7 @@ static int runF011LargeArtworkSelftest(const QString &nativeBinary) {
                 if(queryGap>100)
                     qWarning().noquote()<<"F013 mixed warm GUI gap"<<count<<i<<kind<<queryGap<<ms
                         <<QJsonDocument(inspector->publicationTimingForTest()).toJson(QJsonDocument::Compact);
+                f031WarmMax=qMax(f031WarmMax,queryGap);
                 maxGap=qMax(maxGap,queryGap);maxBytes=qMax(maxBytes,qint64(bytes));
                 maxWorker=qMax(maxWorker,workerSample);maxQt=qMax(maxQt,qtSample);
                 times.append(ms);observations.append(ms);
@@ -1606,6 +1635,36 @@ static int runF011LargeArtworkSelftest(const QString &nativeBinary) {
                 {"native_loads",openSession.value("native_loads")},{"exact_oracle",true},
                 {"physical_si","NOT_RUN"}};
             qInfo().noquote()<<QJsonDocument(perf).toJson(QJsonDocument::Compact);
+            if(f031) {
+                // Earliest request wins ties. Raw per-request observations permit independent recomputation.
+                const auto maximumRequest=[](const QJsonArray &requests) {
+                    QJsonObject best;
+                    qint64 maximum=-1;
+                    for(const auto &entry:requests) {
+                        const auto record=entry.toObject();
+                        const auto value=record.value("max_gap_ms").toInteger(-1);
+                        if(value>maximum){maximum=value;best=record;}
+                    }
+                    return best;
+                };
+                const auto prePeak=maximumRequest(f031PreRequests);
+                const auto warmPeak=maximumRequest(f031WarmRequests);
+                const auto after=f031Digest();
+                f031Evidence=QJsonObject{{"fixture_count",count},
+                    {"source_sha",qEnvironmentVariable("BOARDSI_SOURCE_HEAD_SHA")},
+                    {"pre_warm_requests",f031PreRequests},{"warm_requests",f031WarmRequests},
+                    {"pre_warm_max_gap_ms",f031PreMax},{"warm_max_gap_ms",f031WarmMax},
+                    {"combined_max_gap_ms",maxGap},{"pre_warm_peak",prePeak},{"warm_peak",warmPeak},
+                    {"sha_before",QString::fromLatin1(f031Before)},{"sha_after",QString::fromLatin1(after)},
+                    {"worker_pid",QString::number(initialPid)}};
+                // Emit before the inherited gate can return early; never manufacture a success receipt.
+                qInfo().noquote()<<"F031 mixed 10K timing evidence"
+                    <<QJsonDocument(f031Evidence).toJson(QJsonDocument::Compact);
+                if(f031PreRequests.size()!=9 || f031WarmRequests.size()!=repeats ||
+                   prePeak.value("max_gap_ms").toInteger(-1)!=f031PreMax ||
+                   warmPeak.value("max_gap_ms").toInteger(-1)!=f031WarmMax ||
+                   maxGap!=qMax(f031PreMax,f031WarmMax) || after!=f031Before)return 1;
+            }
             if(p95>limit || (count==100000 && maximum>1000) || maxGap>100 ||
                 gap>100 || maxWorker>1073741824 || maxQt>1073741824) {
                 qWarning().noquote()<<"F013 mixed performance gate failed"<<count
@@ -3092,6 +3151,7 @@ static int runF011LargeArtworkSelftest(const QString &nativeBinary) {
         {"f025_state",f025State},{"f026_state",f026State},{"f027_state",f027State},{"f027_evidence",f027Evidence},{"f028_state",f028State},{"f028_evidence",f028Evidence},
         {"f029_state",f029State},{"f029_evidence",f029Evidence},
         {"f030_state",f030State},{"f030_evidence",f030Evidence},
+        {"f031_evidence",f031Evidence},
         {"physical_si","NOT_RUN"}};
     QSaveFile proof("qt-f011-qualification.json");
     const auto encoded=QJsonDocument(evidence).toJson(QJsonDocument::Indented);

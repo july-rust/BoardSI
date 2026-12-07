@@ -5,6 +5,116 @@ import sys
 from pathlib import Path
 
 
+def verify_f031(evidence, mixed, source_sha):
+    """Recompute phase maxima from the actual per-request observations."""
+    assert evidence["source_sha"] == source_sha
+    assert evidence["fixture_count"] == mixed["count"] == 10000
+    assert mixed["exact_oracle"] is True
+    pid = evidence["worker_pid"]
+    assert isinstance(pid, str) and pid.isascii() and pid.isdigit()
+    assert int(pid) == mixed["session_pid"] > 0
+    for key in ("sha_before", "sha_after"):
+        digest = evidence[key]
+        assert isinstance(digest, str) and len(digest) == 64
+        assert all(c in "0123456789abcdef" for c in digest)
+    assert evidence["sha_before"] == evidence["sha_after"]
+    pre, warm = evidence["pre_warm_requests"], evidence["warm_requests"]
+    assert isinstance(pre, list) and isinstance(warm, list)
+    assert len(pre) == 9 and len(warm) == mixed["samples"] == 100
+    assert pre[0]["category"] == "nets" and pre[-1]["category"] == "layers"
+    assert all(r["category"] == "net-members:" for r in pre[1:-1])
+    # The fixed 10K fixture's first member page is all traces; the first
+    # via page at offset 5000 is mandatory, not an optional measurement.
+    assert [r["offset"] for r in pre] == [0, 0, 5000, 128, 128, 128, 128, 128, 0]
+    assert pre[0]["parent_index"] == pre[-1]["parent_index"] == 0
+    assert all(r["parent_index"] == pre[1]["parent_index"] for r in pre[1:-1])
+    keys = {"phase", "sequence", "category", "parent_index", "offset",
+            "max_gap_ms", "elapsed_ms", "worker_pid"}
+    for i, r in enumerate(pre + warm, 1):
+        assert set(r) == keys
+        assert r["phase"] == ("pre_warm" if i <= len(pre) else "warm")
+        assert type(r["sequence"]) is int and r["sequence"] == i
+        assert r["worker_pid"] == pid
+        assert all(type(r[k]) is int and r[k] >= 0 for k in
+                   ("parent_index", "offset", "max_gap_ms", "elapsed_ms"))
+        assert r["max_gap_ms"] <= r["elapsed_ms"]
+    assert [r["elapsed_ms"] for r in warm] == mixed["warm_ms"]
+    kinds = ("traces", "vias", "drills", "trace-points:", "net-members:", "layer-members:")
+    for i, r in enumerate(warm):
+        mode = i % 6
+        size = 10000 if mode == 4 else 5000
+        first = (0, size // 2, size - 1)[i // 6 % 3]
+        assert r["category"] == kinds[mode]
+        assert r["offset"] == (1 if mode == 3 else first)
+        if mode == 3:
+            assert r["parent_index"] == first
+        elif mode in (0, 1, 2):
+            assert r["parent_index"] == 0
+        elif mode == 4:
+            assert r["parent_index"] == pre[1]["parent_index"]
+        else:
+            assert r["parent_index"] == warm[5]["parent_index"]
+    # Python max returns the first maximum, matching the declared tie policy.
+    for phase, requests in (("pre_warm", pre), ("warm", warm)):
+        peak = max(requests, key=lambda r: r["max_gap_ms"])
+        measured = evidence[phase + "_max_gap_ms"]
+        assert type(measured) is int and measured == peak["max_gap_ms"]
+        assert evidence[phase + "_peak"] == peak
+    combined = evidence["combined_max_gap_ms"]
+    assert type(combined) is int
+    assert combined == max(evidence["pre_warm_max_gap_ms"], evidence["warm_max_gap_ms"])
+    assert combined == mixed["max_timer_gap_ms"] <= 100
+
+
+def verify_f031_negative_cases(evidence, mixed, source_sha):
+    """Mutate copies only; these are verifier tests, not native receipts."""
+    from copy import deepcopy
+
+    def wrong_max(e):
+        e["combined_max_gap_ms"] += 1
+
+    def missing_request_field(e):
+        del e["warm_requests"][0]["category"]
+
+    def invalid_measurement(e):
+        e["pre_warm_requests"][0]["max_gap_ms"] = -1
+
+    def over_gate(e):
+        r = e["pre_warm_requests"][0]
+        r["max_gap_ms"] = 101
+        r["elapsed_ms"] = max(101, r["elapsed_ms"])
+        e["pre_warm_max_gap_ms"] = 101
+        e["pre_warm_peak"] = dict(r)
+        e["combined_max_gap_ms"] = 101
+
+    def wrong_peak(e):
+        e["warm_peak"]["sequence"] += 1
+
+    def missing_via_request(e):
+        # Remove the mandatory request and repair the sequence and maxima,
+        # so only the incomplete schedule itself can cause rejection.
+        del e["pre_warm_requests"][2]
+        for i, r in enumerate(e["pre_warm_requests"] + e["warm_requests"], 1):
+            r["sequence"] = i
+        for phase in ("pre_warm", "warm"):
+            peak = max(e[phase + "_requests"], key=lambda r: r["max_gap_ms"])
+            e[phase + "_peak"] = dict(peak)
+            e[phase + "_max_gap_ms"] = peak["max_gap_ms"]
+        e["combined_max_gap_ms"] = max(e["pre_warm_max_gap_ms"], e["warm_max_gap_ms"])
+
+    for mutate in (wrong_max, missing_request_field, invalid_measurement, over_gate,
+                   wrong_peak, missing_via_request):
+        altered, baseline = deepcopy(evidence), deepcopy(mixed)
+        mutate(altered)
+        if mutate in (over_gate, missing_via_request):
+            baseline["max_timer_gap_ms"] = altered["combined_max_gap_ms"]
+        try:
+            verify_f031(altered, baseline, source_sha)
+        except (AssertionError, KeyError):
+            continue
+        raise AssertionError(f"F031 verifier accepted {mutate.__name__}")
+
+
 def main() -> None:
     data = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
     assert data["schema"] == "boardsi-f011-qualification-v1", data
@@ -375,6 +485,9 @@ def main() -> None:
             assert case["reason"].startswith("Net Search /") and case["fresh_exact_member_oracle"] is True, case
         else:
             assert case["reason"] == "Inspection selection cleared", case
+    verify_f031(data["f031_evidence"], mixed[0], data["source_sha"])
+    verify_f031_negative_cases(data["f031_evidence"], mixed[0], data["source_sha"])
+    print("F031 actual mixed 10K phase maxima, request attribution and six verifier negatives verified")
     print("F030 actual Native cancelled Net Member page receipt verified")
     print("F029 actual Native cancelled Net Search page receipt verified")
     print("F028 actual Native cancelled Highlight compact receipt verified")
