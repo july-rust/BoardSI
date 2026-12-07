@@ -22,3 +22,7 @@ Each request records phase, sequence, category, parent/offset, local maximum, el
 | Q06 | Protected squash, exact-main receipts, same-PR final acceptance | PENDING |
 
 F030 checklist reconciled. Baseline runtime NOT_RUN; root cause/permanent remediation NOT_VERIFIED; physical SI NOT_RUN; Linux provisional; #46/EB-02 OPEN. Final authoritative receipt belongs on the same PR; no recursive docs-only PR.
+
+## Final acceptance (reconciled in F032)
+
+[PR #708 final receipt](https://github.com/july-rust/BoardSI/pull/708#issuecomment-7469901466): Q01–Q06 PASS, final head `3d64cef8091d2f4222a3d5341e3d7892bdd12e04`, 14/14 PR workflows, main `567a5be70e4217f7ed9be9f3e6c07f5b1a6fa8a6` 12/12 push workflows, 4/4 actual Qt receipts, Codex zero final findings. Main pre-warm/warm: Windows x64 92/10, ARM64 86/8, macOS ARM64 57/14, Linux offscreen 80/8 ms. All 12 observed peaks at pre-warm request 3, parent 0, offset 5000. Initial F005 main Windows staging-marker failure preserved; one exact-SHA retry PASS, cause NOT_VERIFIED. #46/EB-02 OPEN, physical SI NOT_RUN. F031 100% COMPLETE (diagnostic scope).

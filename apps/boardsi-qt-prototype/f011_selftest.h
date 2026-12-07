@@ -223,7 +223,7 @@ static int runF011LargeArtworkSelftest(const QString &nativeBinary) {
     QJsonObject f022Return;
     QJsonArray f023Cases, f023Boundaries, f024Boundaries, f024Large;
     QJsonObject f024Negative, f025State, f026State, f027State, f027Evidence, f028State, f028Evidence;
-    QJsonObject f029State, f029Evidence, f030State, f030Evidence, f031Evidence;
+    QJsonObject f029State, f029Evidence, f030State, f030Evidence, f031Evidence, f032Evidence;
     QJsonObject f023Negative;
     QJsonObject inspectionLifecycle;
     qint64 workerRss=-1;
@@ -837,14 +837,36 @@ static int runF011LargeArtworkSelftest(const QString &nativeBinary) {
                 QElapsedTimer timer;timer.start();
                 QEventLoop loop;QTimer poll;poll.setTimerType(Qt::PreciseTimer);poll.setInterval(5);
                 qint64 previous=0,requestGap=0;
+                const bool f032=f031 && !f031Warm && f031PreRequests.size()==2;
+                QJsonArray f032Callbacks;
+                bool f032CallbackOverflow=false;
+                if(f032)inspector->beginF032ForTest(timer);
                 QObject::connect(&poll,&QTimer::timeout,&loop,[&] {
                     const auto now=timer.elapsed();
                     requestGap=qMax(requestGap,now-previous);previous=now;
+                    if(f032) {
+                        if(f032Callbacks.size()<4096)f032Callbacks.append(now);
+                        else f032CallbackOverflow=true;
+                    }
                     if(query->isEnabled() || now>60000)loop.quit();
                 });
                 poll.start();query->click();
                 if(!query->isEnabled())loop.exec();
                 poll.stop();ms=timer.elapsed();
+                if(f032) {
+                    f032Evidence=inspector->endF032ForTest();
+                    f032Evidence["callbacks_ms"]=f032Callbacks;
+                    f032Evidence["callback_overflow"]=f032CallbackOverflow;
+                    f032Evidence["elapsed_ms"]=ms;
+                    f032Evidence["max_gap_ms"]=requestGap;
+                    f032Evidence["sequence"]=3;
+                    f032Evidence["parent_index"]=actualParent;
+                    f032Evidence["offset"]=actualOffset;
+                    f032Evidence["category"]=kind;
+                    f032Evidence["source_sha"]=qEnvironmentVariable("BOARDSI_SOURCE_HEAD_SHA");
+                    f032Evidence["worker_pid"]=QString::number(inspector->inspectionWorkerPidForTest());
+                    f032Evidence["sha_before"]=QString::fromLatin1(f031Before);
+                }
                 // Preserve the original cumulative maximum exactly, including pre-warm asks.
                 queryGap=qMax(queryGap,requestGap);
                 if(f031) {
@@ -1658,6 +1680,9 @@ static int runF011LargeArtworkSelftest(const QString &nativeBinary) {
                     {"sha_before",QString::fromLatin1(f031Before)},{"sha_after",QString::fromLatin1(after)},
                     {"worker_pid",QString::number(initialPid)}};
                 // Emit before the inherited gate can return early; never manufacture a success receipt.
+                f032Evidence["sha_after"]=QString::fromLatin1(after);
+                qInfo().noquote()<<"F032 target page timing evidence"
+                    <<QJsonDocument(f032Evidence).toJson(QJsonDocument::Compact);
                 qInfo().noquote()<<"F031 mixed 10K timing evidence"
                     <<QJsonDocument(f031Evidence).toJson(QJsonDocument::Compact);
                 if(f031PreRequests.size()!=9 || f031WarmRequests.size()!=repeats ||
@@ -3151,7 +3176,7 @@ static int runF011LargeArtworkSelftest(const QString &nativeBinary) {
         {"f025_state",f025State},{"f026_state",f026State},{"f027_state",f027State},{"f027_evidence",f027Evidence},{"f028_state",f028State},{"f028_evidence",f028Evidence},
         {"f029_state",f029State},{"f029_evidence",f029Evidence},
         {"f030_state",f030State},{"f030_evidence",f030Evidence},
-        {"f031_evidence",f031Evidence},
+        {"f031_evidence",f031Evidence},{"f032_evidence",f032Evidence},
         {"physical_si","NOT_RUN"}};
     QSaveFile proof("qt-f011-qualification.json");
     const auto encoded=QJsonDocument(evidence).toJson(QJsonDocument::Indented);

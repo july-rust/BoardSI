@@ -43,6 +43,16 @@ class F012Inspector final : public QWidget {
     qint64 maxPublicationSliceMs_=0, publicationPrepareMs_=0;
     int publicationSlices_=0;
 #ifdef BOARDSI_RUNTIME_TEST
+    // F032: opt-in, bounded, request-local trace; absent in product builds.
+    bool f032Active_=false, f032Overflow_=false;
+    QElapsedTimer f032Clock_;
+    QJsonArray f032Events_;
+    QJsonObject f032Identity_;
+    void f032Mark(const char *name) {
+        if(!f032Active_)return;
+        if(f032Events_.size()>=4096){f032Overflow_=true;return;}
+        f032Events_.append(QJsonObject{{"event",QString::fromLatin1(name)},{"ms",f032Clock_.elapsed()}});
+    }
     bool holdPublicationForTest_=false;
     std::function<void()> afterHighlightBatchForTest_;
     int cancelledHighlightFaultForTest_=0;
@@ -493,6 +503,9 @@ class F012Inspector final : public QWidget {
     }
     void publishDetails(const QJsonArray &rows,const QString &finalStatus) {
         BOARDSI_F019_SCOPE("inspector_prepare");
+#ifdef BOARDSI_RUNTIME_TEST
+        f032Mark("prepare_begin");
+#endif
         // The receipt is already fully validated. Keep controls busy until
         // the entire exact page and its tree are installed. Neither a partial
         // page nor a superseded generation may become a completed result.
@@ -508,6 +521,9 @@ class F012Inspector final : public QWidget {
         fields_->setEnabled(false);details_->setEnabled(false);
         publicationPrepareMs_=clock.elapsed();
         publicationTimer_.start(1);
+#ifdef BOARDSI_RUNTIME_TEST
+        f032Mark("prepare_end");
+#endif
     }
     void publishSlice() {
         BOARDSI_F019_SCOPE("inspector_publish");
@@ -517,6 +533,9 @@ class F012Inspector final : public QWidget {
             status_->setText("Search input changed / submit Net Search");
             controls();return;
         }
+#ifdef BOARDSI_RUNTIME_TEST
+        f032Mark("slice_begin");
+#endif
         QElapsedTimer clock;clock.start();
         const auto end=qMin(publicationRow_+qsizetype(16),publicationRows_.size());
         while(publicationRow_<end) {
@@ -553,7 +572,11 @@ class F012Inspector final : public QWidget {
             #ifdef BOARDSI_RUNTIME_TEST
             if(holdPublicationForTest_)return;
             #endif
-            publicationTimer_.start(1);return;
+            publicationTimer_.start(1);
+#ifdef BOARDSI_RUNTIME_TEST
+        f032Mark("slice_end");
+#endif
+            return;
         }
 #ifdef BOARDSI_RUNTIME_TEST
         // Permit deterministic timeout/cancel on a real return publication, even a one-row page.
@@ -594,6 +617,12 @@ class F012Inspector final : public QWidget {
         status_->setText(publicationStatus_);publicationStatus_.clear();
         controls();
         maxPublicationSliceMs_=qMax(maxPublicationSliceMs_,clock.elapsed());
+#ifdef BOARDSI_RUNTIME_TEST
+        f032Mark("slice_end");
+#endif
+#ifdef BOARDSI_RUNTIME_TEST
+        f032Mark("publication_complete");
+#endif
     }
     void searchInputsChanged() {
         // A draft edit never clears a completed visual checkpoint. An unfinished
@@ -698,6 +727,14 @@ class F012Inspector final : public QWidget {
         worker_->start(binary_,{"inspect-session",path_,digest_,document_,session_,generation_});
     }
     void sendPage() {
+#ifdef BOARDSI_RUNTIME_TEST
+        if(f032Active_) {
+            f032Identity_=QJsonObject{{"request",request_},{"category",category_},
+                {"offset",offset_},{"worker_pid",QString::number(worker_->processId())},
+                {"sha256",digest_}};
+            f032Mark("send_begin");
+        }
+#endif
         QJsonObject frame{{"protocol","BSI_NATIVE_SESSION_V1"},{"session",session_},
                           {"document",document_},{"generation",generation_},{"sha256",digest_},{"request",request_},{"action","query"},
                           {"category",category_},{"offset",offset_},
@@ -726,11 +763,15 @@ class F012Inspector final : public QWidget {
             failSession("FAILED / inspection request limit or write");return;
         }
 #ifdef BOARDSI_RUNTIME_TEST
+        f032Mark("send_end");
         if(category_=="net-search")++searchDispatchesForTest_;
 #endif
     }
     void collect() {
         BOARDSI_F019_SCOPE("inspector_collect");
+#ifdef BOARDSI_RUNTIME_TEST
+        f032Mark("collect_begin");
+#endif
         const auto chunk=worker_->readAllStandardOutput();
         if(stopping_)return;
         if(chunk.size()>=60000-output_.size()) {
@@ -738,10 +779,21 @@ class F012Inspector final : public QWidget {
         }
         output_+=chunk;
         const auto newline=output_.indexOf('\n');
-        if(newline<0)return;
+        if(newline<0) {
+#ifdef BOARDSI_RUNTIME_TEST
+        f032Mark("collect_end");
+#endif
+            return;
+        }
         if(newline!=output_.size()-1 || !completing_ || publishing_) {
             failSession("FAILED / unexpected inspection frame");return;
         }
+#ifdef BOARDSI_RUNTIME_TEST
+        f032Mark("collect_end");
+#endif
+#ifdef BOARDSI_RUNTIME_TEST
+        f032Mark("parse_begin");
+#endif
         lastBytes_=output_.size();
         QJsonParseError error;
         const auto doc=QJsonDocument::fromJson(output_,&error);
@@ -750,6 +802,9 @@ class F012Inspector final : public QWidget {
             failSession("FAILED / inspection JSON");return;
         }
         const auto obj=doc.object();
+#ifdef BOARDSI_RUNTIME_TEST
+        f032Mark("parse_end");
+#endif
         if(!ready_) {
             if(obj.value("protocol")!="BSI_NATIVE_SESSION_V1" ||
                obj.value("action")!="ready" || obj.value("session")!=session_ ||
@@ -841,6 +896,9 @@ class F012Inspector final : public QWidget {
     }
     void startPage(int offset,const QJsonObject &selection=QJsonObject()) {
         if(path_.isEmpty() || changed_ || suspended_ || completing_ || stopping_)return;
+#ifdef BOARDSI_RUNTIME_TEST
+        f032Mark("request_begin");
+#endif
         output_.clear();
         offset_=offset;
         selection_=selection;
@@ -885,6 +943,9 @@ class F012Inspector final : public QWidget {
         controls();
     }
     void finishPage(const QJsonObject &result) {
+#ifdef BOARDSI_RUNTIME_TEST
+        f032Mark("validate_begin");
+#endif
         completing_=false;
         const bool accepted=valid_;
         valid_=false;
@@ -1143,6 +1204,17 @@ class F012Inspector final : public QWidget {
         const QString label=category_=="net-search" ?
             QString("Net Search / %1–%2 of %3 stored names / physical SI NOT_RUN") :
             QString("Native snapshot / %1–%2 of %3 / physical SI NOT_RUN");
+#ifdef BOARDSI_RUNTIME_TEST
+        if(f032Active_) {
+            f032Identity_["response_request"]=result.value("request");
+            f032Identity_["response_category"]=result.value("category");
+            f032Identity_["response_offset"]=result.value("offset");
+            f032Identity_["response_sha256"]=result.value("sha256");
+            f032Identity_["rows"]=size;
+            f032Identity_["response_bytes"]=lastBytes_;
+            f032Mark("validate_end");
+        }
+#endif
         publishDetails(rows.toArray(),label.arg(size?offset_+1:offset_).arg(end).arg(total));
         controls();
     }
@@ -1522,6 +1594,15 @@ public:
     qint64 inspectionWorkerPidForTest() const {return worker_->processId();}
     qsizetype inspectionBytesForTest() const {return lastBytes_;}
 #ifdef BOARDSI_RUNTIME_TEST
+    void beginF032ForTest(const QElapsedTimer &clock) {
+        f032Clock_=clock;f032Active_=true;f032Overflow_=false;
+        f032Events_=QJsonArray();f032Identity_=QJsonObject();
+    }
+    QJsonObject endF032ForTest() {
+        f032Active_=false;
+        return {{"identity",f032Identity_},{"events",f032Events_},{"overflow",f032Overflow_},
+                {"publication",publicationTimingForTest()}};
+    }
     QJsonObject publicationTimingForTest() const {
         return {{"prepare_ms",publicationPrepareMs_},{"max_slice_ms",maxPublicationSliceMs_},
                 {"slices",publicationSlices_}};

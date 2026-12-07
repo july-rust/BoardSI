@@ -115,6 +115,109 @@ def verify_f031_negative_cases(evidence, mixed, source_sha):
         raise AssertionError(f"F031 verifier accepted {mutate.__name__}")
 
 
+def verify_f032(e, f031, source_sha):
+    """Compare GUI-clock observations only; overlap is not proof of causation."""
+    target = f031["pre_warm_requests"][2]
+    assert e["source_sha"] == f031["source_sha"] == source_sha
+    for key in ("sequence", "category", "parent_index", "offset",
+                "worker_pid", "elapsed_ms", "max_gap_ms"):
+        assert e[key] == target[key]
+    assert (e["sequence"], e["category"], e["parent_index"], e["offset"]) == (3, "net-members:", 0, 5000)
+    assert e["sha_before"] == e["sha_after"] == f031["sha_before"] == f031["sha_after"]
+    assert e["overflow"] is False and e["callback_overflow"] is False
+    identity = e["identity"]
+    request = identity["request"]
+    assert isinstance(request, str) and len(request) == 32
+    assert all(c in "0123456789abcdef" for c in request)
+    assert request == identity["response_request"]
+    assert identity["category"] == identity["response_category"] == "net-members:0"
+    assert identity["offset"] == identity["response_offset"] == 5000
+    assert identity["worker_pid"] == e["worker_pid"]
+    assert identity["sha256"] == identity["response_sha256"] == e["sha_before"]
+    assert type(identity["rows"]) is int and identity["rows"] > 0
+    assert type(identity["response_bytes"]) is int and 0 < identity["response_bytes"] < 60000
+    elapsed = e["elapsed_ms"]
+    callbacks = e["callbacks_ms"]
+    assert isinstance(callbacks, list) and 0 < len(callbacks) <= 4096
+    assert all(type(t) is int and 0 <= t <= elapsed for t in callbacks)
+    assert callbacks == sorted(callbacks)
+    gaps = list(zip([0] + callbacks[:-1], callbacks))
+    peak = max(gaps, key=lambda pair: pair[1] - pair[0])
+    assert peak[1] - peak[0] == e["max_gap_ms"]
+    events = e["events"]
+    assert isinstance(events, list) and 0 < len(events) <= 4096
+    assert all(set(v) == {"event", "ms"} and type(v["ms"]) is int
+               and 0 <= v["ms"] <= elapsed for v in events)
+    times = [v["ms"] for v in events]
+    assert times == sorted(times)
+    names = [v["event"] for v in events]
+    assert names[:3] == ["request_begin", "send_begin", "send_end"]
+    spans = [("request_setup", times[0], times[1]), ("send", times[1], times[2])]
+    i = 3
+
+    def pair(name):
+        nonlocal i
+        assert names[i:i + 2] == [name + "_begin", name + "_end"]
+        spans.append((name, times[i], times[i + 1]))
+        i += 2
+
+    first_collect = times[i]
+    while i < len(names) and names[i] == "collect_begin":
+        pair("collect")
+    assert i > 3
+    pair("parse")
+    pair("validate")
+    pair("prepare")
+    slices = 0
+    while i < len(names) and names[i] == "slice_begin":
+        pair("slice")
+        slices += 1
+    assert slices > 0 and names[i:] == ["publication_complete"]
+    assert times[-1] <= callbacks[-1]
+    publication = e["publication"]
+    assert type(publication["slices"]) is int and publication["slices"] == slices
+    for field in ("prepare_ms", "max_slice_ms"):
+        assert type(publication[field]) is int and 0 <= publication[field] <= elapsed
+    # Existing inner clocks are distinct elapsed counters, not exact endpoints.
+    assert publication["prepare_ms"] <= next(b-a for n,a,b in spans if n == "prepare") + 1
+    assert publication["max_slice_ms"] <= max(b-a for n,a,b in spans if n == "slice") + 1
+    overlap = {}
+    for name, a, b in spans:
+        overlap[name] = overlap.get(name, 0) + max(0, min(b, peak[1]) - max(a, peak[0]))
+    assert sum(overlap.values()) <= peak[1] - peak[0]
+    return {"target_gap_ms": e["max_gap_ms"], "peak_interval_ms": list(peak),
+            "send_to_first_collect_ms": first_collect-times[2],
+            "collect_ms": sum(b-a for n,a,b in spans if n == "collect"),
+            "parse_ms": sum(b-a for n,a,b in spans if n == "parse"),
+            "validate_ms": sum(b-a for n,a,b in spans if n == "validate"),
+            "prepare_ms": publication["prepare_ms"],
+            "max_slice_ms": publication["max_slice_ms"], "slices": slices,
+            "overlap_ms": overlap, "unattributed_peak_ms": peak[1]-peak[0]-sum(overlap.values()),
+            "worker_execution_ms": "NOT MEASURED", "root_cause": "NOT VERIFIED"}
+
+
+def verify_f032_negative_cases(e, f031, source_sha):
+    from copy import deepcopy
+    mutations = (
+        ("wrong request", lambda a: a["identity"].update(response_request="0"*32)),
+        ("negative timestamp", lambda a: a["events"][0].update(ms=-1)),
+        ("missing slice", lambda a: a["events"].pop(next(i for i,v in enumerate(a["events"]) if v["event"] == "slice_begin"))),
+        ("wrong gap", lambda a: a.update(max_gap_ms=a["max_gap_ms"]+1)),
+        ("wrong source", lambda a: a.update(source_sha="0"*40)),
+        ("wrong pid", lambda a: a["identity"].update(worker_pid="0")),
+        ("wrong digest", lambda a: a.update(sha_after="0"*64)),
+        ("missing callbacks", lambda a: a.update(callbacks_ms=[])),
+    )
+    for label, mutate in mutations:
+        altered = deepcopy(e)
+        mutate(altered)
+        try:
+            verify_f032(altered, f031, source_sha)
+        except (AssertionError, KeyError, IndexError, TypeError):
+            continue
+        raise AssertionError("F032 verifier accepted " + label)
+
+
 def main() -> None:
     data = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
     assert data["schema"] == "boardsi-f011-qualification-v1", data
@@ -487,6 +590,9 @@ def main() -> None:
             assert case["reason"] == "Inspection selection cleared", case
     verify_f031(data["f031_evidence"], mixed[0], data["source_sha"])
     verify_f031_negative_cases(data["f031_evidence"], mixed[0], data["source_sha"])
+    print("F032 target page timing:", json.dumps(verify_f032(data["f032_evidence"], data["f031_evidence"], data["source_sha"]), sort_keys=True))
+    verify_f032_negative_cases(data["f032_evidence"], data["f031_evidence"], data["source_sha"])
+    print("F032 independent verifier: eight negatives rejected")
     print("F031 actual mixed 10K phase maxima, request attribution and six verifier negatives verified")
     print("F030 actual Native cancelled Net Member page receipt verified")
     print("F029 actual Native cancelled Net Search page receipt verified")
