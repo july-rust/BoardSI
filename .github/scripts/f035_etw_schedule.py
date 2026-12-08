@@ -11,7 +11,7 @@ def analyse(header, rows, pid, tid, freq, start, end):
     assert header["kind"] == "header" and header["tid"] == tid
     assert header["clock"] == 1 and header["frequency"] == freq
     assert header["process_status"] == header["events_lost"] == header["buffers_lost"] == 0
-    assert header["unsupported"] == header["decode_errors"] == 0
+    assert header["unsupported"] == header["decode_errors"] == 0, "unsupported/decode errors: " + str((header["unsupported"], header["decode_errors"]))
     assert header["overflow"] is False and not header["mode"] & 2
     assert header["first_qpc"] < start < end < header["last_qpc"]
     assert header["switches"] > 0 and header["readies"] > 0
@@ -118,6 +118,8 @@ def main():
         lines=path.read_text(encoding="utf-8").splitlines()
         assert 1<len(lines)<=8193
         header,*rows=map(json.loads,lines)
+        report["header"]=header
+        report["retained_rows"]=len(rows)
         report=analyse(header,rows,pid,tid,freq,start,end)
         report.update(request=gui["identity"]["request"],fixture_sha=gui["sha_before"],
                       source_sha=gui["source_sha"],run=gui["f034"]["run"],
@@ -126,6 +128,8 @@ def main():
             subprocess.TimeoutExpired) as exc:
         report["error_type"]=type(exc).__name__
         report["detail"]=str(exc)
+        import traceback
+        report["failure_line"]=traceback.extract_tb(exc.__traceback__)[-1].lineno
     (directory/"target-scheduling-summary.json").write_text(json.dumps(report,indent=2),encoding="utf-8")
     print(json.dumps(report,indent=2))
     return 0 if report["status"]=="OBSERVED" else 1
