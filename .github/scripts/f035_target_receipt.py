@@ -53,6 +53,57 @@ def negatives(gui, dispatch):
             continue
         raise AssertionError("invalid dispatch receipt accepted")
 
+def verify_cpu(gui, cpu):
+    """Guest-accounted kernel/user time and cycle delta, not physical execution."""
+    assert set(cpu) == {"schema", "send_sampled", "ready_sampled", "send", "ready",
+                        "physical_execution", "native_completion"}
+    assert cpu["schema"] == "boardsi-f035-guest-thread-accounting-v1"
+    assert cpu["send_sampled"] is cpu["ready_sampled"] is True
+    assert cpu["physical_execution"] == cpu["native_completion"] == "NOT VERIFIED"
+    def number(v):
+        assert isinstance(v, str) and v.isascii() and v.isdigit()
+        n = int(v)
+        assert str(n) == v and 0 <= n <= 2**64-1
+        return n
+    samples = []
+    for name in ("send", "ready"):
+        sample = cpu[name]
+        assert set(sample) == {"before", "after", "tid", "creation_100ns",
+                               "kernel_100ns", "user_100ns", "cycles", "time_ok", "cycles_ok"}
+        assert sample["time_ok"] is sample["cycles_ok"] is True
+        samples.append({k:number(v) for k,v in sample.items() if k not in ("time_ok","cycles_ok")})
+    a,b=samples
+    tid=number(gui["f035_dispatch"]["gui_tid"])
+    assert 0 < tid <= 2**32-1 and a["tid"] == b["tid"] == tid
+    assert a["creation_100ns"] == b["creation_100ns"] > 0
+    m={r["event"]:number(r["tick"]) for r in gui["f034"]["marks"]}
+    freq=number(gui["f034"]["frequency"]); assert freq>0
+    assert 0 < a["before"] <= a["after"] <= m["send_begin"] <= m["ready_read"] <= b["before"] <= b["after"] <= m["first_collect"]
+    assert all(b[k]>=a[k] for k in ("kernel_100ns","user_100ns","cycles"))
+    dk=b["kernel_100ns"]-a["kernel_100ns"]
+    du=b["user_100ns"]-a["user_100ns"]
+    return {"guest_kernel_ms":dk/10000, "guest_user_ms":du/10000,
+            "guest_cpu_ms":(dk+du)/10000, "guest_cpu_cycles":b["cycles"]-a["cycles"],
+            "outer_wall_ms":(b["after"]-a["before"])*1000/freq,
+            "inner_wall_ms":(b["before"]-a["after"])*1000/freq,
+            "send_sample_us":(a["after"]-a["before"])*1e6/freq,
+            "ready_sample_us":(b["after"]-b["before"])*1e6/freq,
+            "physical_execution":"NOT VERIFIED", "native_completion":"NOT VERIFIED"}
+
+def cpu_negatives(gui, cpu):
+    for mutate in (lambda c:c["ready"].update(tid="0"),
+                   lambda c:c["ready"].update(creation_100ns="0"),
+                   lambda c:c["send"].update(time_ok=False),
+                   lambda c:c["ready"].update(before="0"),
+                   lambda c:c["ready"].pop("cycles")):
+        altered=copy.deepcopy(cpu)
+        mutate(altered)
+        try:
+            verify_cpu(gui,altered)
+        except (AssertionError,KeyError,TypeError,ValueError):
+            continue
+        raise AssertionError("invalid CPU observation accepted")
+
 def main():
     directory, sha = Path(sys.argv[1]), sys.argv[2]
     context = {k: os.environ[e] for k, e in (
@@ -70,12 +121,16 @@ def main():
             result.update(target_gap_ms=gui["max_gap_ms"], fixture_sha=gui["sha_before"],
                           combined_gap_ms=f031["combined_max_gap_ms"], raw_f034_negatives=6)
             if arm == "control":
-                assert "f035_dispatch" not in gui
+                assert "f035_dispatch" not in gui and "f035_cpu" not in gui
             else:
                 dispatch = gui["f035_dispatch"]
                 result.update(verify_dispatch(gui, dispatch))
                 negatives(gui, dispatch)
                 result["dispatch_negatives"] = 4
+                cpu=gui["f035_cpu"]
+                result["guest_cpu_accounting"]=verify_cpu(gui,cpu)
+                cpu_negatives(gui,cpu)
+                result["cpu_negatives"]=5
             result["receipt_status"] = "OBSERVED"
             report["arms"][arm] = result
         except (AssertionError, KeyError, IndexError, TypeError, ValueError, OSError) as exc:
