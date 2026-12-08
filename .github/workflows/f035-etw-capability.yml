@@ -29,13 +29,15 @@ jobs:
             job = $env:GITHUB_JOB
             runner = $env:RUNNER_NAME
             architecture = $env:RUNNER_ARCH
-            scope = 'synthetic pipe capability only; not F013 qualification'
+            scope = 'synthetic pipe and regular-file positive control; not F013 qualification'
             status = 'BLOCKED'
             root_cause = 'NOT VERIFIED'
             trace_started = $false
             trace_stopped = $false
             correlation = 'NOT VERIFIED'
           }
+          $control = Join-Path $env:RUNNER_TEMP ('boardsi-f035-file-' + [Guid]::NewGuid().ToString('N') + '.bin')
+          $r['control_name'] = [IO.Path]::GetFileName($control)
           $started = $false
           $server = $null
           $client = $null
@@ -65,7 +67,7 @@ jobs:
             # Capture creation as well as I/O: dispose the preflight handles, then recreate under the trace.
             $server.Dispose(); $server = $null
             $client.Dispose(); $client = $null
-            & $xperf -on PROC_THREAD+LOADER+CSWITCH+DISPATCHER+FILENAME+FILE_IO+FILE_IO_INIT -f $trace -MaxFile 128 -FileMode Circular *> (Join-Path $out 'start.txt')
+            & $xperf -on PROC_THREAD+LOADER+CSWITCH+DISPATCHER+DISK_IO+DISK_IO_INIT+FILENAME+FILE_IO+FILE_IO_INIT -f $trace -MaxFile 128 -FileMode Circular *> (Join-Path $out 'start.txt')
             if ($LASTEXITCODE -ne 0) { throw 'Kernel trace start failed' }
             $started = $true
             $r['trace_started'] = $true
@@ -87,6 +89,13 @@ jobs:
             if ($read.Result -ne $payload.Length -or [Convert]::ToHexString($buf) -ne [Convert]::ToHexString($payload)) { throw 'Synthetic payload mismatch or partial read' }
             $r['bytes'] = $read.Result
             $r['payload_sha256'] = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($payload)).ToLowerInvariant()
+            # Positive control uses the same trace and caller, but a real regular file.
+            $r['file_begin_qpc'] = [Diagnostics.Stopwatch]::GetTimestamp().ToString()
+            [IO.File]::WriteAllBytes($control,$payload)
+            $disk = [IO.File]::ReadAllBytes($control)
+            $r['file_end_qpc'] = [Diagnostics.Stopwatch]::GetTimestamp().ToString()
+            if ([Convert]::ToHexString($disk) -ne [Convert]::ToHexString($payload)) { throw 'Regular-file positive control mismatch' }
+            $r['file_control_bytes'] = $disk.Length
             $r['status'] = 'CAPTURE_PENDING'
           } catch {
             $r['error'] = $_.Exception.Message
@@ -110,6 +119,47 @@ jobs:
                 $r['cswitch_text_matches'] = @(Select-String -LiteralPath $dump -Pattern '^\s*(CSwitch|ContextSwitch)\b').Count
                 $r['readythread_text_matches'] = @(Select-String -LiteralPath $dump -Pattern '^\s*ReadyThread\b').Count
               }
+              if (Test-Path -LiteralPath $dump) {
+                $r['regular_file_text_matches'] = @(Select-String -LiteralPath $dump -SimpleMatch $r['control_name']).Count
+                # Inspect structured Windows event records, not just filename substrings.
+                # Preserve only this probe's own named-object records and schema/counts.
+                $counts = @{}
+                $owned = [Collections.Generic.List[object]]::new()
+                $eventErrors = 0
+                try {
+                  Get-WinEvent -Path $merged -Oldest -ErrorAction Stop | ForEach-Object {
+                    $ev = $_
+                    if ($ev.ProviderName -match 'File|Disk|Kernel' -or $ev.ProviderId -eq [Guid]'90cbdc39-4a3e-11d1-84f4-0000f80464e3') {
+                      $key = "$($ev.ProviderName)/$($ev.Id)/$($ev.Opcode)"
+                      if (-not $counts.ContainsKey($key)) { $counts[$key] = 0 }
+                      $counts[$key]++
+                      if ($ev.ProcessId -eq $PID -or $ev.ThreadId -eq $r['tid']) {
+                        try {
+                          [xml]$xml = $ev.ToXml()
+                          $fields = @($xml.Event.EventData.Data | ForEach-Object { [string]$_.Name })
+                          $values = @($ev.Properties | ForEach-Object { [string]$_.Value })
+                          $isPipe = @($values | Where-Object { $_.Contains($r['pipe_name']) }).Count -gt 0
+                          $isFile = @($values | Where-Object { $_.Contains($r['control_name']) }).Count -gt 0
+                          # Never publish unfiltered record values or system paths.
+                          if ($owned.Count -lt 128) {
+                            $owned.Add([ordered]@{provider=$ev.ProviderName; id=$ev.Id; opcode=$ev.Opcode; pid=$ev.ProcessId; tid=$ev.ThreadId; fields=$fields; value_count=$values.Count; pipe_match=$isPipe; file_match=$isFile})
+                          }
+                        } catch { $eventErrors++ }
+                      }
+                    }
+                  }
+                  $r['structured_reader'] = 'SUCCESS'
+                } catch {
+                  $r['structured_reader'] = 'FAIL'
+                  $r['structured_reader_error_type'] = $_.Exception.GetType().FullName
+                }
+                $r['structured_event_decode_errors'] = $eventErrors
+                $r['structured_owned_records'] = $owned.Count
+                $r['structured_pipe_matches'] = @($owned | Where-Object { $_.pipe_match }).Count
+                $r['structured_file_matches'] = @($owned | Where-Object { $_.file_match }).Count
+                $counts | ConvertTo-Json -Depth 3 | Set-Content -LiteralPath (Join-Path $out 'event-schema-counts.json') -Encoding utf8
+                ConvertTo-Json -InputObject @($owned.ToArray()) -Depth 5 | Set-Content -LiteralPath (Join-Path $out 'owned-event-schemas.json') -Encoding utf8
+              }
               if ($r['status'] -eq 'CAPTURE_PENDING' -and $r['stats_exit'] -eq 0 -and $r['dump_exit'] -eq 0) {
                 $r['status'] = 'CAPTURED_UNCORRELATED'
               } else { $r['status'] = 'BLOCKED' }
@@ -117,7 +167,7 @@ jobs:
             $r | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $out 'receipt.json') -Encoding utf8
             Get-Content -LiteralPath (Join-Path $out 'receipt.json')
             # System-wide ETL may contain unrelated runner metadata: only capability receipt/stats are retained.
-            Remove-Item -LiteralPath $trace,$merged,$dump -ErrorAction SilentlyContinue
+            Remove-Item -LiteralPath $trace,$merged,$dump,$control -ErrorAction SilentlyContinue
           }
           if ($r['status'] -ne 'CAPTURED_UNCORRELATED') { throw 'F035 ETW capability capture blocked; no F013 evidence claimed' }
       - name: Preserve capability evidence even on failure
