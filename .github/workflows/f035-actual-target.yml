@@ -124,6 +124,9 @@ jobs:
                 $meta['stats_exit'] = $LASTEXITCODE
                 python $scheduleVerify $out $decoder $merged
                 $meta['schedule_exit'] = $LASTEXITCODE
+                if (Test-Path (Join-Path $out 'target-scheduling-decoder.stderr')) {
+                  Get-Content (Join-Path $out 'target-scheduling-decoder.stderr')
+                }
               }
             }
             # Raw system-wide events may contain other runner metadata and addresses.
