@@ -86,8 +86,16 @@ def main():
     if failed:
         report["fixture_comparison"] = "NOT VERIFIED"
     else:
-        same_fixture = (report["arms"]["control"]["fixture_sha"] ==
-                        report["arms"]["diagnostic"]["fixture_sha"])
+        try:
+            meta = json.loads((directory / "run-meta.json").read_text(encoding="utf-8-sig"))
+            expected = meta["shared_fixture_sha"]
+            assert isinstance(expected, str) and len(expected) == 64
+            assert all(c in "0123456789abcdef" for c in expected)
+            same_fixture = (report["arms"]["control"]["fixture_sha"] ==
+                            report["arms"]["diagnostic"]["fixture_sha"] ==
+                            expected == meta["shared_fixture_after_sha"])
+        except (AssertionError, KeyError, TypeError, ValueError, OSError):
+            same_fixture = False
         report["fixture_comparison"] = "PASS" if same_fixture else "FAIL"
         if not same_fixture:
             failed = True
