@@ -82,8 +82,17 @@ def main():
             failed = True
             report["arms"][arm] = {"receipt_status": "NOT VERIFIED",
                                    "error_type": type(exc).__name__, "detail": str(exc)}
-    if not failed:
-        assert report["arms"]["control"]["fixture_sha"] == report["arms"]["diagnostic"]["fixture_sha"]
+    # Preserve valid individual observations even when strict A/B acceptance fails.
+    if failed:
+        report["fixture_comparison"] = "NOT VERIFIED"
+    else:
+        same_fixture = (report["arms"]["control"]["fixture_sha"] ==
+                        report["arms"]["diagnostic"]["fixture_sha"])
+        report["fixture_comparison"] = "PASS" if same_fixture else "FAIL"
+        if not same_fixture:
+            failed = True
+    report["matched_ab_accepted"] = not failed
+    report["native_completion"] = "NOT VERIFIED"
     (directory / "target-summary.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
     print(json.dumps(report, indent=2))
     return 1 if failed else 0
