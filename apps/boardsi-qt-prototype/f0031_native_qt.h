@@ -2,6 +2,11 @@
 // The backend owns the exact Canonical model; no Qt drawing is serialized as .bsi.
 #pragma once
 #include <QBrush>
+#include <QDialog>
+#include <QDialogButtonBox>
+#include <QFileDialog>
+#include <QFormLayout>
+#include <QLineEdit>
 #include <QComboBox>
 #include <QGraphicsItem>
 #include <QHash>
@@ -444,6 +449,7 @@ class F0031NativePanel final : public QWidget {
     QPushButton *artworkFit_;
     F012Inspector *inspector_=nullptr;
     QPushButton *inspectToggle_=nullptr;
+    QPushButton *materialEdit_=nullptr;
     QMetaObject::Connection inspectorPicking_;
     bool navigatingNetLayer_=false;
     bool inspectorSuspended_=false, artworkSuspended_=false;
@@ -472,6 +478,7 @@ class F0031NativePanel final : public QWidget {
             artworkLayer_->setEnabled(false);artworkFit_->setEnabled(false);
         }
         state_->setText(value);
+        if(materialEdit_)materialEdit_->setEnabled(!running_ && !readOnly_ && !loaded_.isEmpty());
         if(inspector_) {
             const bool resumed=inspectorSuspended_ && !running_;
             inspectorSuspended_=running_;
@@ -1318,6 +1325,12 @@ public:
         inspector_->setVisible(false);
         layout->addWidget(inspectToggle_);
         layout->addWidget(inspector_,2);
+        materialEdit_=new QPushButton("Edit selected dielectric Material / Save As",this);
+        materialEdit_->setObjectName("f036MaterialEdit");
+        materialEdit_->setEnabled(false);
+        materialEdit_->setToolTip("Inspect Materials and select a top-level row. Only a single-layer dielectric with Missing/Assumed Dk and Df is supported.");
+        layout->addWidget(materialEdit_);
+        connect(materialEdit_,&QPushButton::clicked,this,[this]{editMaterial();});
         connect(inspectToggle_,&QPushButton::toggled,inspector_,&QWidget::setVisible);
         connect(inspectToggle_,&QPushButton::toggled,this,[this](bool visible){
             if(!visible)inspector_->cancelSelection();
@@ -1456,6 +1469,50 @@ public:
             expectedDrillSha_=QString::fromLatin1(drillSha);
         }
         return started;
+    }
+    void editMaterial() {
+        if(running_ || readOnly_ || loaded_.isEmpty())return;
+        const auto row=inspector_->selectedMaterial();
+        if(row.isEmpty()) {
+            state("Select a current editable Material row in the Native Inspector");
+            return;
+        }
+        const auto path=loaded_, digest=acceptedDigest_;
+        QDialog dialog(this);
+        dialog.setWindowTitle("Dielectric Material / Save As");
+        auto *form=new QFormLayout(&dialog);
+        auto *name=new QLabel(row.value("name").toString(),&dialog);
+        name->setTextFormat(Qt::PlainText);
+        form->addRow("Material",name);
+        auto *dk=new QLineEdit(&dialog), *df=new QLineEdit(&dialog);
+        auto *document=new QLineEdit(&dialog), *revision=new QLineEdit(&dialog);
+        for(auto *edit:{dk,df,document,revision})edit->setMaxLength(512);
+        const auto prefill=[](QLineEdit *edit,const QJsonObject &property){
+            if(property.value("state")=="ASSUMED" && property.value("value").isDouble())
+                edit->setText(QString::number(property.value("value").toDouble(),'g',17));
+        };
+        prefill(dk,row.value("dk").toObject());prefill(df,row.value("df").toObject());
+        form->addRow("Dk (> 0)",dk);form->addRow("Df (>= 0)",df);
+        form->addRow("Source document",document);form->addRow("Source revision",revision);
+        auto *note=new QLabel("User assumption only; not measured or solver-qualified. Save to a new .bsi file.",&dialog);
+        note->setWordWrap(true);form->addRow(note);
+        auto *buttons=new QDialogButtonBox(QDialogButtonBox::Ok|QDialogButtonBox::Cancel,&dialog);
+        connect(buttons,&QDialogButtonBox::accepted,&dialog,&QDialog::accept);
+        connect(buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
+        form->addRow(buttons);
+        if(dialog.exec()!=QDialog::Accepted)return;
+        if(running_ || loaded_!=path || acceptedDigest_!=digest || inspector_->selectedMaterial()!=row)return;
+        auto target=QFileDialog::getSaveFileName(this,"Save edited Material as new Native file",QString(),"BoardSI (*.bsi)");
+        if(target.isEmpty())return;
+        if(!target.endsWith(".bsi"))target+=".bsi";
+        if(running_ || loaded_!=path || acceptedDigest_!=digest || inspector_->selectedMaterial()!=row)return;
+        if(QFileInfo::exists(target)) {
+            state("FAILED / F036 destination must be a new .bsi file");return;
+        }
+        const auto id=row.value("meta").toObject().value("id").toObject();
+        begin("save-material",target,{"save-material",path,target,digest,
+            QString::fromUtf8(QJsonDocument(id).toJson(QJsonDocument::Compact)),
+            dk->text().trimmed(),df->text().trimmed(),document->text().trimmed(),revision->text().trimmed()});
     }
     bool saveNative(const QString &target) {
         if(running_ || loaded_.isEmpty() || readOnly_) return false;
