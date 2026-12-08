@@ -7,6 +7,7 @@ mod f013_session;
 #[cfg(feature = "f0031-qualification")]
 mod f036_fixture;
 mod f036_material;
+mod f037_thickness;
 
 use boardsi_native::{
     canonical_semantics_equal, load, migrate_to_current, recover_owned_staging, save, save_guarded,
@@ -1005,6 +1006,7 @@ fn run() -> Result<Value, String> {
             Ok(response)
         }
         "save-material" if args.len() == 9 => f036_material::run(&args),
+        "save-layer-thickness" if args.len() == 8 => f037_thickness::run(&args),
         "save-loaded" if args.len() == 4 => {
             let source = arg_path(&args, 1)?;
             let target = arg_path(&args, 2)?;

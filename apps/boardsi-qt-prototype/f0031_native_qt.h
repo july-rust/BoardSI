@@ -449,9 +449,9 @@ class F0031NativePanel final : public QWidget {
     QPushButton *artworkFit_;
     F012Inspector *inspector_=nullptr;
     QPushButton *inspectToggle_=nullptr;
-    QPushButton *materialEdit_=nullptr;
+    QPushButton *materialEdit_=nullptr, *thicknessEdit_=nullptr;
 #ifdef BOARDSI_RUNTIME_TEST
-    QString materialTargetForTest_;
+    QString materialTargetForTest_, thicknessTargetForTest_;
 #endif
     QMetaObject::Connection inspectorPicking_;
     bool navigatingNetLayer_=false;
@@ -482,6 +482,7 @@ class F0031NativePanel final : public QWidget {
         }
         state_->setText(value);
         if(materialEdit_)materialEdit_->setEnabled(!running_ && !readOnly_ && !loaded_.isEmpty());
+        if(thicknessEdit_)thicknessEdit_->setEnabled(!running_ && !readOnly_ && !loaded_.isEmpty());
         if(inspector_) {
             const bool resumed=inspectorSuspended_ && !running_;
             inspectorSuspended_=running_;
@@ -1334,6 +1335,12 @@ public:
         materialEdit_->setToolTip("Inspect Materials and select a top-level row. Only a single-layer dielectric with Missing/Assumed Dk and Df is supported.");
         layout->addWidget(materialEdit_);
         connect(materialEdit_,&QPushButton::clicked,this,[this]{editMaterial();});
+        thicknessEdit_=new QPushButton("Edit selected dielectric Layer Thickness / Save As",this);
+        thicknessEdit_->setObjectName("f037ThicknessEdit");
+        thicknessEdit_->setEnabled(false);
+        thicknessEdit_->setToolTip("Select a dielectric Layer in a complete Layers page. Downstream Z must be Missing.");
+        layout->addWidget(thicknessEdit_);
+        connect(thicknessEdit_,&QPushButton::clicked,this,[this]{editThickness();});
         connect(inspectToggle_,&QPushButton::toggled,inspector_,&QWidget::setVisible);
         connect(inspectToggle_,&QPushButton::toggled,this,[this](bool visible){
             if(!visible)inspector_->cancelSelection();
@@ -1383,6 +1390,7 @@ public:
     }
 #ifdef BOARDSI_RUNTIME_TEST
     void setMaterialTargetForTest(const QString &path) {materialTargetForTest_=path;}
+    void setThicknessTargetForTest(const QString &path) {thicknessTargetForTest_=path;}
     void holdRenderForTest(bool hold) {if(!running_)holdRenderForTest_=hold;}
     qsizetype stagedCountForTest() const {return stagedScene_?renderIndex_:0;}
     qsizetype highlightStagedCountForTest() const {return highlightStaged_.size();}
@@ -1537,6 +1545,85 @@ public:
         return begin("save-material",target,{"save-material",loaded_,target,acceptedDigest_,
             QString::fromUtf8(QJsonDocument(id).toJson(QJsonDocument::Compact)),
             dk,df,document,revision});
+    }
+    void editThickness() {
+        if(running_ || readOnly_ || loaded_.isEmpty())return;
+        const auto row=inspector_->selectedDielectricLayer();
+        if(row.isEmpty()) {
+            state("Select an editable dielectric Layer in a complete Layers page; downstream Z must be Missing");
+            return;
+        }
+        const auto path=loaded_, digest=acceptedDigest_;
+        const auto selectionToken=inspector_->materialSelectionToken();
+        const auto stillCurrent=[&]{
+            return !running_ && !readOnly_ && loaded_==path && acceptedDigest_==digest &&
+                inspector_->materialSelectionToken()==selectionToken &&
+                inspector_->selectedDielectricLayer()==row;
+        };
+        QDialog dialog(this);
+        dialog.setObjectName("f037ThicknessDialog");
+        dialog.setWindowTitle("Dielectric Layer Thickness / Save As");
+        auto *form=new QFormLayout(&dialog);
+        const auto addLabel=[&](const QString &label,const QString &value){
+            auto *display=new QLabel(value,&dialog);
+            display->setTextFormat(Qt::PlainText);
+            form->addRow(label,display);
+        };
+        const auto describe=[](const QJsonObject &property){
+            const auto value=property.value("value").toObject();
+            const auto status=property.value("state").toString();
+            return status=="MISSING"?status:status+" / "+value.value("numerator").toString()+
+                "/"+value.value("denominator").toString()+" m";
+        };
+        addLabel("Layer",row.value("name").toString());
+        addLabel("Layer order",QString::number(row.value("order").toDouble(),'f',0));
+        addLabel("Kind",row.value("kind").toString());
+        addLabel("Current thickness",describe(row.value("thickness_m").toObject()));
+        addLabel("Upper-face Z",describe(row.value("z_m").toObject()));
+        auto *thickness=new QLineEdit(&dialog);
+        auto *document=new QLineEdit(&dialog);
+        auto *revision=new QLineEdit(&dialog);
+        thickness->setObjectName("f037ThicknessMm");
+        document->setObjectName("f037Document");revision->setObjectName("f037Revision");
+        form->addRow("New thickness (mm)",thickness);
+        form->addRow("Source document",document);form->addRow("Source revision",revision);
+        auto *note=new QLabel("ASSUMED only. No downstream Z reflow or SI qualification. Save to a new .bsi file.",&dialog);
+        note->setWordWrap(true);form->addRow(note);
+        auto *buttons=new QDialogButtonBox(QDialogButtonBox::Ok|QDialogButtonBox::Cancel,&dialog);
+        const auto valid=[&]{
+            const auto input=thickness->text();
+            return input.size()<=30 &&
+                QRegularExpression("^[0-9]+(\\.[0-9]+)?$").match(input).hasMatch() &&
+                QRegularExpression("[1-9]").match(input).hasMatch() &&
+                !document->text().trimmed().isEmpty() && !revision->text().trimmed().isEmpty() &&
+                document->text().trimmed().toUtf8().size()<=512 &&
+                revision->text().trimmed().toUtf8().size()<=512;
+        };
+        const auto refresh=[&]{buttons->button(QDialogButtonBox::Ok)->setEnabled(valid());};
+        for(auto *field:{thickness,document,revision})
+            connect(field,&QLineEdit::textChanged,&dialog,refresh);
+        refresh();
+        connect(buttons,&QDialogButtonBox::accepted,&dialog,[&]{if(valid())dialog.accept();});
+        connect(buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
+        form->addRow(buttons);
+        if(dialog.exec()!=QDialog::Accepted || !valid() || !stillCurrent())return;
+        QString target;
+#ifdef BOARDSI_RUNTIME_TEST
+        if(!thicknessTargetForTest_.isEmpty()) {
+            target=thicknessTargetForTest_;thicknessTargetForTest_.clear();
+        } else
+#endif
+        target=QFileDialog::getSaveFileName(this,"Save edited thickness as new Native file",QString(),"BoardSI (*.bsi)");
+        if(target.isEmpty())return;
+        if(!target.endsWith(".bsi",Qt::CaseInsensitive))target+=".bsi";
+        if(!stillCurrent())return;
+        if(QFileInfo::exists(target) || QFileInfo(target).isSymLink()) {
+            state("FAILED / F037 destination must be a new .bsi file");return;
+        }
+        const auto id=row.value("meta").toObject().value("id").toObject();
+        begin("save-layer-thickness",target,{"save-layer-thickness",path,target,digest,
+            QString::fromUtf8(QJsonDocument(id).toJson(QJsonDocument::Compact)),
+            thickness->text(),document->text().trimmed(),revision->text().trimmed()});
     }
     bool saveNative(const QString &target) {
         if(running_ || loaded_.isEmpty() || readOnly_) return false;

@@ -570,7 +570,7 @@ class F012Inspector final : public QWidget {
             if(category_=="net-search")publishedMemberRefs_.append(row.value("reference").toObject());
             if(row.value("reference").isObject())
                 item->setData(0,Qt::UserRole,QVariant::fromValue(row.value("reference").toObject()));
-            if(category_=="materials")
+            if(category_=="materials" || category_=="layers")
                 item->setData(0,Qt::UserRole+2,QVariant::fromValue(row));
             deferChildren(item,QJsonValue(row));
             if(publicationRows_.size()==1) {expandFields(item);item->setExpanded(true);}
@@ -1755,6 +1755,34 @@ public:
         if(id.value("kind")!="Material" || !id.value("source_index").isDouble() ||
            row.value("dk").toObject().value("state")=="CONFIRMED" ||
            row.value("df").toObject().value("state")=="CONFIRMED")return {};
+        return row;
+    }
+    // F037: a complete accepted Layers page is required to check every
+    // downstream Z. Incomplete pages cannot authorize a thickness edit.
+    QJsonObject selectedDielectricLayer() const {
+        if(!ready_ || changed_ || suspended_ || stopping_ || completing_ || publishing_ ||
+           path_.isEmpty() || !worker_ || worker_->state()!=QProcess::Running ||
+           !pendingSelection_.isEmpty() || !pendingSearchText_.isEmpty() ||
+           categoryBox_->currentData()!="layers" || category_!="layers" ||
+           publishedCategory_!="layers" || !selection_.isEmpty() ||
+           offset_!=0 || nextOffset_>=0)return {};
+        auto *item=fields_->currentItem();
+        if(!item || fields_->indexOfTopLevelItem(item)<0)return {};
+        const auto row=item->data(0,Qt::UserRole+2).value<QJsonObject>();
+        const auto id=row.value("meta").toObject().value("id").toObject();
+        const auto kind=row.value("kind").toString();
+        const auto thicknessState=row.value("thickness_m").toObject().value("state").toString();
+        if(id.value("kind")!="Layer" || !id.value("source_index").isDouble() ||
+           (kind!="Dielectric(Core)" && kind!="Dielectric(Prepreg)" && kind!="Dielectric(Other)") ||
+           (thicknessState!="MISSING" && thicknessState!="ASSUMED") ||
+           !row.value("order").isDouble())return {};
+        const auto order=row.value("order").toDouble();
+        for(int i=0;i<fields_->topLevelItemCount();++i) {
+            const auto other=fields_->topLevelItem(i)->data(0,Qt::UserRole+2).value<QJsonObject>();
+            if(!other.value("order").isDouble())return {};
+            if(other.value("order").toDouble()>order &&
+               other.value("z_m").toObject().value("state")!="MISSING")return {};
+        }
         return row;
     }
     void setObjectNavigation(std::function<QString(const QJsonObject &)> navigate) {
