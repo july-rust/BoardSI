@@ -28,6 +28,7 @@
 #include "a020_explorer_validation.h"
 
 #include <algorithm>
+#include <memory>
 #include <QAction>
 #include <QCloseEvent>
 #include <QCryptographicHash>
@@ -5929,7 +5930,17 @@ static int runF010CrossFormatSelftest(const QString &nativeBinary,const QString 
 #include "f011_selftest.h"
 
 int main(int argc, char **argv) {
+#if defined(Q_OS_WIN) && defined(Q_PROCESSOR_X86_64)
+    // Use the subclass only in the explicitly requested F011 diagnostic.
+    const bool f035 = argc==3 && std::strcmp(argv[1],"--f011-large-artwork-selftest")==0
+                      && F035Dispatch::enabled();
+    std::unique_ptr<QApplication> instance(f035
+        ? static_cast<QApplication *>(new F035Dispatch::Application(argc,argv))
+        : new QApplication(argc,argv));
+    QApplication &app=*instance;
+#else
     QApplication app(argc, argv);
+#endif
     const QStringList args = app.arguments();
     if(args.size()==7 && args.at(1)=="--f019-cold-open-diagnostic")
         return runF019ColdOpen(args.at(2),args.at(3),args.at(4),args.at(5),args.at(6));
