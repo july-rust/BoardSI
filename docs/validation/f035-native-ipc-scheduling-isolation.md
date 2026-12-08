@@ -43,3 +43,22 @@ Microsoft documents file I/O correlation via FileObject/FileIo_Name and IRP poin
 | Q06 | NOT_RUN — no PR, Codex or required full CI/merge |
 
 Root cause and permanent remediation NOT VERIFIED; #46 / EB-02 OPEN. F013 gate 100 ms unchanged, M0 1500 ms separate. Physical SI NOT_RUN. No F036. No unbounded probe loop. Further work requires a verified, non-invasive request-specific completion correlation path (not just named-pipe existence or system-wide scheduling counts); no third-party driver installation or Qt/production IPC change authorized.
+
+## Bounded continuation: regular-file positive control / structured event probe (2026-12-08 KST)
+
+Source `ff8f60922cb21927eae46e74a4905ca4ebeddcb9`; [run 47965146077](https://github.com/july-rust/BoardSI/actions/runs/47965146077), job 147137053016, attempt 1. [Artifact 16125019335](https://github.com/july-rust/BoardSI/actions/runs/47965146077/artifacts/16125019335), expires 2026-12-15 01:45:12 UTC; ZIP SHA-256 `9a214e51a3d97b76afc84f4a18f6038c3f404e21da22990df2a29bb31679901d` (reported by artifact metadata). ETL 7733248 bytes, reported SHA-256 `2910023b3a833ceeca4be2b48757f28f274d23658c09c9db8c995d4115ecc590`; raw ETL not retained for independent replay. Administrator, trace start/stop, stats and dumper exit 0, synthetic pipe and regular file both exact 41 bytes. Added DISK_IO/DISK_IO_INIT and same-run regular-file control; structured reader Get-WinEvent succeeded. PID/TID 7976/4496, QPC 10 MHz. Pipe ticks read submit 34336092741, write begin 34336127340, flush return 34336153004, read observed 34336175430. File begin/end 34336262532/34336300625. Independent arithmetic from log: pipe write→observed 4.8090 ms, flush→observed 2.2426 ms; regular-file application operation 3.8093 ms. These are application observations, NOT native completion events or performance comparisons between unlike operations.
+
+| Observation | Result |
+|---|---:|
+| Regular-file name text matches | 19 |
+| Unique synthetic pipe name text matches | 0 |
+| CSwitch text matches (system-wide) | 2202 |
+| ReadyThread text matches (system-wide) | 1297 |
+| Structured caller PID/TID records (bounded to 128) | 98 |
+| Structured record decode errors in selected records | 0 |
+| Structured caller records with regular-file name match | 0 |
+| Structured caller records with pipe name match | 0 |
+
+Regular-file text positive control demonstrates file-name visibility in this xperf dump, not IRP correlation. Structured PID/TID/name filter missed even the regular-file name, so it is not validated for name or IRP pairing; no conclusion that Named Pipe events are universally absent. No matched FileObject/IrpPtr/OperationEnd, trace loss proof, actual F013 identity or target GUI thread timeline. Windows ETW source docs: https://learn.microsoft.com/en-us/windows/win32/etw/fileio-readwrite and https://learn.microsoft.com/en-us/windows/win32/etw/fileio-opend . The fixed Qt 6.8.3 public QProcess readyRead callback is an observation of data availability, not a kernel completion boundary: https://doc.qt.io/qt-6.8/qprocess.html .
+
+**Final continuation disposition: BLOCKED Q02, NOT COMPLETE.** Third probe completed SUCCESS for capture only (CAPTURED_UNCORRELATED). All three attempts preserved; no further identical capability probes, no F034 retries, no new PR, no production/required CI changes. Q01 candidate branch PASS, Q03/Q04/Q06 NOT_RUN, Q05 NOT VERIFIED. A proven target-correlated non-invasive completion event source (or explicit approved scope change to diagnostic Qt-internal observation with limitations) is required. Do not imply Qt callback equals kernel completion. Do not auto-start F036; #46/EB-02 OPEN; 100 ms F013 gate unchanged. No product qualification or root cause closure.
