@@ -167,7 +167,8 @@ fn f037_aliases_and_unknown_extensions_are_rejected() {
         .duration_since(UNIX_EPOCH)
         .unwrap()
         .as_nanos();
-    let dir = std::env::temp_dir().join(format!("boardsi-f037-alias-{}-{nanos}", std::process::id()));
+    let dir =
+        std::env::temp_dir().join(format!("boardsi-f037-alias-{}-{nanos}", std::process::id()));
     fs::create_dir(&dir).unwrap();
     let original = dir.join("original.bsi");
     let alias = dir.join("alias.bsi");
@@ -206,7 +207,9 @@ fn f037_aliases_and_unknown_extensions_are_rejected() {
         .unwrap();
         drop(sql);
         let before = digest(&unsupported);
-        assert!(!edit(&unsupported, &rejected, &before, valid).status.success());
+        assert!(!edit(&unsupported, &rejected, &before, valid)
+            .status
+            .success());
         assert!(!rejected.exists());
         assert_eq!(digest(&unsupported), before);
     }
@@ -219,14 +222,19 @@ fn f037_required_gerber_drill_evidence_is_not_editable() {
         .duration_since(UNIX_EPOCH)
         .unwrap()
         .as_nanos();
-    let dir = std::env::temp_dir().join(format!("boardsi-f037-drill-{}-{nanos}", std::process::id()));
+    let dir =
+        std::env::temp_dir().join(format!("boardsi-f037-drill-{}-{nanos}", std::process::id()));
     fs::create_dir(&dir).unwrap();
     let gerber = dir.join("top.gbr");
     let drill = dir.join("drill.drl");
     let original = dir.join("original.bsi");
     let rejected = dir.join("rejected.bsi");
     fs::write(&gerber, "%FSLAX36Y36*%\n%MOMM*%\n%TF.FileFunction,Copper,L1,Top*%\n%ADD10C,0.600*%\n%LPD*%\nD10*\nX012345678Y002000000D03*\nM02*\n").unwrap();
-    fs::write(&drill, "M48\nMETRIC\nT01C0.300\n%\nT01\nX12.345678Y2.000000\nM30\n").unwrap();
+    fs::write(
+        &drill,
+        "M48\nMETRIC\nT01C0.300\n%\nT01\nX12.345678Y2.000000\nM30\n",
+    )
+    .unwrap();
     let seed = Command::new(env!("CARGO_BIN_EXE_boardsi-native-file"))
         .arg("save-gerber-drill")
         .arg(&gerber)
@@ -281,7 +289,8 @@ fn f037_staged_source_mutation_and_target_race_are_rejected() {
         .duration_since(UNIX_EPOCH)
         .unwrap()
         .as_nanos();
-    let dir = std::env::temp_dir().join(format!("boardsi-f037-race-{}-{nanos}", std::process::id()));
+    let dir =
+        std::env::temp_dir().join(format!("boardsi-f037-race-{}-{nanos}", std::process::id()));
     fs::create_dir(&dir).unwrap();
     for mutate_source in [true, false] {
         let original = dir.join(format!("source-{mutate_source}.bsi"));

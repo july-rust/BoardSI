@@ -16,7 +16,12 @@ fn parse_mm(raw: &str) -> Result<Rational, String> {
         Some(_) => return Err(invalid()),
         None => (raw, ""),
     };
-    if whole.is_empty() || !whole.bytes().chain(fraction.bytes()).all(|b| b.is_ascii_digit()) {
+    if whole.is_empty()
+        || !whole
+            .bytes()
+            .chain(fraction.bytes())
+            .all(|b| b.is_ascii_digit())
+    {
         return Err(invalid());
     }
     let mut numerator = 0i128;
@@ -137,8 +142,21 @@ mod tests {
             assert_eq!(parse_mm(raw).unwrap(), Rational::new(n, d).unwrap());
         }
         for raw in [
-            "", "0", "0.0", "-1", "+1", ".1", "1.", "1.2.3", "NaN", "inf", "1e-3",
-            "1,2", " 1", "１２", "9999999999999999999999999999999",
+            "",
+            "0",
+            "0.0",
+            "-1",
+            "+1",
+            ".1",
+            "1.",
+            "1.2.3",
+            "NaN",
+            "inf",
+            "1e-3",
+            "1,2",
+            " 1",
+            "１２",
+            "9999999999999999999999999999999",
         ] {
             assert!(parse_mm(raw).is_err(), "{raw}");
         }
