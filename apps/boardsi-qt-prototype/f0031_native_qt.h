@@ -1479,6 +1479,7 @@ public:
         }
         const auto path=loaded_, digest=acceptedDigest_;
         QDialog dialog(this);
+        dialog.setObjectName("f036MaterialDialog");
         dialog.setWindowTitle("Dielectric Material / Save As");
         auto *form=new QFormLayout(&dialog);
         auto *name=new QLabel(row.value("name").toString(),&dialog);
@@ -1506,13 +1507,21 @@ public:
         if(target.isEmpty())return;
         if(!target.endsWith(".bsi"))target+=".bsi";
         if(running_ || loaded_!=path || acceptedDigest_!=digest || inspector_->selectedMaterial()!=row)return;
+        saveSelectedMaterialAs(target,dk->text().trimmed(),df->text().trimmed(),
+                               document->text().trimmed(),revision->text().trimmed());
+    }
+    bool saveSelectedMaterialAs(const QString &target,const QString &dk,const QString &df,
+                                const QString &document,const QString &revision) {
+        if(running_ || readOnly_ || loaded_.isEmpty() || target.isEmpty())return false;
+        const auto row=inspector_->selectedMaterial();
+        if(row.isEmpty())return false;
         if(QFileInfo::exists(target)) {
-            state("FAILED / F036 destination must be a new .bsi file");return;
+            state("FAILED / F036 destination must be a new .bsi file");return false;
         }
         const auto id=row.value("meta").toObject().value("id").toObject();
-        begin("save-material",target,{"save-material",path,target,digest,
+        return begin("save-material",target,{"save-material",loaded_,target,acceptedDigest_,
             QString::fromUtf8(QJsonDocument(id).toJson(QJsonDocument::Compact)),
-            dk->text().trimmed(),df->text().trimmed(),document->text().trimmed(),revision->text().trimmed()});
+            dk,df,document,revision});
     }
     bool saveNative(const QString &target) {
         if(running_ || loaded_.isEmpty() || readOnly_) return false;

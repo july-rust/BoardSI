@@ -5,6 +5,8 @@ mod f011_artwork_stream;
 mod f012_inspection;
 mod f013_session;
 mod f036_material;
+#[cfg(feature = "f0031-qualification")]
+mod f036_fixture;
 
 use boardsi_native::{
     canonical_semantics_equal, load, migrate_to_current, recover_owned_staging, save, save_guarded,
@@ -500,6 +502,12 @@ fn run() -> Result<Value, String> {
         loop {
             std::thread::park();
         }
+    }
+    #[cfg(feature = "f0031-qualification")]
+    if args.len() == 2 && arg_text(&args, 0)? == "f036-seed" {
+        let path = arg_path(&args, 1)?;
+        save(&path, &f036_fixture::fixture()).map_err(native_error)?;
+        return receipt("f036-seed", &path, false);
     }
     // F015 synthetic duplicate-name and multi-primitive oracle. No CAD
     // dialect or on-disk format extension; only qualification builds expose it.

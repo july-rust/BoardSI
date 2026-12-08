@@ -255,6 +255,66 @@ static int runF011LargeArtworkSelftest(const QString &nativeBinary) {
             view->viewport()->updatesEnabled() && view->isInteractive() &&
             panel->status().startsWith("COMPLETED");
     };
+    // F036 is a bounded functional test, not an additional timing study.
+    {
+        const auto file=dir.filePath("f036-original.bsi"), target=dir.filePath("f036-edited.bsi");
+        QProcess seed;
+        auto env=QProcessEnvironment::systemEnvironment();
+        env.remove("BOARDSI_ARTWORK_REQUEST");
+        seed.setProcessEnvironment(env);
+        seed.start(nativeBinary,{"f036-seed",file});
+        if(!seed.waitForStarted(15000) || !seed.waitForFinished(60000) ||
+           seed.exitStatus()!=QProcess::NormalExit || seed.exitCode()!=0)return 1;
+        const auto digestOf=[](const QString &path){
+            QFile f(path);
+            if(!f.open(QIODevice::ReadOnly))return QByteArray();
+            QCryptographicHash hash(QCryptographicHash::Sha256);
+            return hash.addData(&f)?hash.result():QByteArray();
+        };
+        const auto before=digestOf(file);
+        auto *fields=panel->findChild<QTreeWidget *>("f012InspectionFields");
+        auto *edit=panel->findChild<QPushButton *>("f036MaterialEdit");
+        if(before.size()!=32 || !fields || !edit)return 1;
+        const auto until=[&](const std::function<bool()> &condition){
+            if(condition())return true;
+            QEventLoop loop;QTimer timer;QElapsedTimer clock;clock.start();timer.setInterval(5);
+            QObject::connect(&timer,&QTimer::timeout,&loop,[&]{
+                if(condition() || clock.elapsed()>=12000)loop.quit();
+            });
+            timer.start();loop.exec();timer.stop();return condition();
+        };
+        const auto select=[&]{
+            if(!toggle->isChecked())toggle->click();
+            category->setCurrentIndex(category->findData("materials"));
+            query->click();
+            if(!until([&]{return query->isEnabled() && fields->topLevelItemCount()==1 &&
+                                  status->text().startsWith("Native snapshot /");}))return false;
+            fields->setCurrentItem(fields->topLevelItem(0));
+            return !inspector->selectedMaterial().isEmpty() && edit->isEnabled();
+        };
+        qint64 elapsed=0,gap=0;
+        if(!window.openNativeCandidate(file) || !finish(elapsed,gap) || !select())return 1;
+        bool cancelled=false;
+        QTimer::singleShot(0,panel,[&]{
+            if(auto *dialog=panel->findChild<QDialog *>("f036MaterialDialog")) {
+                cancelled=true;dialog->reject();
+            }
+        });
+        edit->click();
+        if(!cancelled || panel->busy() || digestOf(file)!=before ||
+           QFileInfo::exists(target) || inspector->selectedMaterial().isEmpty())return 1;
+        if(!panel->saveSelectedMaterialAs(target,"4.2","0.015","synthetic-datasheet","A") ||
+           !finish(elapsed,gap) || panel->loadedPath()!=target || digestOf(file)!=before)return 1;
+        if(!window.openNativeCandidate(target) || !finish(elapsed,gap) || !select())return 1;
+        const auto row=inspector->selectedMaterial();
+        const auto dk=row.value("dk").toObject(), df=row.value("df").toObject();
+        if(dk.value("state")!="ASSUMED" || df.value("state")!="ASSUMED" ||
+           dk.value("value").toDouble()!=4.2 || df.value("value").toDouble()!=0.015 ||
+           dk.value("source").toObject().value("document")!="synthetic-datasheet" ||
+           df.value("source").toObject().value("revision")!="A")return 1;
+        panel->forget();
+        qInfo()<<"F036 actual Main Qt Material selection, dialog cancel, Save As and reopen PASS";
+    }
     const auto inspect=[&](int count,bool mixed) {
         if(!view->isVisible() || filter->count()!=3 ||
            view->scene()->items().size()!=count)return false;
