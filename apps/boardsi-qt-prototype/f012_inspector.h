@@ -750,6 +750,7 @@ class F012Inspector final : public QWidget {
                 {"offset",offset_},{"worker_pid",QString::number(worker_->processId())},
                 {"sha256",digest_}};
 #if defined(Q_OS_WIN) && defined(Q_PROCESSOR_X86_64)
+            F035Dispatch::beforeSend(worker_);
             f034Mark(0);
 #endif
             f032Mark("send_begin");
@@ -1659,6 +1660,8 @@ public:
             {"gui_pid",QString::number(QCoreApplication::applicationPid())},
             {"run",qEnvironmentVariable("GITHUB_RUN_ID")},{"attempt",qEnvironmentVariable("GITHUB_RUN_ATTEMPT")},
             {"job",qEnvironmentVariable("GITHUB_JOB")},{"runner",qEnvironmentVariable("RUNNER_NAME")}};
+        const auto cpu=F035Dispatch::cpuReceipt();
+        if(!cpu.isEmpty()) result["f035_cpu"]=cpu;
         const auto dispatch=F035Dispatch::end();
         if(!dispatch.isEmpty()) result["f035_dispatch"]=dispatch;
 #endif
