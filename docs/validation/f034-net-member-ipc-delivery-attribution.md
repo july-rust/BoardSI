@@ -5,10 +5,14 @@ Baseline `23a5548771779928e8add4f577b428dfa5d4ffb9`; [F033 final acceptance](htt
 | ID | Requirement | Status |
 |---|---|---|
 | Q01 | F033 baseline and final acceptance | PASS |
-| Q02 | Bounded QPC implementation | candidate |
-| Q03 | Actual Windows x64 correlated receipt and independent calculations | pending |
-| Q04 | Six negatives, inherited regressions, other targets N/A for QPC | pending |
-| Q05 | Exact-head required CI and independent Codex | pending |
-| Q06 | SHA-guarded protected merge and exact-main qualification | pending |
+| Q02 | Bounded QPC implementation | PASS |
+| Q03 | Actual Windows x64 correlated receipt and independent calculations | PASS (PR scope) |
+| Q04 | Six negatives, inherited regressions, other targets N/A for QPC | PASS (PR scope) |
+| Q05 | Exact-head required CI and independent Codex | PASS |
+| Q06 | SHA-guarded protected merge and exact-main qualification | FAIL (merged; Windows x64 main gate failed twice) |
 
-Same-PR final acceptance policy; no F035. One exact-SHA failed-job retry per stage maximum, original failures preserved. A pass without failure reproduction does not establish permanent remediation.
+Same-PR final acceptance policy; F035 is a separately authorized diagnostic scope. One exact-SHA failed-job retry per stage maximum, original failures preserved. A pass without failure reproduction does not establish permanent remediation.
+
+## Final disposition (2026-12-08 KST)
+
+**MERGED / BLOCKED — Q06 FAIL; NOT 100% COMPLETE.** [Authoritative PR #711 final disposition](https://github.com/july-rust/BoardSI/pull/711#issuecomment-7501824156). Exact protected main `33568f50f05784fe76ac8556bc1e8f8e967abb34`; PR 14/14 workflows, 55/55 checks, independent exact-head Codex zero findings, six PR F034 negatives PASS. Main 11/12 workflows; Qt Windows ARM64, macOS ARM64, Linux offscreen PASS; Windows x64 FAIL on [attempt 1](https://github.com/july-rust/BoardSI/actions/runs/47941309479/attempts/1) (108 ms) and [attempt 2](https://github.com/july-rust/BoardSI/actions/runs/47941309479/attempts/2) (105 ms) against 100 ms. Exact-main retry exhausted. Full Windows x64 receipt verifier and six negatives NOT_RUN due to inherited gate. No Windows x64 F011 artifact. First PR F6 failure and both main failures preserved. Actual failing QPC evidence: Worker decode→flush 5.9394 / 4.9311 ms; flush→readyRead 102.8509 / 100.4135 ms. Native IPC delivery versus GUI scheduling UNATTRIBUTED. Root cause and permanent remediation NOT VERIFIED; #46 / EB-02 OPEN. No gate relaxation or reclassification.
