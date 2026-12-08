@@ -38,6 +38,16 @@ impl LoadedBoard {
         }
         save_with_drill_evidence_guarded(path, &self.model, self.drill_evidence.as_ref(), || Ok(()))
     }
+    /// F036: consume the loaded snapshot without cloning or discarding its
+    /// known required extension. The caller must preserve the returned evidence.
+    pub fn into_editable_with_drill_evidence(
+        self,
+    ) -> Result<(BoardModel, Option<GerberDrillEvidence>)> {
+        if self.read_only {
+            return Err(NativeError::UnsupportedRequired);
+        }
+        Ok((self.model, self.drill_evidence))
+    }
     pub fn into_editable(self) -> Result<BoardModel> {
         if self.read_only || self.drill_evidence.is_some() {
             // A plain BoardModel cannot carry the required F_008 evidence.

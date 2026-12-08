@@ -1745,8 +1745,8 @@ public:
            !pendingSelection_.isEmpty() || !pendingSearchText_.isEmpty() ||
            categoryBox_->currentData()!="materials" || category_!="materials" ||
            publishedCategory_!="materials" || !selection_.isEmpty())return {};
-        const auto *item=fields_->currentItem();
-        if(!item || fields_->indexOfTopLevelItem(const_cast<QTreeWidgetItem*>(item))<0)return {};
+        auto *item=fields_->currentItem();
+        if(!item || fields_->indexOfTopLevelItem(item)<0)return {};
         const auto row=item->data(0,Qt::UserRole+2).value<QJsonObject>();
         const auto id=row.value("meta").toObject().value("id").toObject();
         if(id.value("kind")!="Material" || !id.value("source_index").isDouble() ||
