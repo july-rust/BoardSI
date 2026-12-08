@@ -355,6 +355,28 @@ static int runF011LargeArtworkSelftest(const QString &nativeBinary) {
            legacy.value("vias").toInt()!=(mixed?count/2:0) ||
            (count>128 && legacy.value("artwork_status").toString()!="NOT_RENDERED"))
             return 1;
+#if defined(Q_OS_WIN) && defined(Q_PROCESSOR_X86_64)
+        // F035 only: reuse one externally generated qualification fixture in
+        // both actual test invocations. Never replace a user's board; 'file'
+        // is the just-generated, disposable fixture in this QTemporaryDir.
+        if(mixed && count==10000 && qEnvironmentVariableIsSet("BOARDSI_F035_FIXTURE_PATH")) {
+            const QString source=qEnvironmentVariable("BOARDSI_F035_FIXTURE_PATH");
+            const QByteArray expected=qgetenv("BOARDSI_F035_FIXTURE_SHA");
+            const auto digest=[](const QString &path) {
+                QFile f(path); QCryptographicHash hash(QCryptographicHash::Sha256);
+                return f.open(QIODevice::ReadOnly) && hash.addData(&f)?hash.result().toHex():QByteArray();
+            };
+            if(expected.size()!=64 || !QFileInfo(source).isAbsolute() ||
+               !QFileInfo(source).isFile() || QFileInfo(source).isSymLink() ||
+               QFileInfo(source).canonicalFilePath()==QFileInfo(file).canonicalFilePath() ||
+               digest(source)!=expected || !QFile::remove(file) ||
+               !QFile::copy(source,file) || digest(file)!=expected) {
+                qWarning("F035 exact shared fixture copy rejected");
+                return 1;
+            }
+            qInfo().noquote()<<"F035 exact shared fixture"<<QString::fromLatin1(expected);
+        }
+#endif
         if(count==128 && !mixed) {
             // Controlled same-binary, same-file transport A/B: alternate order,
             // three pairs. Legacy and reconstructed framed receipts must agree
