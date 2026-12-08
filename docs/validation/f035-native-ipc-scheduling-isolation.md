@@ -102,3 +102,23 @@ Diagnostic trace reported 539557888 bytes, ETL SHA-256 `6A2CD6807CB7C7993A529633
 | Q06 | NOT_RUN — no full required CI, Codex, PR or protected merge |
 
 This section supersedes previous continuation status, not historical results. No further identical rerun: the native correlation gap remains and replaying the failed comparison cannot establish causality. Main stays `33568f50f05784fe76ac8556bc1e8f8e967abb34`. F034 MERGED/BLOCKED Q06 FAIL, original 108/105 ms failures retained; no gate or existing required workflow changes. F035 diagnostic candidate remains unmerged, #46/EB-02 OPEN, root cause and permanent remediation NOT VERIFIED, physical SI NOT_RUN; F036 not started.
+
+## Shared fixture and target scheduling continuation — 2026-12-08 KST
+
+Exact tested HEAD `9f93ef93484188eb4b1da0c84f549c48c2e5670a`, [run 47977611397](https://github.com/july-rust/BoardSI/actions/runs/47977611397), job 147178791694, attempt 1, FAIL. Both native builds, both full F011 trials, both inherited verifiers, and the matched fixture/dispatch verifier passed. [Artifact 16131842284](https://github.com/july-rust/BoardSI/actions/runs/47977611397/artifacts/16131842284), expires 2026-12-15 03:38:48 UTC; downloaded ZIP SHA-256 independently matched `de46e00ebbf22400e58828934d442d564bc2326968f9281037a36382b94ca768`. Shared fixture before/after and both trial digests equal `62395225aab12890b58b3348383194c909f38adc5f668eb604f31c389e214b4b`. Same executable SHA `1ED2751808706C351FCB64405A3A09BD4F6CF828B16185EA9DBBD818525AF5C6`; worker `4BC1A4E20FA2723694CC1D1D025ECE978BB5CB18D13A97D27FCB568EDA0E7D17`.
+
+| Observation | Control | Diagnostic |
+|---|---:|---:|
+| Target/combined gap ms | 83 | 87 |
+| Worker decode→flush ms | 3.9901 | 4.0384 |
+| Worker flush→readyRead ms (recomputed from logged durations) | 79.2656 | 83.4795 |
+| Send→complete ms | 83.3558 | 87.6316 |
+| Qt dispatch→readyRead µs | N/A | 10.7 |
+
+Both target requests below 100 ms; F034 failure NOT REPRODUCED. F034 six negatives per arm and new dispatch four negatives passed. One synthetic scheduling positive and four synthetic negatives passed, but actual scheduling verification failed. No overhead/causal claim from one pair.
+
+Direct review of downloaded `target-scheduling.jsonl` and `tracestats.txt`: sequential/relogged mode 65537, 10 MHz QPC, trace header events/buffers lost 0/0, process status 0, no overflow, system-wide 4117906 switches/2193118 ready events, 25176 unsupported, 0 decode errors. ETL 232194048 bytes, reported SHA `4C88A0C13933CDA3DA87C3CD22DA29C3046FC3AF7274AF0E6A7F2E73C39D1CB7`. Target retained 613 rows: 611 ReadyThread v2, 1 thread start v3 and 1 thread end v3; **no target CSwitch rows**. PID/TID 6648/7108; start/end ticks 11180391253/16805284437, target send 12162214247, dispatch 12163090234, readyRead 12163090341. Header first/last QPC 11179959771/16809589897. The trace reported no loss, but the unsupported events and absent switches prevent a complete target timeline. Raw ETL not retained. Do not treat absence of retained CSwitch as actual absence of thread switches. The previous fixed version=2/payload=24 decoder is a candidate explanation, not a proven event-version diagnosis.
+
+Correction candidate: `d3c94b303f02840d8704e9d9c56c5faeb0fbd8c9` decodes CSwitch named TDH fields for each in-window record, cross-checks IDs against raw prefix and target old state against raw byte, retains rejection on unidentified or inconsistent records; aggregate opcode/version/size counts without unrelated payloads. `9c8e91b500024cec34fb73a9620c1b67dc631952` retains failure location and header. [Native retest exact source](https://github.com/july-rust/BoardSI/commit/9c8f07537c39e616c2e0f9bda6868a1c67d071e3), [run 47986328214](https://github.com/july-rust/BoardSI/actions/runs/47986328214), IN_PROGRESS at recording, no result asserted. Only one additional corrected run triggered; no historical failure reruns or gate relaxation. Microsoft schema reference: https://learn.microsoft.com/en-us/windows/win32/etw/cswitch .
+
+Current disposition: Q01 candidate PASS; Q02 BLOCKED (independent kernel completion missing); Q03 matched-fixture A/B subtest PASS, native scheduling trace qualification FAIL/pending corrected retest; Q04 PARTIAL (native completion-specific negatives NOT_RUN); Q05 NOT VERIFIED / >100 ms NOT REPRODUCED; Q06 NOT_RUN. Main unchanged `33568f50f05784fe76ac8556bc1e8f8e967abb34`, no PR/merge, no F036. #46/EB-02 remains OPEN. **F035 NOT COMPLETE**. This entry supersedes prior state for the additional matched trial only.
