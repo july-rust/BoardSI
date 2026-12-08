@@ -450,6 +450,9 @@ class F0031NativePanel final : public QWidget {
     F012Inspector *inspector_=nullptr;
     QPushButton *inspectToggle_=nullptr;
     QPushButton *materialEdit_=nullptr;
+#ifdef BOARDSI_RUNTIME_TEST
+    QString materialTargetForTest_;
+#endif
     QMetaObject::Connection inspectorPicking_;
     bool navigatingNetLayer_=false;
     bool inspectorSuspended_=false, artworkSuspended_=false;
@@ -1379,6 +1382,7 @@ public:
         if(child_->state()!=QProcess::NotRunning) child_->kill();
     }
 #ifdef BOARDSI_RUNTIME_TEST
+    void setMaterialTargetForTest(const QString &path) {materialTargetForTest_=path;}
     void holdRenderForTest(bool hold) {if(!running_)holdRenderForTest_=hold;}
     qsizetype stagedCountForTest() const {return stagedScene_?renderIndex_:0;}
     qsizetype highlightStagedCountForTest() const {return highlightStaged_.size();}
@@ -1478,6 +1482,7 @@ public:
             return;
         }
         const auto path=loaded_, digest=acceptedDigest_;
+        const auto selectionToken=inspector_->materialSelectionToken();
         QDialog dialog(this);
         dialog.setObjectName("f036MaterialDialog");
         dialog.setWindowTitle("Dielectric Material / Save As");
@@ -1487,6 +1492,8 @@ public:
         form->addRow("Material",name);
         auto *dk=new QLineEdit(&dialog), *df=new QLineEdit(&dialog);
         auto *document=new QLineEdit(&dialog), *revision=new QLineEdit(&dialog);
+        dk->setObjectName("f036Dk");df->setObjectName("f036Df");
+        document->setObjectName("f036Document");revision->setObjectName("f036Revision");
         for(auto *edit:{dk,df,document,revision})edit->setMaxLength(512);
         const auto prefill=[](QLineEdit *edit,const QJsonObject &property){
             if(property.value("state")=="ASSUMED" && property.value("value").isDouble())
@@ -1502,11 +1509,19 @@ public:
         connect(buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
         form->addRow(buttons);
         if(dialog.exec()!=QDialog::Accepted)return;
-        if(running_ || loaded_!=path || acceptedDigest_!=digest || inspector_->selectedMaterial()!=row)return;
-        auto target=QFileDialog::getSaveFileName(this,"Save edited Material as new Native file",QString(),"BoardSI (*.bsi)");
+        if(running_ || loaded_!=path || acceptedDigest_!=digest ||
+           inspector_->materialSelectionToken()!=selectionToken || inspector_->selectedMaterial()!=row)return;
+        QString target;
+#ifdef BOARDSI_RUNTIME_TEST
+        if(!materialTargetForTest_.isEmpty()) {
+            target=materialTargetForTest_;materialTargetForTest_.clear();
+        } else
+#endif
+        target=QFileDialog::getSaveFileName(this,"Save edited Material as new Native file",QString(),"BoardSI (*.bsi)");
         if(target.isEmpty())return;
         if(!target.endsWith(".bsi"))target+=".bsi";
-        if(running_ || loaded_!=path || acceptedDigest_!=digest || inspector_->selectedMaterial()!=row)return;
+        if(running_ || loaded_!=path || acceptedDigest_!=digest ||
+           inspector_->materialSelectionToken()!=selectionToken || inspector_->selectedMaterial()!=row)return;
         saveSelectedMaterialAs(target,dk->text().trimmed(),df->text().trimmed(),
                                document->text().trimmed(),revision->text().trimmed());
     }

@@ -15,3 +15,7 @@ Select a top-level Materials row in the Native Inspector, then Edit selected die
 | Integration | Required PR checks, independent exact-head Codex, protected squash and exact-main Push | NOT_RUN |
 
 No formal product U/T, physics, actual GPU, broader CAD, or root-cause promotion. Record final receipts on the implementation PR; no recursive documentation PR.
+
+## First candidate historical evidence (7b96a329)
+
+[Initial PR](https://github.com/july-rust/BoardSI/pull/713): 9/14 workflows SUCCESS, 5 FAIL. Rust format checks failed on two rustfmt changes; three native Rust debug/release jobs passed, each logging F036 worker test success twice. [Qt runtime 48036423745](https://github.com/july-rust/BoardSI/actions/runs/48036423745) logged F036 selection/cancel/save/reopen PASS on all four environments but failed the inherited F011 suite after the new test left the shared Inspector state changed. The follow-up isolates the new test in a separate window after existing measurements and drives the actual accepted editor dialog with a qualification-only destination injection; exact receipt required. No historic FAIL relabeling and no threshold changes. Final candidate CI and Codex pending.

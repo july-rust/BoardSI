@@ -63,8 +63,10 @@ pub(super) fn run(args: &[OsString]) -> Result<Value, String> {
         .layers
         .iter()
         .filter(|l| l.material.as_ref() == Some(material_id));
-    if !matches!(layers.next().map(|l| l.kind), Some(LayerKind::Dielectric(_)))
-        || layers.next().is_some()
+    if !matches!(
+        layers.next().map(|l| l.kind),
+        Some(LayerKind::Dielectric(_))
+    ) || layers.next().is_some()
     {
         return Err(fail("BSI_F036_NOT_SINGLE_DIELECTRIC"));
     }

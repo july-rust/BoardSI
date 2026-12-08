@@ -1739,6 +1739,9 @@ public:
     }
     void refreshMemberLayerNavigation() {refreshMemberNavigation();}
     // Only an accepted, current Material page can authorize an edit.
+    QString materialSelectionToken() const {
+        return document_+":"+session_+":"+generation_;
+    }
     QJsonObject selectedMaterial() const {
         if(!ready_ || changed_ || suspended_ || stopping_ || completing_ || publishing_ ||
            path_.isEmpty() || !worker_ || worker_->state()!=QProcess::Running ||

@@ -774,6 +774,10 @@ def main() -> None:
     print("F016 actual Native pre-fit view restore receipt verified")
     print("F015 bounded Native Net Highlight receipt verified")
     print("F014 exact-head distinct-Net search performance and lifecycle receipt verified")
+    assert data["f036_evidence"] == {"dialog_cancel": True, "dialog_accept": True,
+                                    "save_as": True, "source_unchanged": True,
+                                    "reopen_exact": True}, data
+    print("F036 exact-head actual Main Qt material dialog and new-only Save As verified")
     print("F013 provisional gate 200 ms; 100 ms target retained as warning")
     print("F013 exact-head cold/warm and lifecycle receipt verified")
     print("F011 exact-head durable qualification receipt verified")

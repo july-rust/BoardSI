@@ -4,9 +4,9 @@ mod f009_native_artwork;
 mod f011_artwork_stream;
 mod f012_inspection;
 mod f013_session;
-mod f036_material;
 #[cfg(feature = "f0031-qualification")]
 mod f036_fixture;
+mod f036_material;
 
 use boardsi_native::{
     canonical_semantics_equal, load, migrate_to_current, recover_owned_staging, save, save_guarded,
