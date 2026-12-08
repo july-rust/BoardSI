@@ -102,7 +102,7 @@ jobs:
               $r['etl_bytes'] = (Get-Item -LiteralPath $merged).Length
               & $xperf -i $merged -a tracestats *> (Join-Path $out 'tracestats.txt')
               $r['stats_exit'] = $LASTEXITCODE
-              & $xperf -i $merged -a dumper -o $dump *> (Join-Path $out 'dump-status.txt')
+              & $xperf -i $merged -o $dump -a dumper *> (Join-Path $out 'dump-status.txt')
               $r['dump_exit'] = $LASTEXITCODE
               if (Test-Path -LiteralPath $dump) {
                 # Count only; do not publish system-wide trace contents or unrelated paths.
