@@ -1,0 +1,141 @@
+name: F035 actual F013 target dispatch and native trace
+on:
+  push:
+    branches: ['f035/native-ipc-scheduling-isolation']
+    paths: ['.github/workflows/f035-actual-target.yml']
+permissions:
+  contents: read
+jobs:
+  actual-target:
+    runs-on: windows-2022
+    timeout-minutes: 35
+    env:
+      QT_QPA_PLATFORM: offscreen
+      QT_FORCE_STDERR_LOGGING: '1'
+      RUSTUP_TOOLCHAIN: 1.75.0-x86_64-pc-windows-msvc
+      BOARDSI_EXPECTED_QT_ARCH: x86_64
+      BOARDSI_EXPECTED_WORKER_ARCH: x86_64
+      BOARDSI_EXPECTED_QT_PLATFORM: windows
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+          architecture: x64
+      - name: Build pinned Qt and Rust qualification executables
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          if ($env:RUNNER_ARCH -ne 'X64' -or (git rev-parse HEAD) -ne $env:GITHUB_SHA) { throw 'Exact Windows x64 head required' }
+          python -m pip install aqtinstall==3.3.0
+          python .github/scripts/install_qt_runtime.py windows win64_msvc2022_64
+          rustup toolchain install $env:RUSTUP_TOOLCHAIN --profile minimal
+          cargo build --locked -p boardsi-worker
+          cargo build --locked -p boardsi-native-file --features f0031-qualification
+          cargo build --locked -p boardsi-import --bin boardsi-import-artwork
+          cargo build --locked -p boardsi-import --bin boardsi-import-canonical-padstack
+          cargo build --locked -p boardsi-import --bin boardsi-odb-qt-import
+      - name: Build actual preview with standard MSVC configuration
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
+          $vs = & $vswhere -latest -products '*' -property installationPath
+          if (-not $vs) { throw 'MSVC not found' }
+          $cmd = Join-Path $env:RUNNER_TEMP 'f035-build.cmd'
+          @(
+            "@call `"$vs\Common7\Tools\VsDevCmd.bat`" -arch=x64 -host_arch=x64",
+            'if errorlevel 1 exit /b 1',
+            "cmake -S apps/boardsi-qt-prototype -B build-qt -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH=`"$env:QT_PREFIX`" -DBOARDSI_WORKER=`"$env:GITHUB_WORKSPACE/target/debug/boardsi-worker.exe`" -DBOARDSI_IMPORTER=`"$env:GITHUB_WORKSPACE/target/debug/boardsi-import-artwork.exe`" -DBOARDSI_CANONICAL_IMPORTER=`"$env:GITHUB_WORKSPACE/target/debug/boardsi-import-canonical-padstack.exe`" -DBOARDSI_ODB_QT_IMPORTER=`"$env:GITHUB_WORKSPACE/target/debug/boardsi-odb-qt-import.exe`" -DBOARDSI_NATIVE_FILE_WORKER=`"$env:GITHUB_WORKSPACE/target/debug/boardsi-native-file.exe`" -DBOARDSI_F0031_QUALIFICATION=ON",
+            'if errorlevel 1 exit /b 1',
+            'cmake --build build-qt --target boardsi-preview-p0 --parallel 2',
+            'if errorlevel 1 exit /b 1'
+          ) | Set-Content $cmd
+          & cmd /c $cmd
+      - name: One matched control and diagnostic on actual unchanged F011 test schedule
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $false
+          $out = Join-Path $env:RUNNER_TEMP 'f035-target'
+          New-Item -ItemType Directory -Path $out | Out-Null
+          $env:BOARDSI_SOURCE_HEAD_SHA = $env:GITHUB_SHA
+          $worker = Join-Path $env:GITHUB_WORKSPACE 'target/debug/boardsi-native-file.exe'
+          $exe = Join-Path $env:GITHUB_WORKSPACE 'build-qt/boardsi-preview-p0.exe'
+          $verify = Join-Path $env:GITHUB_WORKSPACE '.github/scripts/verify_f011_receipt.py'
+          $targetVerify = Join-Path $env:GITHUB_WORKSPACE '.github/scripts/f035_target_receipt.py'
+          $meta = [ordered]@{source_sha=$env:GITHUB_SHA; run=$env:GITHUB_RUN_ID; attempt=$env:GITHUB_RUN_ATTEMPT; runner=$env:RUNNER_NAME; exe_sha256=(Get-FileHash $exe -Algorithm SHA256).Hash; worker_sha256=(Get-FileHash $worker -Algorithm SHA256).Hash; scope='actual F011 inherited gate retained; diagnostic not independent kernel proof'}
+          Set-Location build-qt
+          function Invoke-Trial([string]$arm) {
+            Remove-Item qt-f011-qualification.json -ErrorAction SilentlyContinue
+            & $exe --f011-large-artwork-selftest $worker 2>&1 | Tee-Object -FilePath (Join-Path $out ($arm+'.txt'))
+            $meta[$arm+'_exit'] = $LASTEXITCODE
+            if (Test-Path qt-f011-qualification.json) {
+              Copy-Item qt-f011-qualification.json (Join-Path $out ($arm+'-f011.json'))
+              python $verify qt-f011-qualification.json $env:GITHUB_SHA 2>&1 | Tee-Object -FilePath (Join-Path $out ($arm+'-verify.txt'))
+              $meta[$arm+'_verify_exit'] = $LASTEXITCODE
+            } else { $meta[$arm+'_verify_exit'] = 'NOT_RUN' }
+          }
+          $trace = Join-Path $env:RUNNER_TEMP 'f035-actual.etl'
+          $merged = Join-Path $env:RUNNER_TEMP 'f035-actual-merged.etl'
+          $dump = Join-Path $env:RUNNER_TEMP 'f035-actual-dump.txt'
+          $started = $false
+          try {
+            Remove-Item Env:BOARDSI_F035_DISPATCH -ErrorAction SilentlyContinue
+            Invoke-Trial 'control'
+            $admin = [Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent())
+            if (-not $admin.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { throw 'Kernel trace permission not established' }
+            $xperf = Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10\Windows Performance Toolkit\xperf.exe'
+            if (-not (Test-Path -LiteralPath $xperf)) { throw 'xperf unavailable' }
+            & logman.exe query 'NT Kernel Logger' -ets *> (Join-Path $out 'existing-session.txt')
+            if ($LASTEXITCODE -eq 0) { throw 'Existing kernel session; will not modify it' }
+            & $xperf -on PROC_THREAD+LOADER+CSWITCH+DISPATCHER+DRIVERS+DISK_IO+DISK_IO_INIT+FILENAME+FILE_IO+FILE_IO_INIT -f $trace -MaxFile 512 -FileMode Circular *> (Join-Path $out 'start.txt')
+            if ($LASTEXITCODE -ne 0) { throw 'Native driver trace start failed' }
+            $started = $true
+            $env:BOARDSI_F035_DISPATCH = '1'
+            Invoke-Trial 'diagnostic'
+          } catch { $meta['error'] = $_.Exception.Message }
+          finally {
+            Remove-Item Env:BOARDSI_F035_DISPATCH -ErrorAction SilentlyContinue
+            if ($started) {
+              & $xperf -stop -d $merged *> (Join-Path $out 'stop.txt')
+              $meta['trace_stop_exit'] = $LASTEXITCODE
+              if ($LASTEXITCODE -eq 0 -and (Test-Path $merged)) {
+                $meta['etl_bytes'] = (Get-Item $merged).Length
+                $meta['etl_sha256'] = (Get-FileHash $merged -Algorithm SHA256).Hash
+                & $xperf -i $merged -a tracestats *> (Join-Path $out 'tracestats.txt')
+                $meta['stats_exit'] = $LASTEXITCODE
+                & $xperf -i $merged -o $dump -a dumper *> (Join-Path $out 'dump-status.txt')
+                $meta['dump_exit'] = $LASTEXITCODE
+                if ($LASTEXITCODE -eq 0 -and (Test-Path $dump)) {
+                  $counts = [ordered]@{}
+                  foreach ($kind in @('DrvMjFnCall','DrvMjFnRet','DrvComplReq','DrvComplReqRet','CSwitch','ReadyThread')) {
+                    $counts[$kind] = @(Select-String -LiteralPath $dump -Pattern ('^\s*'+$kind+'\b')).Count
+                  }
+                  $meta['system_wide_event_counts'] = $counts
+                }
+              }
+            }
+            # Raw system-wide events may contain other runner metadata and addresses.
+            # No system-wide raw trace is uploaded, and no loss/correlation claim is made.
+            Remove-Item -LiteralPath $trace,$merged,$dump -ErrorAction SilentlyContinue
+            $meta['native_completion'] = 'NOT VERIFIED'
+            $meta['event_loss_and_target_correlation'] = 'NOT VERIFIED'
+            $meta | ConvertTo-Json -Depth 6 | Set-Content (Join-Path $out 'run-meta.json') -Encoding utf8
+            Get-Content (Join-Path $out 'run-meta.json')
+          }
+          python $targetVerify $out $env:GITHUB_SHA
+          $targetExit = $LASTEXITCODE
+          if ($targetExit -ne 0 -or $meta.Contains('error') -or $meta['control_exit'] -ne 0 -or $meta['diagnostic_exit'] -ne 0 -or $meta['control_verify_exit'] -ne 0 -or $meta['diagnostic_verify_exit'] -ne 0 -or $meta['dump_exit'] -ne 0) {
+            throw 'Actual target diagnostic or inherited gate failed; evidence preserved'
+          }
+      - name: Preserve target receipts and failures
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: f035-actual-target
+          path: ${{ runner.temp }}/f035-target/
+          if-no-files-found: warn
+          retention-days: 7
