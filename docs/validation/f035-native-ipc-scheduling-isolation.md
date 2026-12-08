@@ -62,3 +62,43 @@ Source `ff8f60922cb21927eae46e74a4905ca4ebeddcb9`; [run 47965146077](https://git
 Regular-file text positive control demonstrates file-name visibility in this xperf dump, not IRP correlation. Structured PID/TID/name filter missed even the regular-file name, so it is not validated for name or IRP pairing; no conclusion that Named Pipe events are universally absent. No matched FileObject/IrpPtr/OperationEnd, trace loss proof, actual F013 identity or target GUI thread timeline. Windows ETW source docs: https://learn.microsoft.com/en-us/windows/win32/etw/fileio-readwrite and https://learn.microsoft.com/en-us/windows/win32/etw/fileio-opend . The fixed Qt 6.8.3 public QProcess readyRead callback is an observation of data availability, not a kernel completion boundary: https://doc.qt.io/qt-6.8/qprocess.html .
 
 **Final continuation disposition: BLOCKED Q02, NOT COMPLETE.** Third probe completed SUCCESS for capture only (CAPTURED_UNCORRELATED). All three attempts preserved; no further identical capability probes, no F034 retries, no new PR, no production/required CI changes. Q01 candidate branch PASS, Q03/Q04/Q06 NOT_RUN, Q05 NOT VERIFIED. A proven target-correlated non-invasive completion event source (or explicit approved scope change to diagnostic Qt-internal observation with limitations) is required. Do not imply Qt callback equals kernel completion. Do not auto-start F036; #46/EB-02 OPEN; 100 ms F013 gate unchanged. No product qualification or root cause closure.
+
+## Actual target continuation — final disposition (2026-12-08 KST)
+
+**BLOCKED Q02/Q03/Q05; NOT COMPLETE.** Exact executed source `9589332fec52dcf6726dea2bb2331fe5452a3ee8`, [workflow 47966452362](https://github.com/july-rust/BoardSI/actions/runs/47966452362), job 147141382271, attempt 1, conclusion FAIL. Both pinned builds, both real F011 runs and both inherited receipt verifiers exited 0. [Artifact 16127586153](https://github.com/july-rust/BoardSI/actions/runs/47966452362/artifacts/16127586153), expires 2026-12-15 02:17:48 UTC, reported ZIP SHA-256 `617b693723629d173a0c934a22fb708fcf081211bb2a870c90ac03fb410cc946`. Actual executable SHA-256 `F39B6623E599A4BA3F860DEA03DE28F200F0583D534E85EF6E070E9532A37DCC`, worker `6E4251565C0AFF0AF665EE7114F99802339FB1F1D0D5C7617EEC5D0A8E8400DC`.
+
+| Observation | Control | Diagnostic |
+|---|---|---|
+| Fixture SHA-256 | ce98a534213ef385f6002816bc65204665a2da384e9cfef59a006eac5d655808 | 253007586041f05aec8e93f9c2b5ad5f571da2b566f01018e48086318b08f8a1 |
+| Request | 9a2057f4ebc24409ba4b024b407eff14 | 2be7a35a46774b8c89450033b51c83e6 |
+| Response SHA-256 | 0f01e25b0adc8c019322173d2899af9c1625c5147fd4a14760ca3866c91a71fd | 183da747260752d80731a522712b06017472aa72517527822ed6062adef7b218 |
+| GUI/worker PID | 748/2308 | 3544/3808 |
+| GUI TID | NOT MEASURED | 6440 |
+| QPC Hz | 10000000 | 10000000 |
+| Worker receive/decode | 4261143775 / 4261143779 | 10102129663 / 10102129665 |
+| Worker write begin/end/flush | 4261183966 / 4261184375 / 4261184379 | 10102169638 / 10102170122 / 10102170125 |
+| GUI send/write return | 4261143018 / 4261143507 | 10102128965 / 10102129431 |
+| GUI readyRead/first collect/complete/validate | 4262039159 / 4262039168 / 4262039359 / 4262047154 | 10103008833 / 10103008839 / 10103009036 / 10103016567 |
+| Qt Dispatch/extra callback | N/A | 10103008726 / 10103008834 |
+| Timer callbacks ms | 89,91,99,101,106,113 | 88,89,94,99,104,109 |
+| Target/combined/warm gap ms | 89/89/9 | 88/88/8 |
+| Worker decode→flush ms | 4.0600 | 4.0460 |
+| Worker flush→readyRead ms | 85.4780 | 83.8708 |
+| Send→complete ms | 89.6341 | 88.0071 |
+| Worker flush→Qt dispatch ms | N/A | 83.8601 |
+| Qt dispatch→readyRead µs | N/A | 10.7 |
+
+Independent log recheck verified selected identity, source, per-arm fixture immutability, raw response digest equality across worker/GUI, run/attempt/job, 128 rows/24130 bytes, target sequence 3/net-members:0/offset 5000, worker duration differences, timer maxima and dispatch order. Existing F034 six negative tests passed for both arms in actual CI. New dispatch checks completed before the final fixture assertion according to executed control flow; no durable generated target-summary.json due to assertion. Historical workflow FAIL preserved. Same executable does not imply same fixture: each F011 invocation calls f011-seed separately; native writer calls write_board with uuid() based on time and process ID (see crates/boardsi-native/src/store.rs). Strict byte equality failed; no matched A/B, no overhead claim. This is not a product file-format defect. The report-persistence correction `4294c3b93a9f14743e361298acffbb3e7f1266ad` keeps strict rejection but saves individual observations even on mismatch; isolated local comparison/persistence block checks for matching, mismatching and missing evidence passed 3/3; full corrected script not rerun on native CI. A future matched test would need one generated fixture reused byte-for-byte in both arms, not relaxed digest checks.
+
+Diagnostic trace reported 539557888 bytes, ETL SHA-256 `6A2CD6807CB7C7993A529633228267CEF8F203F99156CFD5A8014858C4CD2AEC`, CSwitch 62786 and ReadyThread 33593 system-wide text matches; zero matches for each of DrvMjFnCall/DrvMjFnRet/DrvComplReq/DrvComplReqRet. No independent loss proof or request-correlated kernel event; circular trace might have overwritten data. Raw full-system ETL not published. Qt dispatch is not native completion or event posting. In this one sub-threshold diagnostic trial the observed pre-dispatch interval dominates (83.8601 ms vs 10.7 µs after dispatch); no claim that the actual F034 >100 ms failure was reproduced or that its cause is known. Do not infer from two unmatched trials or aggregate event counts that ETW driver events are absent universally.
+
+| ID | Final status |
+|---|---|
+| Q01 | PASS on candidate branch only |
+| Q02 | BLOCKED — no independent native completion/scheduling correlation |
+| Q03 | FAIL — two actual native trials individually PASS, same-fixture comparison FAIL |
+| Q04 | PARTIAL — existing F034 negatives PASS and dispatch observation validated; native evidence negative suite NOT_RUN |
+| Q05 | NOT VERIFIED / NOT REPRODUCED (>100 ms) |
+| Q06 | NOT_RUN — no full required CI, Codex, PR or protected merge |
+
+This section supersedes previous continuation status, not historical results. No further identical rerun: the native correlation gap remains and replaying the failed comparison cannot establish causality. Main stays `33568f50f05784fe76ac8556bc1e8f8e967abb34`. F034 MERGED/BLOCKED Q06 FAIL, original 108/105 ms failures retained; no gate or existing required workflow changes. F035 diagnostic candidate remains unmerged, #46/EB-02 OPEN, root cause and permanent remediation NOT VERIFIED, physical SI NOT_RUN; F036 not started.
