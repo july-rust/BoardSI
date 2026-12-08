@@ -160,3 +160,186 @@ fn f037_worker_exact_thickness_and_rejections() {
     assert_eq!(digest(&original), sha);
     fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn f037_aliases_and_unknown_extensions_are_rejected() {
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let dir = std::env::temp_dir().join(format!("boardsi-f037-alias-{}-{nanos}", std::process::id()));
+    fs::create_dir(&dir).unwrap();
+    let original = dir.join("original.bsi");
+    let alias = dir.join("alias.bsi");
+    let rejected = dir.join("rejected.bsi");
+    save(&original, &f036_fixture::fixture()).unwrap();
+    let sha = digest(&original);
+    let valid = [ID, "0.125", "synthetic-datasheet", "A"];
+    fs::hard_link(&original, &alias).unwrap();
+    assert!(!edit(&original, &alias, &sha, valid).status.success());
+    assert_eq!(digest(&alias), sha);
+    assert_eq!(digest(&original), sha);
+    #[cfg(unix)]
+    {
+        let link = dir.join("link.bsi");
+        std::os::unix::fs::symlink(&original, &link).unwrap();
+        assert!(!edit(&original, &link, &sha, valid).status.success());
+        assert_eq!(digest(&link), sha);
+        let dangling = dir.join("dangling.bsi");
+        let absent = dir.join("absent.bsi");
+        std::os::unix::fs::symlink(&absent, &dangling).unwrap();
+        assert!(!edit(&original, &dangling, &sha, valid).status.success());
+        assert!(!absent.exists());
+        assert!(fs::symlink_metadata(&dangling)
+            .unwrap()
+            .file_type()
+            .is_symlink());
+    }
+    for required in [0, 1] {
+        let unsupported = dir.join(format!("unknown-{required}.bsi"));
+        fs::copy(&original, &unsupported).unwrap();
+        let sql = Connection::open(&unsupported).unwrap();
+        sql.execute(
+            "INSERT INTO extensions(extension_name,extension_version,required,payload) VALUES('org.boardsi.synthetic.unknown',1,?,X'0102')",
+            [required],
+        )
+        .unwrap();
+        drop(sql);
+        let before = digest(&unsupported);
+        assert!(!edit(&unsupported, &rejected, &before, valid).status.success());
+        assert!(!rejected.exists());
+        assert_eq!(digest(&unsupported), before);
+    }
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn f037_required_gerber_drill_evidence_is_not_editable() {
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let dir = std::env::temp_dir().join(format!("boardsi-f037-drill-{}-{nanos}", std::process::id()));
+    fs::create_dir(&dir).unwrap();
+    let gerber = dir.join("top.gbr");
+    let drill = dir.join("drill.drl");
+    let original = dir.join("original.bsi");
+    let rejected = dir.join("rejected.bsi");
+    fs::write(&gerber, "%FSLAX36Y36*%\n%MOMM*%\n%TF.FileFunction,Copper,L1,Top*%\n%ADD10C,0.600*%\n%LPD*%\nD10*\nX012345678Y002000000D03*\nM02*\n").unwrap();
+    fs::write(&drill, "M48\nMETRIC\nT01C0.300\n%\nT01\nX12.345678Y2.000000\nM30\n").unwrap();
+    let seed = Command::new(env!("CARGO_BIN_EXE_boardsi-native-file"))
+        .arg("save-gerber-drill")
+        .arg(&gerber)
+        .arg(&drill)
+        .arg(&original)
+        .arg(digest(&gerber))
+        .arg(digest(&drill))
+        .env_remove("BOARDSI_ARTWORK_REQUEST")
+        .output()
+        .unwrap();
+    assert!(
+        seed.status.success(),
+        "{}",
+        String::from_utf8_lossy(&seed.stderr)
+    );
+    let sha = digest(&original);
+    let loaded = load(&original).unwrap();
+    let board = loaded.model();
+    assert_eq!(board.stackup.layers.len(), 1);
+    let layer = &board.stackup.layers[0];
+    assert_eq!(layer.kind, LayerKind::Copper);
+    let evidence = loaded.drill_evidence().unwrap().clone();
+    let id = serde_json::json!({
+        "source_index": board.sources.iter().position(|s| s.id == layer.meta.id.source),
+        "kind":"Layer", "source_object":layer.meta.id.source_object, "part":layer.meta.id.part
+    })
+    .to_string();
+    drop(loaded);
+    fs::remove_file(&gerber).unwrap();
+    fs::remove_file(&drill).unwrap();
+    let output = edit(
+        &original,
+        &rejected,
+        &sha,
+        [&id, "0.125", "synthetic-datasheet", "A"],
+    );
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("BSI_F037_NOT_DIELECTRIC"));
+    assert!(!rejected.exists());
+    assert_eq!(digest(&original), sha);
+    let reopened = load(&original).unwrap();
+    assert_eq!(reopened.drill_evidence(), Some(&evidence));
+    drop(reopened);
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[cfg(feature = "f004-qualification")]
+#[test]
+fn f037_staged_source_mutation_and_target_race_are_rejected() {
+    use std::{process::Stdio, thread, time::Duration};
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let dir = std::env::temp_dir().join(format!("boardsi-f037-race-{}-{nanos}", std::process::id()));
+    fs::create_dir(&dir).unwrap();
+    for mutate_source in [true, false] {
+        let original = dir.join(format!("source-{mutate_source}.bsi"));
+        let target = dir.join(format!("target-{mutate_source}.bsi"));
+        let marker = dir.join(format!("pre-publish-{mutate_source}.marker"));
+        let resume = marker.with_extension("resume");
+        save(&original, &f036_fixture::fixture()).unwrap();
+        let sha = digest(&original);
+        let mut worker = Command::new(env!("CARGO_BIN_EXE_boardsi-native-file"))
+            .arg("save-layer-thickness")
+            .arg(&original)
+            .arg(&target)
+            .arg(&sha)
+            .args([ID, "0.125", "synthetic-datasheet", "A"])
+            .env_remove("BOARDSI_ARTWORK_REQUEST")
+            .env("BOARDSI_F003_QUAL_MODE", "pause-until-resume")
+            .env("BOARDSI_F003_QUAL_MARKER", &marker)
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        for _ in 0..200 {
+            if marker.exists() || worker.try_wait().unwrap().is_some() {
+                break;
+            }
+            thread::sleep(Duration::from_millis(50));
+        }
+        if !marker.exists() {
+            let _ = worker.kill();
+            let _ = worker.wait();
+            panic!("F037 staged pre-publication marker was not reached");
+        }
+        if mutate_source {
+            // Alter a valid independent source snapshot during the pause.
+            let mut board = f036_fixture::fixture();
+            board.stackup.layers[1].thickness_m = Property::Assumed {
+                value: Rational::new(1, 10000).unwrap(),
+                source: source(),
+            };
+            let replacement = dir.join("replacement.bsi");
+            save(&replacement, &board).unwrap();
+            fs::copy(&replacement, &original).unwrap();
+        } else {
+            // Competing publisher creates the target after stage validation.
+            fs::write(&target, b"F037 competing publisher").unwrap();
+        }
+        fs::write(resume, b"resume").unwrap();
+        let output = worker.wait_with_output().unwrap();
+        assert!(!output.status.success());
+        if mutate_source {
+            assert!(String::from_utf8_lossy(&output.stderr).contains("BSI_SOURCE_CHANGED"));
+            assert!(!target.exists());
+            assert_ne!(digest(&original), sha);
+            assert!(load(&original).is_ok());
+        } else {
+            assert_eq!(fs::read(&target).unwrap(), b"F037 competing publisher");
+            assert_eq!(digest(&original), sha);
+        }
+    }
+    fs::remove_dir_all(dir).unwrap();
+}

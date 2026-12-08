@@ -12,4 +12,4 @@ Candidate only. Exact decimal millimetres (ASCII, maximum 30 characters, no expo
 | Exact-head required CI and independent Codex | PENDING |
 | Protected squash and exact-main push | PENDING |
 
-Source mutation/race, extension-specific evidence and full rejection matrix must be explicitly verified before final acceptance. No physical SI/U/T promotion; no Z reflow; F013 #46 / EB-02 unchanged.
+Source mutation and target race are tested using the existing feature-gated F003 pre-publication pause, executed by the existing F004 four-target workflow; alias, Unix symlink and unknown optional/required extension cases are tested. The known F008 required drill extension is limited by its existing contract to exactly one Copper layer with no Material; a successful F037 dielectric edit on that extension is inapplicable. The real F008 fixture must reject the edit and retain the original SHA and drill evidence. No extension support expansion. All new test results remain NOT_RUN until exact-head CI. No physical SI/U/T promotion; no Z reflow; F013 #46 / EB-02 unchanged.
