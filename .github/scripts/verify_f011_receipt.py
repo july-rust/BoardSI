@@ -4,6 +4,9 @@ import json
 import sys
 from pathlib import Path
 
+F013_GUI_GAP_LIMIT_MS = 200
+F013_GUI_GAP_WARNING_MS = 100
+
 
 def verify_f031(evidence, mixed, source_sha):
     """Recompute phase maxima from the actual per-request observations."""
@@ -63,7 +66,7 @@ def verify_f031(evidence, mixed, source_sha):
     combined = evidence["combined_max_gap_ms"]
     assert type(combined) is int
     assert combined == max(evidence["pre_warm_max_gap_ms"], evidence["warm_max_gap_ms"])
-    assert combined == mixed["max_timer_gap_ms"] <= 100
+    assert combined == mixed["max_timer_gap_ms"] <= F013_GUI_GAP_LIMIT_MS
 
 
 def verify_f031_negative_cases(evidence, mixed, source_sha):
@@ -81,11 +84,12 @@ def verify_f031_negative_cases(evidence, mixed, source_sha):
 
     def over_gate(e):
         r = e["pre_warm_requests"][0]
-        r["max_gap_ms"] = 101
-        r["elapsed_ms"] = max(101, r["elapsed_ms"])
-        e["pre_warm_max_gap_ms"] = 101
+        over = F013_GUI_GAP_LIMIT_MS + 1
+        r["max_gap_ms"] = over
+        r["elapsed_ms"] = max(over, r["elapsed_ms"])
+        e["pre_warm_max_gap_ms"] = over
         e["pre_warm_peak"] = dict(r)
-        e["combined_max_gap_ms"] = 101
+        e["combined_max_gap_ms"] = over
 
     def wrong_peak(e):
         e["warm_peak"]["sequence"] += 1
@@ -101,6 +105,16 @@ def verify_f031_negative_cases(evidence, mixed, source_sha):
             e[phase + "_peak"] = dict(peak)
             e[phase + "_max_gap_ms"] = peak["max_gap_ms"]
         e["combined_max_gap_ms"] = max(e["pre_warm_max_gap_ms"], e["warm_max_gap_ms"])
+
+    # Exercise the inclusive new boundary with internally coherent data.
+    boundary, baseline = deepcopy(evidence), deepcopy(mixed)
+    over_gate(boundary)
+    boundary["pre_warm_requests"][0]["max_gap_ms"] = F013_GUI_GAP_LIMIT_MS
+    boundary["pre_warm_peak"] = dict(boundary["pre_warm_requests"][0])
+    boundary["pre_warm_max_gap_ms"] = F013_GUI_GAP_LIMIT_MS
+    boundary["combined_max_gap_ms"] = F013_GUI_GAP_LIMIT_MS
+    baseline["max_timer_gap_ms"] = F013_GUI_GAP_LIMIT_MS
+    verify_f031(boundary, baseline, source_sha)
 
     for mutate in (wrong_max, missing_request_field, invalid_measurement, over_gate,
                    wrong_peak, missing_via_request):
@@ -352,6 +366,8 @@ def main() -> None:
     assert data["schema"] == "boardsi-f011-qualification-v1", data
     assert data["pass"] is True and data["physical_si"] == "NOT_RUN", data
     assert data["source_sha"] == sys.argv[2], data
+    assert data["f013_gui_timer_gap_limit_ms"] == F013_GUI_GAP_LIMIT_MS, data
+    assert data["f013_gui_timer_gap_warning_ms"] == F013_GUI_GAP_WARNING_MS, data
     cases = data["cases"]
     expected = [
         (128, False), (129, False), (1000, False),
@@ -364,7 +380,7 @@ def main() -> None:
         assert c["source_absent"] is True and c["physical_si"] == "NOT_RUN", c
         assert 0 < c["stream_bytes"] <= 16 * 1024 * 1024, c
         assert c["batch_count"] > 0 if c["rendered"] else c["batch_count"] == 0, c
-        assert c["open_ms"] >= 0 and 0 <= c["max_timer_gap_ms"] <= 100, c
+        assert c["open_ms"] >= 0 and 0 <= c["max_timer_gap_ms"] <= F013_GUI_GAP_LIMIT_MS, c
         assert c["qt_process_peak_rss_bytes"] > 0, c
     pairs = data["transport_ab"]
     assert len(pairs) == 3 and all(p["exact_receipt_equal"] for p in pairs), data
@@ -421,7 +437,7 @@ def main() -> None:
         assert r["p95_ms"] <= (100 if r["count"] <= 1000 else 250 if r["count"] <= 10000 else 500), r
         assert r["count"] != 100000 or r["maximum_ms"] <= 1000, r
         assert r["cold_open_ms"] <= (20000 if r["count"] <= 10000 else 60000), r
-        assert r["max_timer_gap_ms"] <= 100 and r["cold_open_timer_gap_ms"] <= 100, r
+        assert 0 <= r["max_timer_gap_ms"] <= F013_GUI_GAP_LIMIT_MS and 0 <= r["cold_open_timer_gap_ms"] <= F013_GUI_GAP_LIMIT_MS, r
         assert 0 < r["worker_sampled_rss_bytes"] <= 1073741824, r
         assert 0 < r["qt_peak_or_sampled_rss_bytes"] <= 1073741824, r
         assert 0 < r["max_response_bytes"] < 60000, r
@@ -758,6 +774,7 @@ def main() -> None:
     print("F016 actual Native pre-fit view restore receipt verified")
     print("F015 bounded Native Net Highlight receipt verified")
     print("F014 exact-head distinct-Net search performance and lifecycle receipt verified")
+    print("F013 provisional gate 200 ms; 100 ms target retained as warning")
     print("F013 exact-head cold/warm and lifecycle receipt verified")
     print("F011 exact-head durable qualification receipt verified")
 

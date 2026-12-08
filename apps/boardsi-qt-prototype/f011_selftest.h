@@ -5,6 +5,10 @@
 #include <QSaveFile>
 #include <QAbstractEventDispatcher>
 #include <QGuiApplication>
+
+// Owner-approved provisional F013-only acceptance; preserve 100 ms target.
+static constexpr int f013GuiGapLimitMs=200;
+static constexpr int f013GuiGapWarningMs=100;
 #if defined(Q_OS_MACOS)
 #include <libproc.h>
 #include <sys/proc_info.h>
@@ -143,7 +147,8 @@ static int runF019ColdOpen(const QString &nativeBinary,const QString &file,
         {"start_us",start},{"arm_us",arm},{"finish_us",finish},
         {"worst_begin_us",worstBegin},{"worst_end_us",worstEnd},{"max_gap_ms",maximum},
         {"cold_open_ms",(finish-start)/1000},{"worker_sampled_rss_bytes",rss},
-        {"cold_gui_gate_pass",maximum>=0 && maximum<=100},
+        {"cold_gui_gate_pass",maximum>=0 && maximum<=f013GuiGapLimitMs},
+        {"gui_timer_gap_limit_ms",f013GuiGapLimitMs},
         {"cold_open_gate_pass",(finish-start)/1000<=20000},
         {"phase_maxima",panel->openSlicesForTest()},{"timeline",trace.json()},
         {"physical_si","NOT_RUN"},{"diagnostic_valid",valid}};
@@ -479,7 +484,9 @@ static int runF011LargeArtworkSelftest(const QString &nativeBinary) {
         qInfo().noquote()<<QJsonDocument(measurement).toJson(QJsonDocument::Compact);
         // F013 cold responsiveness applies to every fixture, including the
         // trace-only 129/10001 boundaries outside the warm sample matrix.
-        if(gap>100) {
+        if(gap>f013GuiGapWarningMs)
+            qWarning().noquote()<<"F013 cold GUI target exceeded"<<count<<mixed<<gap;
+        if(gap>f013GuiGapLimitMs) {
             qWarning().noquote()<<"F013 cold GUI gate failed"<<count<<"mixed"<<mixed<<gap
                 <<QJsonDocument(panel->openSlicesForTest()).toJson(QJsonDocument::Compact);
             return 1;
@@ -631,7 +638,7 @@ static int runF011LargeArtworkSelftest(const QString &nativeBinary) {
                     const auto workerSample=f011ResidentSample(initialPid);
                     const auto qtSample=f011ResidentSample(QCoreApplication::applicationPid());
                     if(bytes<=0 || bytes>=60000 || workerSample<=0 || qtSample<=0)return 1;
-                    if(queryGap>100)
+                    if(queryGap>f013GuiGapWarningMs)
                         qWarning().noquote()<<"F013 warm GUI gap"<<count<<i<<object<<queryGap<<ms
                             <<QJsonDocument(inspector->publicationTimingForTest()).toJson(QJsonDocument::Compact);
                     maxGap=qMax(maxGap,queryGap);
@@ -654,8 +661,8 @@ static int runF011LargeArtworkSelftest(const QString &nativeBinary) {
                     {"integrity_ms",openSession.value("integrity_ms")},{"artwork_ms",openSession.value("artwork_ms")},
                     {"physical_si","NOT_RUN"}};
                 qInfo().noquote()<<QJsonDocument(perf).toJson(QJsonDocument::Compact);
-                if(p95>limit || (count==100000 && maximum>1000) || maxGap>100 ||
-                   gap>100 || maxWorker>1073741824 || maxQt>1073741824)return 1;
+                if(p95>limit || (count==100000 && maximum>1000) || maxGap>f013GuiGapLimitMs ||
+                   gap>f013GuiGapLimitMs || maxWorker>1073741824 || maxQt>1073741824)return 1;
                 f013Performance.append(perf);
                 category->setCurrentIndex(category->findData("traces"));offset->setValue(0);
             }
@@ -1653,7 +1660,7 @@ static int runF011LargeArtworkSelftest(const QString &nativeBinary) {
                 const auto workerSample=f011ResidentSample(initialPid);
                 const auto qtSample=f011ResidentSample(QCoreApplication::applicationPid());
                 if(bytes<=0 || bytes>=60000 || workerSample<=0 || qtSample<=0)return 1;
-                if(queryGap>100)
+                if(queryGap>f013GuiGapWarningMs)
                     qWarning().noquote()<<"F013 mixed warm GUI gap"<<count<<i<<kind<<queryGap<<ms
                         <<QJsonDocument(inspector->publicationTimingForTest()).toJson(QJsonDocument::Compact);
                 f031WarmMax=qMax(f031WarmMax,queryGap);
@@ -1719,8 +1726,10 @@ static int runF011LargeArtworkSelftest(const QString &nativeBinary) {
                    warmPeak.value("max_gap_ms").toInteger(-1)!=f031WarmMax ||
                    maxGap!=qMax(f031PreMax,f031WarmMax) || after!=f031Before)return 1;
             }
-            if(p95>limit || (count==100000 && maximum>1000) || maxGap>100 ||
-                gap>100 || maxWorker>1073741824 || maxQt>1073741824) {
+            if(maxGap>f013GuiGapWarningMs)
+                qWarning().noquote()<<"F013 mixed combined GUI target exceeded"<<count<<maxGap;
+            if(p95>limit || (count==100000 && maximum>1000) || maxGap>f013GuiGapLimitMs ||
+                gap>f013GuiGapLimitMs || maxWorker>1073741824 || maxQt>1073741824) {
                 qWarning().noquote()<<"F013 mixed performance gate failed"<<count
                     <<p95<<maximum<<maxGap<<gap<<maxWorker<<maxQt;
                 return 1;
@@ -3188,6 +3197,8 @@ static int runF011LargeArtworkSelftest(const QString &nativeBinary) {
     }
     panel->forget();
     const QJsonObject evidence{{"schema","boardsi-f011-qualification-v1"},{"pass",true},
+        {"f013_gui_timer_gap_limit_ms",f013GuiGapLimitMs},
+        {"f013_gui_timer_gap_warning_ms",f013GuiGapWarningMs},
         {"host_arch",QSysInfo::currentCpuArchitecture()},
         {"host_os",QSysInfo::productType()},
         {"source_sha",qEnvironmentVariable("BOARDSI_SOURCE_HEAD_SHA")},
