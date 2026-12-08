@@ -34,6 +34,7 @@
 #include <QtCore/qt_windows.h>
 #include <QCoreApplication>
 #include <QCryptographicHash>
+#include "f035_dispatch_probe.h"
 #endif
 
 class F012Inspector final : public QWidget {
@@ -1291,6 +1292,7 @@ class F012Inspector final : public QWidget {
         connect(worker_,&QProcess::readyReadStandardOutput,this,[this]{
 #if defined(BOARDSI_RUNTIME_TEST) && defined(Q_OS_WIN) && defined(Q_PROCESSOR_X86_64)
             f034Mark(2);
+            if(f032Active_) F035Dispatch::readyRead(worker_);
 #endif
             collect();
         });
@@ -1641,6 +1643,7 @@ public:
         f034ResponseDigest_.clear();
         LARGE_INTEGER frequency{};
         f034Frequency_=QueryPerformanceFrequency(&frequency)?frequency.QuadPart:0;
+        F035Dispatch::begin(worker_);
 #endif
     }
     QJsonObject endF032ForTest() {
@@ -1656,6 +1659,8 @@ public:
             {"gui_pid",QString::number(QCoreApplication::applicationPid())},
             {"run",qEnvironmentVariable("GITHUB_RUN_ID")},{"attempt",qEnvironmentVariable("GITHUB_RUN_ATTEMPT")},
             {"job",qEnvironmentVariable("GITHUB_JOB")},{"runner",qEnvironmentVariable("RUNNER_NAME")}};
+        const auto dispatch=F035Dispatch::end();
+        if(!dispatch.isEmpty()) result["f035_dispatch"]=dispatch;
 #endif
         return result;
     }
