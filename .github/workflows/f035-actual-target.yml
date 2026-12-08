@@ -51,6 +51,8 @@ jobs:
             "cmake -S apps/boardsi-qt-prototype -B build-qt -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH=`"$env:QT_PREFIX`" -DBOARDSI_WORKER=`"$env:GITHUB_WORKSPACE/target/debug/boardsi-worker.exe`" -DBOARDSI_IMPORTER=`"$env:GITHUB_WORKSPACE/target/debug/boardsi-import-artwork.exe`" -DBOARDSI_CANONICAL_IMPORTER=`"$env:GITHUB_WORKSPACE/target/debug/boardsi-import-canonical-padstack.exe`" -DBOARDSI_ODB_QT_IMPORTER=`"$env:GITHUB_WORKSPACE/target/debug/boardsi-odb-qt-import.exe`" -DBOARDSI_NATIVE_FILE_WORKER=`"$env:GITHUB_WORKSPACE/target/debug/boardsi-native-file.exe`" -DBOARDSI_F0031_QUALIFICATION=ON",
             'if errorlevel 1 exit /b 1',
             'cmake --build build-qt --target boardsi-preview-p0 --parallel 2',
+            'if errorlevel 1 exit /b 1',
+            'cl /nologo /EHsc /std:c++17 /W4 /Fe:build-qt\\f035-etw-schedule.exe .github\\scripts\\f035_etw_schedule.cpp advapi32.lib tdh.lib',
             'if errorlevel 1 exit /b 1'
           ) | Set-Content $cmd
           & cmd /c $cmd
@@ -66,7 +68,10 @@ jobs:
           $exe = Join-Path $env:GITHUB_WORKSPACE 'build-qt/boardsi-preview-p0.exe'
           $verify = Join-Path $env:GITHUB_WORKSPACE '.github/scripts/verify_f011_receipt.py'
           $targetVerify = Join-Path $env:GITHUB_WORKSPACE '.github/scripts/f035_target_receipt.py'
-          $meta = [ordered]@{source_sha=$env:GITHUB_SHA; run=$env:GITHUB_RUN_ID; attempt=$env:GITHUB_RUN_ATTEMPT; runner=$env:RUNNER_NAME; exe_sha256=(Get-FileHash $exe -Algorithm SHA256).Hash; worker_sha256=(Get-FileHash $worker -Algorithm SHA256).Hash; scope='actual F011 inherited gate retained; diagnostic not independent kernel proof'}
+          $scheduleVerify = Join-Path $env:GITHUB_WORKSPACE '.github/scripts/f035_etw_schedule.py'
+          $decoder = Join-Path $env:GITHUB_WORKSPACE 'build-qt/f035-etw-schedule.exe'
+          $shared = Join-Path $env:RUNNER_TEMP 'f035-shared-mixed10k.bsi'
+          $meta = [ordered]@{source_sha=$env:GITHUB_SHA; run=$env:GITHUB_RUN_ID; attempt=$env:GITHUB_RUN_ATTEMPT; runner=$env:RUNNER_NAME; exe_sha256=(Get-FileHash $exe -Algorithm SHA256).Hash; worker_sha256=(Get-FileHash $worker -Algorithm SHA256).Hash; scope='exact shared mixed-10K fixture, target GUI scheduling only; not independent kernel completion proof'}
           Set-Location build-qt
           function Invoke-Trial([string]$arm) {
             Remove-Item qt-f011-qualification.json -ErrorAction SilentlyContinue
@@ -83,6 +88,16 @@ jobs:
           $dump = Join-Path $env:RUNNER_TEMP 'f035-actual-dump.txt'
           $started = $false
           try {
+            python $scheduleVerify --selftest
+            if ($LASTEXITCODE -ne 0) { throw 'Scheduling verifier selftest failed' }
+            if (Test-Path -LiteralPath $shared) { throw 'Unexpected existing shared fixture' }
+            & $worker f011-seed $shared 10000 mixed | Set-Content -LiteralPath (Join-Path $out 'shared-seed.json') -Encoding utf8
+            if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $shared -PathType Leaf)) { throw 'Shared fixture seed failed' }
+            $seed = Get-Content -LiteralPath (Join-Path $out 'shared-seed.json') -Raw | ConvertFrom-Json
+            if ($seed.traces -ne 5000 -or $seed.vias -ne 5000 -or $seed.artwork_status -ne 'NOT_RENDERED') { throw 'Unexpected shared fixture seed receipt' }
+            $meta['shared_fixture_sha'] = (Get-FileHash -LiteralPath $shared -Algorithm SHA256).Hash.ToLowerInvariant()
+            $env:BOARDSI_F035_FIXTURE_PATH = $shared
+            $env:BOARDSI_F035_FIXTURE_SHA = $meta['shared_fixture_sha']
             Remove-Item Env:BOARDSI_F035_DISPATCH -ErrorAction SilentlyContinue
             Invoke-Trial 'control'
             $admin = [Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent())
@@ -91,8 +106,8 @@ jobs:
             if (-not (Test-Path -LiteralPath $xperf)) { throw 'xperf unavailable' }
             & logman.exe query 'NT Kernel Logger' -ets *> (Join-Path $out 'existing-session.txt')
             if ($LASTEXITCODE -eq 0) { throw 'Existing kernel session; will not modify it' }
-            & $xperf -on PROC_THREAD+LOADER+CSWITCH+DISPATCHER+DRIVERS+DISK_IO+DISK_IO_INIT+FILENAME+FILE_IO+FILE_IO_INIT -f $trace -MaxFile 512 -FileMode Circular *> (Join-Path $out 'start.txt')
-            if ($LASTEXITCODE -ne 0) { throw 'Native driver trace start failed' }
+            & $xperf -on PROC_THREAD+LOADER+CSWITCH+DISPATCHER -f $trace -MaxFile 1024 -FileMode Sequential *> (Join-Path $out 'start.txt')
+            if ($LASTEXITCODE -ne 0) { throw 'Native scheduler trace start failed' }
             $started = $true
             $env:BOARDSI_F035_DISPATCH = '1'
             Invoke-Trial 'diagnostic'
@@ -107,20 +122,15 @@ jobs:
                 $meta['etl_sha256'] = (Get-FileHash $merged -Algorithm SHA256).Hash
                 & $xperf -i $merged -a tracestats *> (Join-Path $out 'tracestats.txt')
                 $meta['stats_exit'] = $LASTEXITCODE
-                & $xperf -i $merged -o $dump -a dumper *> (Join-Path $out 'dump-status.txt')
-                $meta['dump_exit'] = $LASTEXITCODE
-                if ($LASTEXITCODE -eq 0 -and (Test-Path $dump)) {
-                  $counts = [ordered]@{}
-                  foreach ($kind in @('DrvMjFnCall','DrvMjFnRet','DrvComplReq','DrvComplReqRet','CSwitch','ReadyThread')) {
-                    $counts[$kind] = @(Select-String -LiteralPath $dump -Pattern ('^\s*'+$kind+'\b')).Count
-                  }
-                  $meta['system_wide_event_counts'] = $counts
-                }
+                python $scheduleVerify $out $decoder $merged
+                $meta['schedule_exit'] = $LASTEXITCODE
               }
             }
             # Raw system-wide events may contain other runner metadata and addresses.
             # No system-wide raw trace is uploaded, and no loss/correlation claim is made.
             Remove-Item -LiteralPath $trace,$merged,$dump -ErrorAction SilentlyContinue
+            if (Test-Path -LiteralPath $shared -PathType Leaf) { $meta['shared_fixture_after_sha'] = (Get-FileHash -LiteralPath $shared -Algorithm SHA256).Hash.ToLowerInvariant() }
+            Remove-Item Env:BOARDSI_F035_FIXTURE_PATH,Env:BOARDSI_F035_FIXTURE_SHA -ErrorAction SilentlyContinue
             $meta['native_completion'] = 'NOT VERIFIED'
             $meta['event_loss_and_target_correlation'] = 'NOT VERIFIED'
             $meta | ConvertTo-Json -Depth 6 | Set-Content (Join-Path $out 'run-meta.json') -Encoding utf8
@@ -128,7 +138,7 @@ jobs:
           }
           python $targetVerify $out $env:GITHUB_SHA
           $targetExit = $LASTEXITCODE
-          if ($targetExit -ne 0 -or $meta.Contains('error') -or $meta['control_exit'] -ne 0 -or $meta['diagnostic_exit'] -ne 0 -or $meta['control_verify_exit'] -ne 0 -or $meta['diagnostic_verify_exit'] -ne 0 -or $meta['dump_exit'] -ne 0) {
+          if ($targetExit -ne 0 -or $meta.Contains('error') -or $meta['control_exit'] -ne 0 -or $meta['diagnostic_exit'] -ne 0 -or $meta['control_verify_exit'] -ne 0 -or $meta['diagnostic_verify_exit'] -ne 0 -or $meta['stats_exit'] -ne 0 -or $meta['schedule_exit'] -ne 0) {
             throw 'Actual target diagnostic or inherited gate failed; evidence preserved'
           }
       - name: Preserve target receipts and failures
