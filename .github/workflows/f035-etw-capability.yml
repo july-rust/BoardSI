@@ -1,0 +1,130 @@
+name: F035 Windows x64 ETW capability probe
+on:
+  push:
+    branches: ['f035/native-ipc-scheduling-isolation']
+    paths: ['.github/workflows/f035-etw-capability.yml']
+permissions:
+  contents: read
+jobs:
+  capability:
+    runs-on: windows-2022
+    timeout-minutes: 5
+    steps:
+      - name: Probe native ETW permissions and synthetic pipe event visibility
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $false
+          if ($env:RUNNER_ARCH -ne 'X64') { throw 'Native Windows x64 required' }
+          $out = Join-Path $env:RUNNER_TEMP 'f035-capability'
+          New-Item -ItemType Directory -Path $out -ErrorAction Stop | Out-Null
+          $trace = Join-Path $env:RUNNER_TEMP 'f035-probe.etl'
+          $merged = Join-Path $env:RUNNER_TEMP 'f035-probe-merged.etl'
+          $dump = Join-Path $env:RUNNER_TEMP 'f035-probe-dump.txt'
+          $r = [ordered]@{
+            schema = 'boardsi-f035-etw-capability-v1'
+            source_sha = $env:GITHUB_SHA
+            run = $env:GITHUB_RUN_ID
+            attempt = $env:GITHUB_RUN_ATTEMPT
+            job = $env:GITHUB_JOB
+            runner = $env:RUNNER_NAME
+            architecture = $env:RUNNER_ARCH
+            scope = 'synthetic pipe capability only; not F013 qualification'
+            status = 'BLOCKED'
+            root_cause = 'NOT VERIFIED'
+            trace_started = $false
+            trace_stopped = $false
+            correlation = 'NOT VERIFIED'
+          }
+          $started = $false
+          $server = $null
+          $client = $null
+          try {
+            $admin = [Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent())
+            $r['administrator'] = $admin.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+            if (-not $r['administrator']) { throw 'Kernel trace permission not established' }
+            $tool = Get-Command xperf.exe -ErrorAction SilentlyContinue
+            if ($tool) { $xperf = $tool.Source }
+            else {
+              $xperf = Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10\Windows Performance Toolkit\xperf.exe'
+            }
+            if (-not (Test-Path -LiteralPath $xperf -PathType Leaf)) { throw 'xperf unavailable' }
+            $r['xperf_version'] = (Get-Item -LiteralPath $xperf).VersionInfo.FileVersion
+            & logman.exe query 'NT Kernel Logger' -ets *> (Join-Path $out 'existing-session.txt')
+            if ($LASTEXITCODE -eq 0) { throw 'Existing kernel session; will not modify it' }
+            & $xperf -providers k *> (Join-Path $out 'providers.txt')
+            if ($LASTEXITCODE -ne 0) { throw 'Cannot enumerate kernel flags' }
+            Add-Type -TypeDefinition 'using System.Runtime.InteropServices; public static class F035Probe { [DllImport("kernel32.dll")] public static extern uint GetCurrentThreadId(); }'
+            $name = 'boardsi-f035-probe-' + [Guid]::NewGuid().ToString('N')
+            $r['pipe_name'] = $name
+            $r['pid'] = $PID
+            $r['tid'] = [F035Probe]::GetCurrentThreadId()
+            $r['qpc_frequency'] = [Diagnostics.Stopwatch]::Frequency.ToString()
+            $server = [IO.Pipes.NamedPipeServerStream]::new($name,[IO.Pipes.PipeDirection]::In,1,[IO.Pipes.PipeTransmissionMode]::Byte,[IO.Pipes.PipeOptions]::Asynchronous)
+            $client = [IO.Pipes.NamedPipeClientStream]::new('.',$name,[IO.Pipes.PipeDirection]::Out,[IO.Pipes.PipeOptions]::Asynchronous)
+            # Capture creation as well as I/O: dispose the preflight handles, then recreate under the trace.
+            $server.Dispose(); $server = $null
+            $client.Dispose(); $client = $null
+            & $xperf -on PROC_THREAD+LOADER+CSWITCH+DISPATCHER+FILENAME+FILE_IO+FILE_IO_INIT -f $trace -MaxFile 128 -FileMode Circular *> (Join-Path $out 'start.txt')
+            if ($LASTEXITCODE -ne 0) { throw 'Kernel trace start failed' }
+            $started = $true
+            $r['trace_started'] = $true
+            $server = [IO.Pipes.NamedPipeServerStream]::new($name,[IO.Pipes.PipeDirection]::In,1,[IO.Pipes.PipeTransmissionMode]::Byte,[IO.Pipes.PipeOptions]::Asynchronous)
+            $client = [IO.Pipes.NamedPipeClientStream]::new('.',$name,[IO.Pipes.PipeDirection]::Out,[IO.Pipes.PipeOptions]::Asynchronous)
+            $connect = $server.WaitForConnectionAsync()
+            $client.Connect(2000)
+            if (-not $connect.Wait(2000)) { throw 'Synthetic connection timeout' }
+            $payload = [Text.Encoding]::ASCII.GetBytes('BoardSI F035 synthetic capability payload')
+            $buf = [byte[]]::new($payload.Length)
+            $r['read_submit_qpc'] = [Diagnostics.Stopwatch]::GetTimestamp().ToString()
+            $read = $server.ReadAsync($buf,0,$buf.Length)
+            $r['write_begin_qpc'] = [Diagnostics.Stopwatch]::GetTimestamp().ToString()
+            $client.Write($payload,0,$payload.Length)
+            $client.Flush()
+            $r['flush_return_qpc'] = [Diagnostics.Stopwatch]::GetTimestamp().ToString()
+            if (-not $read.Wait(2000)) { throw 'Synthetic read timeout' }
+            $r['read_observed_qpc'] = [Diagnostics.Stopwatch]::GetTimestamp().ToString()
+            if ($read.Result -ne $payload.Length -or [Convert]::ToHexString($buf) -ne [Convert]::ToHexString($payload)) { throw 'Synthetic payload mismatch or partial read' }
+            $r['bytes'] = $read.Result
+            $r['payload_sha256'] = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($payload)).ToLowerInvariant()
+            $r['status'] = 'CAPTURE_PENDING'
+          } catch {
+            $r['error'] = $_.Exception.Message
+          } finally {
+            if ($client) { $client.Dispose() }
+            if ($server) { $server.Dispose() }
+            if ($started) {
+              & $xperf -stop -d $merged *> (Join-Path $out 'stop.txt')
+              $r['trace_stopped'] = ($LASTEXITCODE -eq 0 -and (Test-Path -LiteralPath $merged))
+            }
+            if ($r['trace_stopped']) {
+              $r['etl_sha256'] = (Get-FileHash -LiteralPath $merged -Algorithm SHA256).Hash.ToLowerInvariant()
+              $r['etl_bytes'] = (Get-Item -LiteralPath $merged).Length
+              & $xperf -i $merged -a tracestats *> (Join-Path $out 'tracestats.txt')
+              $r['stats_exit'] = $LASTEXITCODE
+              & $xperf -i $merged -a dumper -o $dump *> (Join-Path $out 'dump-status.txt')
+              $r['dump_exit'] = $LASTEXITCODE
+              if (Test-Path -LiteralPath $dump) {
+                # Count only; do not publish system-wide trace contents or unrelated paths.
+                $r['named_pipe_text_matches'] = @(Select-String -LiteralPath $dump -SimpleMatch $r['pipe_name']).Count
+                $r['cswitch_text_matches'] = @(Select-String -LiteralPath $dump -Pattern '^\s*(CSwitch|ContextSwitch)\b').Count
+                $r['readythread_text_matches'] = @(Select-String -LiteralPath $dump -Pattern '^\s*ReadyThread\b').Count
+              }
+              if ($r['status'] -eq 'CAPTURE_PENDING' -and $r['stats_exit'] -eq 0 -and $r['dump_exit'] -eq 0) {
+                $r['status'] = 'CAPTURED_UNCORRELATED'
+              } else { $r['status'] = 'BLOCKED' }
+            } else { $r['status'] = 'BLOCKED' }
+            $r | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $out 'receipt.json') -Encoding utf8
+            Get-Content -LiteralPath (Join-Path $out 'receipt.json')
+            # System-wide ETL may contain unrelated runner metadata: only capability receipt/stats are retained.
+            Remove-Item -LiteralPath $trace,$merged,$dump -ErrorAction SilentlyContinue
+          }
+          if ($r['status'] -ne 'CAPTURED_UNCORRELATED') { throw 'F035 ETW capability capture blocked; no F013 evidence claimed' }
+      - name: Preserve capability evidence even on failure
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: f035-etw-capability
+          path: ${{ runner.temp }}/f035-capability/
+          if-no-files-found: error
+          retention-days: 7
