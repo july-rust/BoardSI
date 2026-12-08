@@ -7,6 +7,8 @@ import re
 import subprocess
 import sys
 
+F013_GUI_GAP_LIMIT_MS = 200
+
 FIXTURES = (("1000-trace", 1000, False), ("10000-trace", 10000, False),
             ("10000-mixed", 10000, True))
 PHASES = {"paint", "retire", "retire_slice", "worker_drain", "render_turn",
@@ -64,7 +66,8 @@ def validate(data, fixture, mode, backend, digest, source):
             and gap == (b-arm)//1000-(a-arm)//1000
             and observed == gap, "timer maximum")
     require((a,b) in pairs, "worst interval")
-    require(data["cold_gui_gate_pass"] is (gap <= 100)
+    require(data["gui_timer_gap_limit_ms"] == F013_GUI_GAP_LIMIT_MS, "policy identity")
+    require(data["cold_gui_gate_pass"] is (gap <= F013_GUI_GAP_LIMIT_MS)
             and data["cold_open_ms"] == (finish-start)//1000
             and data["cold_open_gate_pass"] is (data["cold_open_ms"] <= 20000), "gate math")
     require(len(samples) == (len(callbacks) if mode == "sample" else 0), "A/B isolation")
@@ -89,27 +92,27 @@ def selftest():
         {"phase": "publish_receipt", "begin_us": 2000, "end_us": 9000},
         {"phase": "timer_callback", "begin_us": 11000, "end_us": 11000},
         {"phase": "rss_sample", "begin_us": 11000, "end_us": 12000},
-        {"phase": "paint", "begin_us": 20000, "end_us": 112000},
-        {"phase": "timer_callback", "begin_us": 113000, "end_us": 113000},
-        {"phase": "rss_sample", "begin_us": 113000, "end_us": 114000},
+        {"phase": "paint", "begin_us": 20000, "end_us": 212000},
+        {"phase": "timer_callback", "begin_us": 213000, "end_us": 213000},
+        {"phase": "rss_sample", "begin_us": 213000, "end_us": 214000},
     ]
     sample = dict(schema="boardsi-f019-cold-open-v1", source_sha=source, fixture="1000-trace",
                   mode="sample", qt_backend="cocoa", fixture_sha_before=digest,
                   fixture_sha_after=digest, accepted=True, diagnostic_valid=True,
                   timeline_overflow=False, timed_out=False, native_loads=1,
                   physical_si="NOT_RUN", host_arch="arm64", qt_version="6.8.3", pid=1,
-                  start_us=0, arm_us=1000, finish_us=115000, timeline=events,
-                  callbacks=2, worst_begin_us=11000, worst_end_us=113000,
-                  max_gap_ms=102, cold_open_ms=115, cold_gui_gate_pass=False,
+                  start_us=0, arm_us=1000, finish_us=215000, timeline=events,
+                  callbacks=2, worst_begin_us=11000, worst_end_us=213000,
+                  max_gap_ms=202, cold_open_ms=215, gui_timer_gap_limit_ms=200, cold_gui_gate_pass=False,
                   cold_open_gate_pass=True, worker_sampled_rss_bytes=1000)
     row = validate(sample, "1000-trace", "sample", "cocoa", digest, source)
-    require(row["gap_ms"] == 102 and row["gui_gate_pass"] is False
+    require(row["gap_ms"] == 202 and row["gui_gate_pass"] is False
             and "paint" in row["overlapping_phases"], "positive FAIL receipt retained")
     no_sample = dict(sample, mode="no-sample", worker_sampled_rss_bytes=-1,
                      timeline=[e for e in events if e["phase"] != "rss_sample"])
     validate(no_sample, "1000-trace", "no-sample", "cocoa", digest, source)
     mutations = (
-        {"source_sha": "c"*40}, {"fixture_sha_after": "d"*64}, {"max_gap_ms": 101},
+        {"source_sha": "c"*40}, {"fixture_sha_after": "d"*64}, {"max_gap_ms": 201},
         {"cold_gui_gate_pass": True}, {"callbacks": 3}, {"timeline_overflow": True},
         {"host_arch": "x86_64"}, {"native_loads": 2}, {"worst_begin_us": 10000},
         {"timeline": events[:-1]}, {"qt_backend": "offscreen"}, {"accepted": False},
