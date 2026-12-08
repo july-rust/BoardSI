@@ -102,7 +102,8 @@
 | **F_033** | F013 Net Member Worker Execution Latency Attribution | **100% COMPLETE (정의된 진단 범위)** · 2026-12-07 KST · PR #710 14/14, main `23a55487` 12/12, Qt 4/4, Codex 0 · 최초 Win x64 실패 보존, #46/EB-02 OPEN | [검증 원장](validation/f033-net-member-worker-attribution.md) · [최종 인수](https://github.com/july-rust/BoardSI/pull/710#issuecomment-7479814957) |
 | **F_034** | F013 Windows x64 Net Member IPC Delivery Attribution | **구현 후보 — 실제 검증 및 최종 인수 대기** | [검증 원장](validation/f034-net-member-ipc-delivery-attribution.md) |
 | **F_035** | F013 200 ms 잠정 성능 기준 및 F단계 인계 | **정책 인수 PASS** · PR #712 14/14, 55/55, Codex 0, 보호 main `5bd423f5` 12/12 · 기존 100 ms 경고 유지, 200 ms 합격 기준; Native IPC 원인 미확인·진단 종료/이관 #46/EB-02 OPEN, 과거 FAIL 보존; 필수 CI/Codex/main 인수 후 다음 기능 단계 | [정책 및 증거](validation/f035-provisional-200ms-policy.md) |
-| **F_036** | Native 유전체 Material Dk/Df 편집 및 새 파일 Save As | **구현 후보 · 인수 PENDING** · 실제 시험/PR/main 인수 필요 | [검증 원장](validation/f036-native-dielectric-material-edit-qualification.md) |
+| **F_036** | Native 유전체 Material Dk/Df 편집 및 새 파일 Save As | **100% COMPLETE (정의된 범위)** · PR #713 14/14, Codex 0, 보호 main `5270da70` 12/12, Native Qt/Rust 4 OS PASS · 최초 후보 실패 보존 | [검증 원장](validation/f036-native-dielectric-material-edit-qualification.md) · [최종 인수](https://github.com/july-rust/BoardSI/pull/713#issuecomment-7516995746) |
+| **F_037** | Native 유전체 Layer Thickness 정확 편집 및 새 파일 Save As | **구현 후보 · 인수 대기** | [검증 원장](validation/f037-native-dielectric-layer-thickness-edit-qualification.md) |
 
 > F_001 **최초 완료일·근거일: 2026-11-15 KST**. PR #647 최종 HEAD `989d3225` CI 8/8, 독립 Codex 0건, Verified Squash [`e8538172`](https://github.com/july-rust/BoardSI/commit/e8538172f7eb8d1559753fc9888371457026fde5), 정확한 `main` Push 8/8 SUCCESS. 기존 **166/128은 A~D·보안·U/T 집계**이며 F 규격과 제품 인수를 혼동하지 않습니다.
 

@@ -292,6 +292,104 @@ static bool runF036MaterialQualification(const QString &nativeBinary,
     return true;
 }
 
+static bool runF037ThicknessQualification(const QString &nativeBinary,
+                                         const QTemporaryDir &dir,
+                                         QJsonObject &f037Evidence) {
+    PreviewWindow window(QString(),QString(),QString(),QString(),nativeBinary);
+    window.show();
+    auto *panel=window.nativePanel();
+    auto *toggle=panel->findChild<QPushButton *>("f012InspectorToggle");
+    auto *category=panel->findChild<QComboBox *>("f012InspectionCategory");
+    auto *query=panel->findChild<QPushButton *>("f012InspectionQuery");
+    auto *status=panel->findChild<QLabel *>("f012InspectionStatus");
+    auto *inspector=static_cast<F012Inspector *>(category?category->parentWidget():nullptr);
+    if(!toggle || !category || !query || !status || !inspector)return false;
+    const auto file=dir.filePath("f037-original.bsi"), target=dir.filePath("f037-edited.bsi");
+    QProcess seed;
+    auto env=QProcessEnvironment::systemEnvironment();
+    env.remove("BOARDSI_ARTWORK_REQUEST");
+    seed.setProcessEnvironment(env);
+    seed.start(nativeBinary,{"f036-seed",file});
+    if(!seed.waitForStarted(15000) || !seed.waitForFinished(60000) ||
+       seed.exitStatus()!=QProcess::NormalExit || seed.exitCode()!=0)return false;
+    const auto digestOf=[](const QString &path){
+        QFile f(path);
+        if(!f.open(QIODevice::ReadOnly))return QByteArray();
+        QCryptographicHash hash(QCryptographicHash::Sha256);
+        return hash.addData(&f)?hash.result():QByteArray();
+    };
+    const auto before=digestOf(file);
+    auto *fields=panel->findChild<QTreeWidget *>("f012InspectionFields");
+    auto *edit=panel->findChild<QPushButton *>("f037ThicknessEdit");
+    if(before.size()!=32 || !fields || !edit)return false;
+    const auto until=[&](const std::function<bool()> &condition){
+        if(condition())return true;
+        QEventLoop loop;QTimer timer;QElapsedTimer clock;clock.start();timer.setInterval(5);
+        QObject::connect(&timer,&QTimer::timeout,&loop,[&]{
+            if(condition() || clock.elapsed()>=12000)loop.quit();
+        });
+        timer.start();loop.exec();timer.stop();return condition();
+    };
+    const auto select=[&]{
+        if(!toggle->isChecked())toggle->click();
+        category->setCurrentIndex(category->findData("layers"));
+        query->click();
+        if(!until([&]{return query->isEnabled() && fields->topLevelItemCount()==2 &&
+                              status->text().startsWith("Native snapshot /");}))return false;
+        fields->setCurrentItem(fields->topLevelItem(1));
+        return !inspector->selectedDielectricLayer().isEmpty() && edit->isEnabled();
+    };
+    const auto finish=[&]{
+        return until([&]{return !panel->busy();}) &&
+            panel->status().startsWith("COMPLETED");
+    };
+    if(!window.openNativeCandidate(file) || !finish() || !select())return false;
+    bool cancelled=false;
+    QTimer::singleShot(0,panel,[&]{
+        if(auto *dialog=panel->findChild<QDialog *>("f037ThicknessDialog")) {
+            cancelled=true;dialog->reject();
+        }
+    });
+    edit->click();
+    if(!cancelled || panel->busy() || digestOf(file)!=before ||
+       QFileInfo::exists(target) || inspector->selectedDielectricLayer().isEmpty())return false;
+    // Drive the actual editor acceptance path; only the file chooser's
+    // destination is injected in the qualification build.
+    panel->setThicknessTargetForTest(target);
+    bool accepted=false;
+    QTimer::singleShot(0,panel,[&]{
+        auto *dialog=panel->findChild<QDialog *>("f037ThicknessDialog");
+        if(!dialog)return;
+        auto *thickness=dialog->findChild<QLineEdit *>("f037ThicknessMm");
+        auto *doc=dialog->findChild<QLineEdit *>("f037Document");
+        auto *rev=dialog->findChild<QLineEdit *>("f037Revision");
+        auto *buttons=dialog->findChild<QDialogButtonBox *>();
+        if(!thickness || !doc || !rev || !buttons){dialog->reject();return;}
+        thickness->setText("0");doc->setText("synthetic-datasheet");rev->setText("A");
+        if(buttons->button(QDialogButtonBox::Ok)->isEnabled()){dialog->reject();return;}
+        thickness->setText("0.125");
+        if(!buttons->button(QDialogButtonBox::Ok)->isEnabled()){dialog->reject();return;}
+        accepted=true;dialog->accept();
+    });
+    edit->click();
+    if(!accepted || !finish() || panel->loadedPath()!=target || digestOf(file)!=before)return false;
+    if(!window.openNativeCandidate(target) || !finish() || !select())return false;
+    const auto row=inspector->selectedDielectricLayer();
+    const auto thickness=row.value("thickness_m").toObject();
+    const auto value=thickness.value("value").toObject();
+    if(thickness.value("state")!="ASSUMED" ||
+       value.value("numerator")!="1" || value.value("denominator")!="8000" ||
+       thickness.value("source").toObject().value("document")!="synthetic-datasheet" ||
+       thickness.value("source").toObject().value("revision")!="A")return false;
+    panel->forget();
+    if(!until([&]{return inspector->inspectionIdleForTest();}))return false;
+    f037Evidence={{"dialog_cancel",true},{"dialog_accept",true},{"save_as",true},
+                  {"source_unchanged",true},{"reopen_exact",true}};
+    qInfo()<<"F037 actual Main Qt Thickness selection, dialog cancel/accept, Save As and reopen PASS";
+
+    return true;
+}
+
 static int runF011LargeArtworkSelftest(const QString &nativeBinary) {
     if(!f011StreamNegativeSelftest())return 1;
     QTemporaryDir dir;
@@ -3293,6 +3391,8 @@ static int runF011LargeArtworkSelftest(const QString &nativeBinary) {
     panel->forget();
     QJsonObject f036Evidence;
     if(!runF036MaterialQualification(nativeBinary,dir,f036Evidence))return 1;
+    QJsonObject f037Evidence;
+    if(!runF037ThicknessQualification(nativeBinary,dir,f037Evidence))return 1;
     const QJsonObject evidence{{"schema","boardsi-f011-qualification-v1"},{"pass",true},
         {"f013_gui_timer_gap_limit_ms",f013GuiGapLimitMs},
         {"f013_gui_timer_gap_warning_ms",f013GuiGapWarningMs},
@@ -3314,7 +3414,7 @@ static int runF011LargeArtworkSelftest(const QString &nativeBinary) {
         {"f029_state",f029State},{"f029_evidence",f029Evidence},
         {"f030_state",f030State},{"f030_evidence",f030Evidence},
         {"f031_evidence",f031Evidence},{"f032_evidence",f032Evidence},{"f033_evidence",f033Evidence},
-        {"f036_evidence",f036Evidence},
+        {"f036_evidence",f036Evidence},{"f037_evidence",f037Evidence},
         {"physical_si","NOT_RUN"}};
     QSaveFile proof("qt-f011-qualification.json");
     const auto encoded=QJsonDocument(evidence).toJson(QJsonDocument::Indented);

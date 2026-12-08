@@ -778,6 +778,10 @@ def main() -> None:
                                     "save_as": True, "source_unchanged": True,
                                     "reopen_exact": True}, data
     print("F036 exact-head actual Main Qt material dialog and new-only Save As verified")
+    assert data["f037_evidence"] == {"dialog_cancel": True, "dialog_accept": True,
+                                    "save_as": True, "source_unchanged": True,
+                                    "reopen_exact": True}, data
+    print("F037 exact-head actual Main Qt thickness dialog and new-only Save As verified")
     print("F013 provisional gate 200 ms; 100 ms target retained as warning")
     print("F013 exact-head cold/warm and lifecycle receipt verified")
     print("F011 exact-head durable qualification receipt verified")
