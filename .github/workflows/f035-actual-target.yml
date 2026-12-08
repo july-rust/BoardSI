@@ -71,7 +71,7 @@ jobs:
           $scheduleVerify = Join-Path $env:GITHUB_WORKSPACE '.github/scripts/f035_etw_schedule.py'
           $decoder = Join-Path $env:GITHUB_WORKSPACE 'build-qt/f035-etw-schedule.exe'
           $shared = Join-Path $env:RUNNER_TEMP 'f035-shared-mixed10k.bsi'
-          $meta = [ordered]@{source_sha=$env:GITHUB_SHA; run=$env:GITHUB_RUN_ID; attempt=$env:GITHUB_RUN_ATTEMPT; runner=$env:RUNNER_NAME; exe_sha256=(Get-FileHash $exe -Algorithm SHA256).Hash; worker_sha256=(Get-FileHash $worker -Algorithm SHA256).Hash; scope='exact shared mixed-10K fixture, target GUI scheduling only; not independent kernel completion proof'}
+          $meta = [ordered]@{source_sha=$env:GITHUB_SHA; run=$env:GITHUB_RUN_ID; attempt=$env:GITHUB_RUN_ATTEMPT; runner=$env:RUNNER_NAME; exe_sha256=(Get-FileHash $exe -Algorithm SHA256).Hash; worker_sha256=(Get-FileHash $worker -Algorithm SHA256).Hash; scope='exact shared mixed-10K fixture; GUI scheduling and guest thread CPU accounting; not independent kernel completion proof'}
           Set-Location build-qt
           function Invoke-Trial([string]$arm) {
             Remove-Item qt-f011-qualification.json -ErrorAction SilentlyContinue
@@ -98,7 +98,7 @@ jobs:
             $meta['shared_fixture_sha'] = (Get-FileHash -LiteralPath $shared -Algorithm SHA256).Hash.ToLowerInvariant()
             $env:BOARDSI_F035_FIXTURE_PATH = $shared
             $env:BOARDSI_F035_FIXTURE_SHA = $meta['shared_fixture_sha']
-            Remove-Item Env:BOARDSI_F035_DISPATCH -ErrorAction SilentlyContinue
+            Remove-Item Env:BOARDSI_F035_DISPATCH,Env:BOARDSI_F035_CPU -ErrorAction SilentlyContinue
             Invoke-Trial 'control'
             $admin = [Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent())
             if (-not $admin.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { throw 'Kernel trace permission not established' }
@@ -110,10 +110,11 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw 'Native scheduler trace start failed' }
             $started = $true
             $env:BOARDSI_F035_DISPATCH = '1'
+            $env:BOARDSI_F035_CPU = '1'
             Invoke-Trial 'diagnostic'
           } catch { $meta['error'] = $_.Exception.Message }
           finally {
-            Remove-Item Env:BOARDSI_F035_DISPATCH -ErrorAction SilentlyContinue
+            Remove-Item Env:BOARDSI_F035_DISPATCH,Env:BOARDSI_F035_CPU -ErrorAction SilentlyContinue
             if ($started) {
               & $xperf -stop -d $merged *> (Join-Path $out 'stop.txt')
               $meta['trace_stop_exit'] = $LASTEXITCODE
