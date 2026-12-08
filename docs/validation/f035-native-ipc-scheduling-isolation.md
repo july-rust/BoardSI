@@ -122,3 +122,41 @@ Direct review of downloaded `target-scheduling.jsonl` and `tracestats.txt`: sequ
 Correction candidate: `d3c94b303f02840d8704e9d9c56c5faeb0fbd8c9` decodes CSwitch named TDH fields for each in-window record, cross-checks IDs against raw prefix and target old state against raw byte, retains rejection on unidentified or inconsistent records; aggregate opcode/version/size counts without unrelated payloads. `9c8e91b500024cec34fb73a9620c1b67dc631952` retains failure location and header. [Native retest exact source](https://github.com/july-rust/BoardSI/commit/9c8f07537c39e616c2e0f9bda6868a1c67d071e3), [run 47986328214](https://github.com/july-rust/BoardSI/actions/runs/47986328214), IN_PROGRESS at recording, no result asserted. Only one additional corrected run triggered; no historical failure reruns or gate relaxation. Microsoft schema reference: https://learn.microsoft.com/en-us/windows/win32/etw/cswitch .
 
 Current disposition: Q01 candidate PASS; Q02 BLOCKED (independent kernel completion missing); Q03 matched-fixture A/B subtest PASS, native scheduling trace qualification FAIL/pending corrected retest; Q04 PARTIAL (native completion-specific negatives NOT_RUN); Q05 NOT VERIFIED / >100 ms NOT REPRODUCED; Q06 NOT_RUN. Main unchanged `33568f50f05784fe76ac8556bc1e8f8e967abb34`, no PR/merge, no F036. #46/EB-02 remains OPEN. **F035 NOT COMPLETE**. This entry supersedes prior state for the additional matched trial only.
+
+## Corrected native trace and independent retained-event replay — 2026-12-08 KST
+
+**F035 BLOCKED / NOT COMPLETE.** [Run 47986328214](https://github.com/july-rust/BoardSI/actions/runs/47986328214), job 147207559044, attempt 1, exact source `9c8f07537c39e616c2e0f9bda6868a1c67d071e3`, both builds PASS, both inherited F013 gates FAIL (102/106 ms). Both full F011 receipt verifiers NOT_RUN because the inherited gate aborted before producing the full receipt. Target-level F034 verification and six negative cases per arm PASS; matched-fixture target receipt and four dispatch negatives PASS. [Artifact 16135161956](https://github.com/july-rust/BoardSI/actions/runs/47986328214/artifacts/16135161956), expires 2026-12-15 04:31:31 UTC. Downloaded ZIP independently SHA-256 verified `1f30433271fdbf841f0cf927f4f388e9fd404631765c5ce716ea4a6fe77db067`. Both arms and shared original before/after fixture SHA `9a70e21eee3a0f643915a98f1dadc9eb8bdcc0edb49866c810d5ee2835a11440`; same exe SHA `886BEF924E0DCDA40E822C53A6E15C8FAE0A83020A4B05107E316F6C790B9D51`, worker `9BE7965D8CC69EC32E6D96A9150A9D47A84CE9861A49D9E64BB86209533E7C9E`.
+
+| Observation | Control | Diagnostic |
+|---|---|---|
+| Request ID | f622209181a741998187eae3005a972e | abeb517eddff4051945083015de71dda |
+| GUI/worker PID | 644/5476 | 3856/6576 |
+| GUI TID | N/A | 5108 |
+| Response digest | 739c4c61bfc4aabf140922ac0762265e8d22b80208333a6c0df39ffbd4aec8e6 | 50be67c40bfdb74b7ee7714c2a6437a1497dde43c48e67f33d6b679687859c2b |
+| QPC Hz | 10000000 | 10000000 |
+| Send begin | 5863768019 | 7036761877 |
+| Worker flush end | 5863816193 | 7036838214 |
+| Qt dispatch | N/A | 7037825316 |
+| GUI readyRead | 5864787739 | 7037825439 |
+| GUI complete collect | 5864787988 | 7037825685 |
+| Target/combined gap ms | 102/102 | 106/106 |
+| Worker decode→flush ms | 4.7324 | 7.5266 |
+| Flush→readyRead ms | 97.1546 | 98.7225 |
+| Send→complete ms | 101.9969 | 106.3808 |
+| Dispatch→readyRead µs | N/A | 12.3 |
+
+Actual F034 >100 ms failure now REPRODUCED, not repaired. Native scheduler decoder correction confirmed: in-window schema counts opcode36 v4 length24 =18941; opcode50 v2 length8 =10985; system-wide switches 1553273, readies 882747, unsupported/decode errors 0/0, trace-header events/buffers lost 0/0, no overflow, sequential mode 65537, clock 1/QPC10MHz. ETL size 93716480, reported SHA `8E7CB514800CA6D972645D52609BE907409ADBCECCB54BD08256B500DF688875`. Retained target rows 3014: 1017 switch-in and 1017 switch-out v4, 978 ReadyThread v2, 1 start and 1 end v3. Thread start/end 5916637970/7082513863, PID/TID3856/5108. Original scheduling verifier correctly returned FAIL on line 33: three identical QPC pairs in the retained wider interval, all after the target dispatch and after the next switch-out. Original FAIL retained; no claim of full trace verification.
+
+Independent **partial observation** replay, [script a0808760](https://github.com/july-rust/BoardSI/commit/a0808760a84e915ba9cca50ad94987cba42a8ecd), executed on downloaded exact ZIP in local Python. Checks hash, selected request/fixture/source/response identity, QPC frequency, trace header, PID/TID lifetime, bracketing switches, unique timestamps within target bracket, schema/flags, transitions and exact integer tick conservation. Bracket 7034601363..7037853420 contains 52 events (including boundary switches), no timestamp ties inside. Outside-bracket ties 3. Actual retained record mutations rejected 5/5 (trace loss, wrong PID, wrong frequency, missing switches, duplicate target timestamp). Original native verification is NOT upgraded; unknown switch-out state 3 is deliberately UNKNOWN, not guessed.
+
+| Observed state (ms) | GUI send→dispatch | Worker flush→dispatch |
+|---|---:|---:|
+| SCHEDULED (between switch-in/out) | 106.0314 | 98.3977 |
+| READY | 0.2080 | 0.2080 |
+| WAITING | 0.0873 | 0.0873 |
+| UNKNOWN | 0.0172 | 0.0172 |
+| Total | 106.3439 | 98.7102 |
+
+The observed scheduled intervals dominate (~99.68% of flush→dispatch); READY+WAITING account for 0.2953 ms in this retained target timeline. **Scheduled does not prove actual CPU instruction execution, especially on a hosted virtual runner; no sampled stack, ISR/DPC, hypervisor scheduling or Qt event-post timestamp is established.** Thus this does not prove GUI event-loop processing as root cause, nor does it establish independent native pipe completion. Full-system raw ETL is not retained; only filtered events and header are replayed. Q05 classification remains UNATTRIBUTED with partial scheduling evidence, not root-cause closure.
+
+Final disposition: Q01 candidate PASS; Q02 BLOCKED (native completion/notification absent); Q03 FAIL (matched input PASS, inherited gates 102/106 FAIL); Q04 PARTIAL (target receipt and replay negatives PASS, native completion negatives NOT_RUN); Q05 PARTIAL OBSERVATION / FAILURE REPRODUCED / ROOT CAUSE NOT VERIFIED; Q06 NOT_RUN. No extra native rerun, no gate relaxation, no PR or merge. Main `33568f50f05784fe76ac8556bc1e8f8e967abb34`; F034 historical 108/105 ms failures retained. #46/EB-02 OPEN. F036 not started. Further investigation requires genuinely independent completion/posting and CPU execution evidence, not another identical run.
