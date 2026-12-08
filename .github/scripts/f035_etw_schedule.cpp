@@ -15,6 +15,8 @@
 #include <cwchar>
 #include <vector>
 #include <algorithm>
+#include <map>
+#include <tuple>
 #pragma comment(lib,"advapi32.lib")
 #pragma comment(lib,"tdh.lib")
 
@@ -30,6 +32,7 @@ struct Context {
     bool overflow=false;
     long long first=LLONG_MAX,last=0;
     std::vector<Record> records;
+    std::map<std::tuple<unsigned,unsigned,unsigned>,unsigned long long> schemas;
 };
 static uint32_t u32(const BYTE *p) { uint32_t v; std::memcpy(&v,p,4); return v; }
 static bool property(PEVENT_RECORD event,const wchar_t *name,void *out,ULONG bytes) {
@@ -51,20 +54,26 @@ static void WINAPI observe(PEVENT_RECORD event) {
     const auto *p=static_cast<const BYTE *>(event->UserData);
     const auto len=event->UserDataLength;
     Record r{t,op,version,c->tid,0,0,0};
+    if((op==36 || op==50) && t>=c->lo && t<=c->hi)
+        ++c->schemas[{op,version,len}];
     if(op==36) {
         ++c->switches;
         if(t<c->lo || t>c->hi)return;
-        // CSwitch V2 has 24 bytes, first two uint32 fields are thread IDs.
-        // TDH checks matched events against the named schema before accepting.
-        if(version!=2 || !p || len!=24){++c->unsupported;return;}
-        const auto next=u32(p),old=u32(p+4);
+        // Decode by the actual event's registered schema, including newer
+        // versions; every event in the interval must have verifiable IDs.
+        // Never discard an unknown schema before excluding the target TID.
+        uint32_t next=0,old=0;
+        if(!p || len<8 || !property(event,L"NewThreadId",&next,4) ||
+           !property(event,L"OldThreadId",&old,4)){
+            ++c->unsupported;return;
+        }
+        if(next!=u32(p) || old!=u32(p+4)){++c->decodeErrors;return;}
         if(next!=c->tid && old!=c->tid)return;
-        uint32_t n=0,o=0; BYTE state=0;
-        if(!property(event,L"NewThreadId",&n,4) || !property(event,L"OldThreadId",&o,4) ||
-           !property(event,L"OldThreadState",&state,1) || n!=next || o!=old || state!=p[14]){
+        BYTE state=0;
+        if(!property(event,L"OldThreadState",&state,1) ||
+           len<15 || state!=p[14] || next==old){
             ++c->decodeErrors;return;
         }
-        if(next==old){++c->decodeErrors;return;}
         r.opcode=next==c->tid?136:236; r.oldState=state;
     } else if(op==50) {
         ++c->readies;
@@ -116,5 +125,9 @@ int wmain(int argc,wchar_t **argv) {
         std::printf("{\"kind\":\"event\",\"qpc\":%lld,\"opcode\":%u,\"version\":%u,\"tid\":%u,\"pid\":%u,\"old_state\":%u,\"flags\":%u}\n",
             r.qpc,r.opcode,r.version,r.tid,r.pid,r.oldState,r.flags);
     }
+    // Preserve only aggregate schema identity/counts, not unrelated payloads.
+    for(const auto &entry:c.schemas)
+        std::fprintf(stderr,"schema opcode=%u version=%u bytes=%u count=%llu\n",
+            std::get<0>(entry.first),std::get<1>(entry.first),std::get<2>(entry.first),entry.second);
     return status==ERROR_SUCCESS?0:4;
 }
