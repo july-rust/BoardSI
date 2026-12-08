@@ -6,7 +6,11 @@
 
 ## F_036 Native Dielectric Material Editing
 
-- [Dk/Df, source-bound new-only Save As qualification](f036-native-dielectric-material-edit-qualification.md) — **candidate / tests pending**
+- [Dk/Df, source-bound new-only Save As qualification](f036-native-dielectric-material-edit-qualification.md) — **100% COMPLETE (defined scope)** · [final receipt](https://github.com/july-rust/BoardSI/pull/713#issuecomment-7516995746)
+
+## F_037 Native Dielectric Layer Thickness Editing
+
+- [Exact rational thickness, guarded new-only Save As](f037-native-dielectric-layer-thickness-edit-qualification.md) — **candidate / tests pending**
 
 ## F_003 Native BSI Writer/Reader · 2026-11-15 KST
 

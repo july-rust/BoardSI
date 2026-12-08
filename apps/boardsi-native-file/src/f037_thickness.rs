@@ -16,9 +16,7 @@ fn parse_mm(raw: &str) -> Result<Rational, String> {
         Some(_) => return Err(invalid()),
         None => (raw, ""),
     };
-    if whole.is_empty()
-        || !whole.bytes().chain(fraction.bytes()).all(|b| b.is_ascii_digit())
-    {
+    if whole.is_empty() || !whole.bytes().chain(fraction.bytes()).all(|b| b.is_ascii_digit()) {
         return Err(invalid());
     }
     let mut numerator = 0i128;
@@ -89,9 +87,12 @@ pub(super) fn run(args: &[OsString]) -> Result<Value, String> {
     if matches!(&layer.thickness_m, Property::Confirmed { .. }) {
         return Err(fail("BSI_F037_CONFIRMED_PROPERTY"));
     }
-    if board.stackup.layers.iter().any(|other| {
-        other.order > layer.order && !matches!(&other.z_m, Property::Missing)
-    }) {
+    if board
+        .stackup
+        .layers
+        .iter()
+        .any(|other| other.order > layer.order && !matches!(&other.z_m, Property::Missing))
+    {
         return Err(fail("BSI_F037_DOWNSTREAM_Z"));
     }
     board.stackup.layers[index].thickness_m = Property::Assumed {

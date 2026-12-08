@@ -77,7 +77,11 @@ fn f037_worker_exact_thickness_and_rejections() {
     let sha = digest(&original);
     let valid = [ID, "0.125", "synthetic-datasheet", "A"];
     let output = edit(&original, &edited, &sha, valid);
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
     check(&edited, 1, 8000);
     let edited_sha = digest(&edited);
     let output = edit(
@@ -86,7 +90,11 @@ fn f037_worker_exact_thickness_and_rejections() {
         &edited_sha,
         [ID, "0.200", "synthetic-datasheet", "A"],
     );
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
     check(&revised, 1, 5000);
     for values in [
         [ID, "0", "synthetic-datasheet", "A"],
@@ -102,7 +110,9 @@ fn f037_worker_exact_thickness_and_rejections() {
         assert!(!edit(&original, &rejected, &sha, values).status.success());
         assert!(!rejected.exists());
     }
-    assert!(!edit(&original, &rejected, &"0".repeat(64), valid).status.success());
+    assert!(!edit(&original, &rejected, &"0".repeat(64), valid)
+        .status
+        .success());
     assert!(!edit(&original, &original, &sha, valid).status.success());
     assert!(!edit(&original, &edited, &sha, valid).status.success());
     assert_eq!(digest(&original), sha);
@@ -114,13 +124,22 @@ fn f037_worker_exact_thickness_and_rejections() {
     };
     let confirmed = dir.join("confirmed.bsi");
     save(&confirmed, &board).unwrap();
-    assert!(!edit(&confirmed, &rejected, &digest(&confirmed), valid).status.success());
+    assert!(!edit(&confirmed, &rejected, &digest(&confirmed), valid)
+        .status
+        .success());
     let mut board = f036_fixture::fixture();
     board.stackup.layers[1].kind = LayerKind::Mask;
     let mask = dir.join("mask.bsi");
     save(&mask, &board).unwrap();
-    assert!(!edit(&mask, &rejected, &digest(&mask), valid).status.success());
-    let copper = [r#"{"source_index":0,"kind":"Layer","source_object":"L1","part":""}"#, "0.125", "synthetic-datasheet", "A"];
+    assert!(!edit(&mask, &rejected, &digest(&mask), valid)
+        .status
+        .success());
+    let copper = [
+        r#"{"source_index":0,"kind":"Layer","source_object":"L1","part":""}"#,
+        "0.125",
+        "synthetic-datasheet",
+        "A",
+    ];
     assert!(!edit(&original, &rejected, &sha, copper).status.success());
     let mut board = f036_fixture::fixture();
     let mut downstream = board.stackup.layers[1].clone();
@@ -134,7 +153,9 @@ fn f037_worker_exact_thickness_and_rejections() {
     board.stackup.layers.push(downstream);
     let lower = dir.join("lower.bsi");
     save(&lower, &board).unwrap();
-    assert!(!edit(&lower, &rejected, &digest(&lower), valid).status.success());
+    assert!(!edit(&lower, &rejected, &digest(&lower), valid)
+        .status
+        .success());
     assert!(!rejected.exists());
     assert_eq!(digest(&original), sha);
     fs::remove_dir_all(dir).unwrap();
