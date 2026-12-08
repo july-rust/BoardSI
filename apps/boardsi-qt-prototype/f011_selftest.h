@@ -197,6 +197,101 @@ static bool f011StreamNegativeSelftest() {
     return true;
 }
 
+// Run in a separate real window after inherited F011 measurements; no shadowed locals.
+static bool runF036MaterialQualification(const QString &nativeBinary,
+                                         const QTemporaryDir &dir,
+                                         QJsonObject &f036Evidence) {
+    PreviewWindow window(QString(),QString(),QString(),QString(),nativeBinary);
+    window.show();
+    auto *panel=window.nativePanel();
+    auto *toggle=panel->findChild<QPushButton *>("f012InspectorToggle");
+    auto *category=panel->findChild<QComboBox *>("f012InspectionCategory");
+    auto *query=panel->findChild<QPushButton *>("f012InspectionQuery");
+    auto *status=panel->findChild<QLabel *>("f012InspectionStatus");
+    auto *inspector=static_cast<F012Inspector *>(category?category->parentWidget():nullptr);
+    if(!toggle || !category || !query || !status || !inspector)return false;
+    const auto file=dir.filePath("f036-original.bsi"), target=dir.filePath("f036-edited.bsi");
+    QProcess seed;
+    auto env=QProcessEnvironment::systemEnvironment();
+    env.remove("BOARDSI_ARTWORK_REQUEST");
+    seed.setProcessEnvironment(env);
+    seed.start(nativeBinary,{"f036-seed",file});
+    if(!seed.waitForStarted(15000) || !seed.waitForFinished(60000) ||
+       seed.exitStatus()!=QProcess::NormalExit || seed.exitCode()!=0)return false;
+    const auto digestOf=[](const QString &path){
+        QFile f(path);
+        if(!f.open(QIODevice::ReadOnly))return QByteArray();
+        QCryptographicHash hash(QCryptographicHash::Sha256);
+        return hash.addData(&f)?hash.result():QByteArray();
+    };
+    const auto before=digestOf(file);
+    auto *fields=panel->findChild<QTreeWidget *>("f012InspectionFields");
+    auto *edit=panel->findChild<QPushButton *>("f036MaterialEdit");
+    if(before.size()!=32 || !fields || !edit)return false;
+    const auto until=[&](const std::function<bool()> &condition){
+        if(condition())return true;
+        QEventLoop loop;QTimer timer;QElapsedTimer clock;clock.start();timer.setInterval(5);
+        QObject::connect(&timer,&QTimer::timeout,&loop,[&]{
+            if(condition() || clock.elapsed()>=12000)loop.quit();
+        });
+        timer.start();loop.exec();timer.stop();return condition();
+    };
+    const auto select=[&]{
+        if(!toggle->isChecked())toggle->click();
+        category->setCurrentIndex(category->findData("materials"));
+        query->click();
+        if(!until([&]{return query->isEnabled() && fields->topLevelItemCount()==1 &&
+                              status->text().startsWith("Native snapshot /");}))return false;
+        fields->setCurrentItem(fields->topLevelItem(0));
+        return !inspector->selectedMaterial().isEmpty() && edit->isEnabled();
+    };
+    const auto finish=[&]{
+        return until([&]{return !panel->busy();}) &&
+            panel->status().startsWith("COMPLETED");
+    };
+    if(!window.openNativeCandidate(file) || !finish() || !select())return false;
+    bool cancelled=false;
+    QTimer::singleShot(0,panel,[&]{
+        if(auto *dialog=panel->findChild<QDialog *>("f036MaterialDialog")) {
+            cancelled=true;dialog->reject();
+        }
+    });
+    edit->click();
+    if(!cancelled || panel->busy() || digestOf(file)!=before ||
+       QFileInfo::exists(target) || inspector->selectedMaterial().isEmpty())return false;
+    // Drive the actual editor acceptance path; only the file chooser's
+    // destination is injected in the qualification build.
+    panel->setMaterialTargetForTest(target);
+    bool accepted=false;
+    QTimer::singleShot(0,panel,[&]{
+        auto *dialog=panel->findChild<QDialog *>("f036MaterialDialog");
+        if(!dialog)return;
+        auto *dk=dialog->findChild<QLineEdit *>("f036Dk");
+        auto *df=dialog->findChild<QLineEdit *>("f036Df");
+        auto *doc=dialog->findChild<QLineEdit *>("f036Document");
+        auto *rev=dialog->findChild<QLineEdit *>("f036Revision");
+        if(!dk || !df || !doc || !rev){dialog->reject();return;}
+        dk->setText("4.2");df->setText("0.015");doc->setText("synthetic-datasheet");rev->setText("A");
+        accepted=true;dialog->accept();
+    });
+    edit->click();
+    if(!accepted || !finish() || panel->loadedPath()!=target || digestOf(file)!=before)return false;
+    if(!window.openNativeCandidate(target) || !finish() || !select())return false;
+    const auto row=inspector->selectedMaterial();
+    const auto dk=row.value("dk").toObject(), df=row.value("df").toObject();
+    if(dk.value("state")!="ASSUMED" || df.value("state")!="ASSUMED" ||
+       dk.value("value").toDouble()!=4.2 || df.value("value").toDouble()!=0.015 ||
+       dk.value("source").toObject().value("document")!="synthetic-datasheet" ||
+       df.value("source").toObject().value("revision")!="A")return false;
+    panel->forget();
+    if(!until([&]{return inspector->inspectionIdleForTest();}))return false;
+    f036Evidence={{"dialog_cancel",true},{"dialog_accept",true},{"save_as",true},
+                  {"source_unchanged",true},{"reopen_exact",true}};
+    qInfo()<<"F036 actual Main Qt Material selection, dialog cancel/accept, Save As and reopen PASS";
+
+    return true;
+}
+
 static int runF011LargeArtworkSelftest(const QString &nativeBinary) {
     if(!f011StreamNegativeSelftest())return 1;
     QTemporaryDir dir;
@@ -3197,97 +3292,7 @@ static int runF011LargeArtworkSelftest(const QString &nativeBinary) {
     }
     panel->forget();
     QJsonObject f036Evidence;
-    // F036 runs only after all inherited measurements, in a separate real
-    // Main Qt window. Never change F011's Inspector state or RSS observations.
-    {
-        PreviewWindow window(QString(),QString(),QString(),QString(),nativeBinary);
-        window.show();
-        auto *panel=window.nativePanel();
-        auto *toggle=panel->findChild<QPushButton *>("f012InspectorToggle");
-        auto *category=panel->findChild<QComboBox *>("f012InspectionCategory");
-        auto *query=panel->findChild<QPushButton *>("f012InspectionQuery");
-        auto *status=panel->findChild<QLabel *>("f012InspectionStatus");
-        auto *inspector=static_cast<F012Inspector *>(category?category->parentWidget():nullptr);
-        if(!toggle || !category || !query || !status || !inspector)return 1;
-        const auto file=dir.filePath("f036-original.bsi"), target=dir.filePath("f036-edited.bsi");
-        QProcess seed;
-        auto env=QProcessEnvironment::systemEnvironment();
-        env.remove("BOARDSI_ARTWORK_REQUEST");
-        seed.setProcessEnvironment(env);
-        seed.start(nativeBinary,{"f036-seed",file});
-        if(!seed.waitForStarted(15000) || !seed.waitForFinished(60000) ||
-           seed.exitStatus()!=QProcess::NormalExit || seed.exitCode()!=0)return 1;
-        const auto digestOf=[](const QString &path){
-            QFile f(path);
-            if(!f.open(QIODevice::ReadOnly))return QByteArray();
-            QCryptographicHash hash(QCryptographicHash::Sha256);
-            return hash.addData(&f)?hash.result():QByteArray();
-        };
-        const auto before=digestOf(file);
-        auto *fields=panel->findChild<QTreeWidget *>("f012InspectionFields");
-        auto *edit=panel->findChild<QPushButton *>("f036MaterialEdit");
-        if(before.size()!=32 || !fields || !edit)return 1;
-        const auto until=[&](const std::function<bool()> &condition){
-            if(condition())return true;
-            QEventLoop loop;QTimer timer;QElapsedTimer clock;clock.start();timer.setInterval(5);
-            QObject::connect(&timer,&QTimer::timeout,&loop,[&]{
-                if(condition() || clock.elapsed()>=12000)loop.quit();
-            });
-            timer.start();loop.exec();timer.stop();return condition();
-        };
-        const auto select=[&]{
-            if(!toggle->isChecked())toggle->click();
-            category->setCurrentIndex(category->findData("materials"));
-            query->click();
-            if(!until([&]{return query->isEnabled() && fields->topLevelItemCount()==1 &&
-                                  status->text().startsWith("Native snapshot /");}))return false;
-            fields->setCurrentItem(fields->topLevelItem(0));
-            return !inspector->selectedMaterial().isEmpty() && edit->isEnabled();
-        };
-        const auto finish=[&]{
-            return until([&]{return !panel->busy();}) &&
-                panel->status().startsWith("COMPLETED");
-        };
-        if(!window.openNativeCandidate(file) || !finish() || !select())return 1;
-        bool cancelled=false;
-        QTimer::singleShot(0,panel,[&]{
-            if(auto *dialog=panel->findChild<QDialog *>("f036MaterialDialog")) {
-                cancelled=true;dialog->reject();
-            }
-        });
-        edit->click();
-        if(!cancelled || panel->busy() || digestOf(file)!=before ||
-           QFileInfo::exists(target) || inspector->selectedMaterial().isEmpty())return 1;
-        // Drive the actual editor acceptance path; only the file chooser's
-        // destination is injected in the qualification build.
-        panel->setMaterialTargetForTest(target);
-        bool accepted=false;
-        QTimer::singleShot(0,panel,[&]{
-            auto *dialog=panel->findChild<QDialog *>("f036MaterialDialog");
-            if(!dialog)return;
-            auto *dk=dialog->findChild<QLineEdit *>("f036Dk");
-            auto *df=dialog->findChild<QLineEdit *>("f036Df");
-            auto *doc=dialog->findChild<QLineEdit *>("f036Document");
-            auto *rev=dialog->findChild<QLineEdit *>("f036Revision");
-            if(!dk || !df || !doc || !rev){dialog->reject();return;}
-            dk->setText("4.2");df->setText("0.015");doc->setText("synthetic-datasheet");rev->setText("A");
-            accepted=true;dialog->accept();
-        });
-        edit->click();
-        if(!accepted || !finish() || panel->loadedPath()!=target || digestOf(file)!=before)return 1;
-        if(!window.openNativeCandidate(target) || !finish() || !select())return 1;
-        const auto row=inspector->selectedMaterial();
-        const auto dk=row.value("dk").toObject(), df=row.value("df").toObject();
-        if(dk.value("state")!="ASSUMED" || df.value("state")!="ASSUMED" ||
-           dk.value("value").toDouble()!=4.2 || df.value("value").toDouble()!=0.015 ||
-           dk.value("source").toObject().value("document")!="synthetic-datasheet" ||
-           df.value("source").toObject().value("revision")!="A")return 1;
-        panel->forget();
-        if(!until([&]{return inspector->inspectionIdleForTest();}))return 1;
-        f036Evidence={{"dialog_cancel",true},{"dialog_accept",true},{"save_as",true},
-                      {"source_unchanged",true},{"reopen_exact",true}};
-        qInfo()<<"F036 actual Main Qt Material selection, dialog cancel/accept, Save As and reopen PASS";
-    }
+    if(!runF036MaterialQualification(nativeBinary,dir,f036Evidence))return 1;
     const QJsonObject evidence{{"schema","boardsi-f011-qualification-v1"},{"pass",true},
         {"f013_gui_timer_gap_limit_ms",f013GuiGapLimitMs},
         {"f013_gui_timer_gap_warning_ms",f013GuiGapWarningMs},
