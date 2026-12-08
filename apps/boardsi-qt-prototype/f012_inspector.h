@@ -570,6 +570,8 @@ class F012Inspector final : public QWidget {
             if(category_=="net-search")publishedMemberRefs_.append(row.value("reference").toObject());
             if(row.value("reference").isObject())
                 item->setData(0,Qt::UserRole,QVariant::fromValue(row.value("reference").toObject()));
+            if(category_=="materials")
+                item->setData(0,Qt::UserRole+2,QVariant::fromValue(row));
             deferChildren(item,QJsonValue(row));
             if(publicationRows_.size()==1) {expandFields(item);item->setExpanded(true);}
         }
@@ -1736,6 +1738,25 @@ public:
         revealMember_=std::move(reveal);refreshMemberNavigation();
     }
     void refreshMemberLayerNavigation() {refreshMemberNavigation();}
+    // Only an accepted, current Material page can authorize an edit.
+    QString materialSelectionToken() const {
+        return document_+":"+session_+":"+generation_;
+    }
+    QJsonObject selectedMaterial() const {
+        if(!ready_ || changed_ || suspended_ || stopping_ || completing_ || publishing_ ||
+           path_.isEmpty() || !worker_ || worker_->state()!=QProcess::Running ||
+           !pendingSelection_.isEmpty() || !pendingSearchText_.isEmpty() ||
+           categoryBox_->currentData()!="materials" || category_!="materials" ||
+           publishedCategory_!="materials" || !selection_.isEmpty())return {};
+        auto *item=fields_->currentItem();
+        if(!item || fields_->indexOfTopLevelItem(item)<0)return {};
+        const auto row=item->data(0,Qt::UserRole+2).value<QJsonObject>();
+        const auto id=row.value("meta").toObject().value("id").toObject();
+        if(id.value("kind")!="Material" || !id.value("source_index").isDouble() ||
+           row.value("dk").toObject().value("state")=="CONFIRMED" ||
+           row.value("df").toObject().value("state")=="CONFIRMED")return {};
+        return row;
+    }
     void setObjectNavigation(std::function<QString(const QJsonObject &)> navigate) {
         navigateObject_=std::move(navigate);
     }

@@ -38,6 +38,16 @@ impl LoadedBoard {
         }
         save_with_drill_evidence_guarded(path, &self.model, self.drill_evidence.as_ref(), || Ok(()))
     }
+    /// F036: consume the loaded snapshot without cloning or discarding its
+    /// known required extension. The caller must preserve the returned evidence.
+    pub fn into_editable_with_drill_evidence(
+        self,
+    ) -> Result<(BoardModel, Option<GerberDrillEvidence>)> {
+        if self.read_only {
+            return Err(NativeError::UnsupportedRequired);
+        }
+        Ok((self.model, self.drill_evidence))
+    }
     pub fn into_editable(self) -> Result<BoardModel> {
         if self.read_only || self.drill_evidence.is_some() {
             // A plain BoardModel cannot carry the required F_008 evidence.
@@ -310,6 +320,27 @@ pub fn save_with_drill_evidence_guarded(
     drill_evidence: Option<&GerberDrillEvidence>,
     pre_publish: impl FnOnce() -> Result<()>,
 ) -> Result<()> {
+    save_impl(path.as_ref(), board, drill_evidence, pre_publish, false)
+}
+
+/// F036: only a newly created destination is allowed. Atomic hard-link publication
+/// fails rather than replacing a path created concurrently. The stage is in the
+/// same directory; unsupported filesystems fail closed.
+pub fn save_new_with_drill_evidence_guarded(
+    path: impl AsRef<Path>,
+    board: &BoardModel,
+    drill_evidence: Option<&GerberDrillEvidence>,
+    pre_publish: impl FnOnce() -> Result<()>,
+) -> Result<()> {
+    save_impl(path.as_ref(), board, drill_evidence, pre_publish, true)
+}
+fn save_impl(
+    path: &Path,
+    board: &BoardModel,
+    drill_evidence: Option<&GerberDrillEvidence>,
+    pre_publish: impl FnOnce() -> Result<()>,
+    new_only: bool,
+) -> Result<()> {
     if let Some(evidence) = drill_evidence {
         evidence.check(board)?;
     }
@@ -318,7 +349,7 @@ pub fn save_with_drill_evidence_guarded(
     if board.persistence_read_only {
         return Err(NativeError::UnsupportedRequired);
     }
-    let dest = path.as_ref();
+    let dest = path;
     if dest.extension().and_then(|x| x.to_str()) != Some("bsi") {
         return Err(invalid(".bsi extension required"));
     }
@@ -331,6 +362,13 @@ pub fn save_with_drill_evidence_guarded(
     }
     if dest.is_dir() {
         return Err(invalid("destination is directory"));
+    }
+    if new_only {
+        match fs::symlink_metadata(dest) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(e.into()),
+            Ok(_) => return Err(invalid("F036 destination must be new")),
+        }
     }
     // Recover only previously abandoned, independently locked staging pairs.
     recover_owned_staging(parent)?;
@@ -403,7 +441,14 @@ pub fn save_with_drill_evidence_guarded(
         #[cfg(feature = "f003-qualification")]
         qualification_before_replace()?;
         pre_publish()?;
-        replace(&stage, dest)
+        if new_only {
+            fs::hard_link(&stage, dest)?;
+            #[cfg(unix)]
+            File::open(parent)?.sync_all()?;
+            Ok(())
+        } else {
+            replace(&stage, dest)
+        }
     })();
     drop(owner); // Removes the unused stage and releases/removes its marker.
     result

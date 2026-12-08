@@ -4,6 +4,10 @@
 >
 > **색인 범위:** 2026-11-07 KST 기준 기존 검증 Markdown 원장, [Validation 개요](README.md) 제외. 현재 파일 목록을 작성한 것이며 외부 웹 링크·내부 앵커까지 모든 접속을 보증한 것이 아닙니다.
 
+## F_036 Native Dielectric Material Editing
+
+- [Dk/Df, source-bound new-only Save As qualification](f036-native-dielectric-material-edit-qualification.md) — **candidate / tests pending**
+
 ## F_003 Native BSI Writer/Reader · 2026-11-15 KST
 
 - [Rust BSIG 9종·SQLite 저장/복원·4 OS 검증 및 명시적 한계](f003-native-writer-reader-qualification.md) — **CORE COMPLETE**, T10/T12 전체 극한 시나리오 PARTIAL

@@ -27,7 +27,7 @@ fn rational(value: Rational) -> Value {
            "denominator": value.denominator().to_string()})
 }
 
-fn id(board: &BoardModel, value: &ObjectId) -> Value {
+pub(super) fn id(board: &BoardModel, value: &ObjectId) -> Value {
     // The source index resolves to the complete SourceIdentity in the same
     // accepted snapshot's sources page. Never identify by name/hash alone.
     json!({"source_index": board.sources.iter().position(|s| s.id == value.source),
