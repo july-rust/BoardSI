@@ -54,10 +54,10 @@ This fixture is synthetic qualification data, not CAD importer evidence, a manuf
 | Gate | Required evidence | Current status |
 |---|---|---|
 | Exact parser and checked Rational reflow | Decimal boundary tests, upstream continuity, downstream exact Z and total | Implemented; execution pending |
-| Independent SQLite oracle | Stored z_status, little-endian numerator/denominator and layer_property_sources compared independently | Implemented; execution pending |
-| Negative/fail-closed cases | Missing selected Z, Missing downstream thickness, Confirmed conflict, Confirmed selected thickness, invalid input, stale SHA, alias and existing target | Implemented; execution pending |
+| Independent SQLite oracle | Stored Z and Thickness statuses, little-endian numerators/denominators, property provenance and SQLite-derived total thickness compared independently | Implemented; execution pending |
+| Negative/fail-closed cases | Missing selected Z, Missing downstream thickness, Confirmed conflict, Confirmed selected thickness, checked Rational overflow, invalid input, stale SHA, alias and existing target | Implemented; execution pending |
 | Publication race | Existing F003 staged source-mutation and target-race pause on four targets | Implemented; execution pending |
-| Actual Main Qt | Complete Layers page, dialog Cancel, exact Worker preview, Save As, reopen and exact downstream values | Implemented; execution pending |
+| Actual Main Qt | Complete Layers page, dialog Cancel, in-flight preview input mutation rejection, exact Worker preview, Save As, reopen and exact downstream values | Implemented; execution pending |
 | Four-target Worker/SQLite | Linux x64, Windows x64, Windows ARM64, macOS ARM64 via F004 compatibility workflow | Workflow extended; execution pending |
 | Four-target Main Qt | Existing F011 actual Main Qt qualification path extended with F038 | Test path extended; execution pending |
 | Exact-head CI and independent Codex | All required PR workflows, zero unresolved review threads | PENDING |
