@@ -112,7 +112,7 @@ fn check_reflow(path: &Path) {
     // not the Worker JSON receipt or the Canonical model serializer.
     let sql = Connection::open(path).unwrap();
     for (name, z_state, z_n, z_d, thickness_state, thickness_n, thickness_d) in [
-        ("L1", "Confirmed", 0i128, 1i128, "Confirmed", 7i128, 200000i128),
+        (\n            "L1",\n            "Confirmed",\n            0i128,\n            1i128,\n            "Confirmed",\n            7i128,\n            200000i128,\n        ),
         ("core", "Confirmed", 7, 200000, "Assumed", 1, 8000),
         ("L2", "Assumed", 1, 6250, "Confirmed", 7, 200000),
         ("prepreg", "Assumed", 39, 200000, "Confirmed", 1, 5000),
@@ -129,8 +129,7 @@ fn check_reflow(path: &Path) {
         assert_eq!(row.1, z_n.to_le_bytes(), "{name} Z numerator");
         assert_eq!(row.2, z_d.to_le_bytes(), "{name} Z denominator");
         assert_eq!(row.3, thickness_state, "{name} thickness state");
-        assert_eq!(row.4, thickness_n.to_le_bytes(), "{name} thickness numerator");
-        assert_eq!(row.5, thickness_d.to_le_bytes(), "{name} thickness denominator");
+        assert_eq!(\n            row.4,\n            thickness_n.to_le_bytes(),\n            "{name} thickness numerator"\n        );\n        assert_eq!(\n            row.5,\n            thickness_d.to_le_bytes(),\n            "{name} thickness denominator"\n        );
         if name == "L2" || name == "prepreg" || name == "L3" {
             let provenance: (String, String, String) = sql
                 .query_row(
