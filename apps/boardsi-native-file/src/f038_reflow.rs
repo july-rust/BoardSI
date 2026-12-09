@@ -92,7 +92,7 @@ fn apply_reflow(
         .layers
         .iter()
         .enumerate()
-        .filter(|(_, layer)| super::f012_inspection::id(board, &layer.meta.id) == *selected_id)
+        .filter(|(_, layer)| super::f012_inspection::id(board, &layer.meta.id).eq(selected_id))
         .map(|(index, _)| index)
         .collect();
     if selected_indices.len() != 1 {
@@ -183,20 +183,21 @@ fn apply_reflow(
     for index in ordered.iter().skip(selected_position + 1) {
         let layer = &mut board.stackup.layers[*index];
         let old_z = property_json(&layer.z_m);
-        let action = match &layer.z_m {
-            Property::Confirmed { value, .. } => {
-                if *value != next_z {
-                    return Err(fail("BSI_F038_CONFIRMED_Z_CONFLICT"));
-                }
-                "PRESERVED_CONFIRMED"
+        let confirmed_z = match &layer.z_m {
+            Property::Confirmed { value, .. } => Some(*value),
+            Property::Missing | Property::Assumed { .. } => None,
+        };
+        let action = if let Some(value) = confirmed_z {
+            if value != next_z {
+                return Err(fail("BSI_F038_CONFIRMED_Z_CONFLICT"));
             }
-            Property::Missing | Property::Assumed { .. } => {
-                layer.z_m = Property::Assumed {
-                    value: next_z,
-                    source: derived_source.clone(),
-                };
-                "DERIVED_ASSUMED"
-            }
+            "PRESERVED_CONFIRMED"
+        } else {
+            layer.z_m = Property::Assumed {
+                value: next_z,
+                source: derived_source.clone(),
+            };
+            "DERIVED_ASSUMED"
         };
         downstream_actions.insert(*index, (old_z, action.to_owned()));
         let layer_thickness = checked_value(&layer.thickness_m, "BSI_F038_DOWNSTREAM_THICKNESS")?;
