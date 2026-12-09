@@ -453,7 +453,7 @@ static bool runF038StackupReflowQualification(const QString &nativeBinary,
        QFileInfo::exists(target) || inspector->selectedDielectricLayerForReflow().isEmpty())return false;
 
     panel->setReflowTargetForTest(target);
-    bool accepted=false, previewExact=false;
+    bool accepted=false, previewExact=false, stalePreviewRejected=false;
     QTimer::singleShot(0,panel,[&]{
         auto *dialog=panel->findChild<QDialog *>("f038StackupReflowDialog");
         if(!dialog)return;
@@ -468,6 +468,14 @@ static bool runF038StackupReflowQualification(const QString &nativeBinary,
         }
         thickness->setText("0.125");
         doc->setText("synthetic-stackup-source");
+        rev->setText("A");
+        // Mutate an input while the preview Worker is in flight. The old
+        // result must not authorize Save As for the changed request.
+        QTimer::singleShot(0,dialog,[rev]{rev->setText("B");});
+        preview->click();
+        stalePreviewRejected=!buttons->button(QDialogButtonBox::Ok)->isEnabled() &&
+            previewText->toPlainText().contains("inputs changed");
+        if(!stalePreviewRejected){dialog->reject();return;}
         rev->setText("A");
         preview->click();
         const auto text=previewText->toPlainText();
@@ -500,8 +508,9 @@ static bool runF038StackupReflowQualification(const QString &nativeBinary,
        !checkLayer(4,"79","200000"))return false;
     panel->forget();
     if(!until([&]{return inspector->inspectionIdleForTest();}))return false;
-    f038Evidence={{"dialog_cancel",true},{"exact_preview",true},{"dialog_accept",true},
-                  {"save_as",true},{"source_unchanged",true},{"reopen_exact",true}};
+    f038Evidence={{"dialog_cancel",true},{"stale_preview_rejected",stalePreviewRejected},
+                  {"exact_preview",true},{"dialog_accept",true},{"save_as",true},
+                  {"source_unchanged",true},{"reopen_exact",true}};
     qInfo()<<"F038 actual Main Qt exact Stackup Z preview, reflow, Save As and reopen PASS";
     return true;
 }
