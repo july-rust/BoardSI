@@ -103,7 +103,7 @@ fn apply_reflow(
     if !matches!(selected.kind, LayerKind::Dielectric(_)) {
         return Err(fail("BSI_F038_NOT_DIELECTRIC"));
     }
-    if matches!(selected.thickness_m, Property::Confirmed { .. }) {
+    if matches!(&selected.thickness_m, Property::Confirmed { .. }) {
         return Err(fail("BSI_F038_CONFIRMED_THICKNESS"));
     }
     if !new_thickness.positive() {
