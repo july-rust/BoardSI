@@ -1,5 +1,7 @@
 # F_035 — owner-approved provisional F013 200 ms handoff
 
+**Final policy disposition: ACCEPTED (defined policy scope).** PR #712 was protected-squash merged; exact Main `5bd423f5a03c1d76c31c4fe063550d9717169299` passed its 12/12 required Main Push checks. The reviewed PR HEAD `125a5bd8bbe8202847b600459e782dffd631bdb1` passed 14/14 workflows and 55/55 checks with independent Codex review reporting no findings. This accepts the owner-approved provisional timer policy only: 100 ms remains a warning/target, 200 ms inclusive is the acceptance ceiling, and 201 ms fails. It does not establish a repaired root cause or promote physical SI/U/T acceptance. F034 historical failures remain preserved; #46/EB-02 remains OPEN.
+
 Decision 2026-12-08 KST: project owner explicitly approved relaxing the F013 local GUI timer maximum from 100 ms to 200 ms and moving on to feature development. This is a provisional development acceptance policy, not a finding that the latency cause is repaired. 100 ms remains a target and warning, 101–200 ms accepted, >200 ms FAIL. Applies to F011/F013 cold-open and warm trace/mixed inspection timer gaps, including F031 combined gap and F019 diagnostic flag. Raw measurements, exact timer schedules, required CI and independent review remain. F014 distinct-Net search and F015 Highlight independent 100 ms gates, P95 100/250/500 ms, max 1000 ms, cold deadlines, RSS, response bounds, exact oracle, file integrity, stale/cancel/crash behavior, M0 whole-runtime 1500 ms and product specifications unchanged.
 
 ## Diagnostic disposition
@@ -8,4 +10,4 @@ F034 historical 108/105 ms FAIL and F035 102/106 ms FAIL retained. The diagnosti
 
 ## Policy qualification
 
-New C++ and Python receipt policy fields explicitly identify 200 ms and 100 ms warning. F031 independent boundary checks accept coherent 200 and reject coherent 201, other existing negative tests retained. Fresh full required CI, independent exact-head review, protected squash and exact-main CI required; no historical FAIL relabeled. Candidate status PENDING. F036 feature stage can be planned; implementation on verified updated main after policy acceptance. No physical SI or other product gates promoted.
+New C++ and Python receipt policy fields explicitly identify 200 ms and 100 ms warning. F031 independent boundary checks accept coherent 200 and reject coherent 201, other existing negative tests retained. Fresh required CI, independent exact-head review, protected squash and exact-main CI completed as recorded above; policy status ACCEPTED. No historical FAIL relabeled. F036 feature stage can be planned; implementation on verified updated main after policy acceptance. No physical SI or other product gates promoted.

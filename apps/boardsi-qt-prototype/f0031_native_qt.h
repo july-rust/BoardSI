@@ -37,6 +37,7 @@
 #include <QLabel>
 #include <QPlainTextEdit>
 #include <QProcess>
+#include <QEventLoop>
 #include <QProcessEnvironment>
 #include <QPointer>
 #include <QUuid>
@@ -449,9 +450,9 @@ class F0031NativePanel final : public QWidget {
     QPushButton *artworkFit_;
     F012Inspector *inspector_=nullptr;
     QPushButton *inspectToggle_=nullptr;
-    QPushButton *materialEdit_=nullptr, *thicknessEdit_=nullptr;
+    QPushButton *materialEdit_=nullptr, *thicknessEdit_=nullptr, *reflowEdit_=nullptr;
 #ifdef BOARDSI_RUNTIME_TEST
-    QString materialTargetForTest_, thicknessTargetForTest_;
+    QString materialTargetForTest_, thicknessTargetForTest_, reflowTargetForTest_;
 #endif
     QMetaObject::Connection inspectorPicking_;
     bool navigatingNetLayer_=false;
@@ -483,6 +484,7 @@ class F0031NativePanel final : public QWidget {
         state_->setText(value);
         if(materialEdit_)materialEdit_->setEnabled(!running_ && !readOnly_ && !loaded_.isEmpty());
         if(thicknessEdit_)thicknessEdit_->setEnabled(!running_ && !readOnly_ && !loaded_.isEmpty());
+        if(reflowEdit_)reflowEdit_->setEnabled(!running_ && !readOnly_ && !loaded_.isEmpty());
         if(inspector_) {
             const bool resumed=inspectorSuspended_ && !running_;
             inspectorSuspended_=running_;
@@ -1341,6 +1343,12 @@ public:
         thicknessEdit_->setToolTip("Select a dielectric Layer in a complete Layers page. Downstream Z must be Missing.");
         layout->addWidget(thicknessEdit_);
         connect(thicknessEdit_,&QPushButton::clicked,this,[this]{editThickness();});
+        reflowEdit_=new QPushButton("Edit dielectric Thickness + Reflow Stackup / Save As",this);
+        reflowEdit_->setObjectName("f038StackupReflow");
+        reflowEdit_->setEnabled(false);
+        reflowEdit_->setToolTip("Select a dielectric Layer in a complete Layers page. Exact downstream Z reflow is previewed and saved to a new .bsi file.");
+        layout->addWidget(reflowEdit_);
+        connect(reflowEdit_,&QPushButton::clicked,this,[this]{editThicknessReflow();});
         connect(inspectToggle_,&QPushButton::toggled,inspector_,&QWidget::setVisible);
         connect(inspectToggle_,&QPushButton::toggled,this,[this](bool visible){
             if(!visible)inspector_->cancelSelection();
@@ -1391,6 +1399,7 @@ public:
 #ifdef BOARDSI_RUNTIME_TEST
     void setMaterialTargetForTest(const QString &path) {materialTargetForTest_=path;}
     void setThicknessTargetForTest(const QString &path) {thicknessTargetForTest_=path;}
+    void setReflowTargetForTest(const QString &path) {reflowTargetForTest_=path;}
     void holdRenderForTest(bool hold) {if(!running_)holdRenderForTest_=hold;}
     qsizetype stagedCountForTest() const {return stagedScene_?renderIndex_:0;}
     qsizetype highlightStagedCountForTest() const {return highlightStaged_.size();}
@@ -1622,6 +1631,200 @@ public:
         }
         const auto id=row.value("meta").toObject().value("id").toObject();
         begin("save-layer-thickness",target,{"save-layer-thickness",path,target,digest,
+            QString::fromUtf8(QJsonDocument(id).toJson(QJsonDocument::Compact)),
+            thickness->text(),document->text().trimmed(),revision->text().trimmed()});
+    }
+    void editThicknessReflow() {
+        if(running_ || readOnly_ || loaded_.isEmpty())return;
+        const auto row=inspector_->selectedDielectricLayerForReflow();
+        if(row.isEmpty()) {
+            state("Select an editable dielectric Layer in a complete Layers page; its Z must be known and downstream thicknesses complete");
+            return;
+        }
+        const auto path=loaded_, digest=acceptedDigest_;
+        const auto selectionToken=inspector_->materialSelectionToken();
+        const auto stillCurrent=[&]{
+            return !running_ && !readOnly_ && loaded_==path && acceptedDigest_==digest &&
+                inspector_->materialSelectionToken()==selectionToken &&
+                inspector_->selectedDielectricLayerForReflow()==row;
+        };
+        QDialog dialog(this);
+        dialog.setObjectName("f038StackupReflowDialog");
+        dialog.setWindowTitle("Dielectric Thickness + Exact Stackup Z Reflow / Save As");
+        auto *form=new QFormLayout(&dialog);
+        const auto describe=[](const QJsonObject &property){
+            const auto value=property.value("value").toObject();
+            const auto status=property.value("state").toString();
+            return status=="MISSING"?status:status+" / "+
+                value.value("numerator").toString()+"/"+
+                value.value("denominator").toString()+" m";
+        };
+        auto *layerName=new QLabel(row.value("name").toString(),&dialog);
+        layerName->setTextFormat(Qt::PlainText);
+        form->addRow("Selected Layer",layerName);
+        form->addRow("Layer order",new QLabel(QString::number(row.value("order").toDouble(),'f',0),&dialog));
+        form->addRow("Current upper-face Z",new QLabel(describe(row.value("z_m").toObject()),&dialog));
+        form->addRow("Current thickness",new QLabel(describe(row.value("thickness_m").toObject()),&dialog));
+        auto *thickness=new QLineEdit(&dialog);
+        auto *document=new QLineEdit(&dialog);
+        auto *revision=new QLineEdit(&dialog);
+        thickness->setObjectName("f038ThicknessMm");
+        document->setObjectName("f038Document");
+        revision->setObjectName("f038Revision");
+        thickness->setMaxLength(30);
+        document->setMaxLength(512);
+        revision->setMaxLength(512);
+        form->addRow("New thickness (mm)",thickness);
+        form->addRow("Source document",document);
+        form->addRow("Source revision",revision);
+        auto *note=new QLabel("Preview uses exact Rational arithmetic. Missing/Assumed downstream Z is reconstructed; Confirmed downstream Z is retained only when exactly equal, otherwise the operation is rejected. Save As never overwrites the source.",&dialog);
+        note->setWordWrap(true);
+        form->addRow(note);
+        auto *previewButton=new QPushButton("Preview exact Z reflow",&dialog);
+        previewButton->setObjectName("f038Preview");
+        form->addRow(previewButton);
+        auto *previewText=new QPlainTextEdit(&dialog);
+        previewText->setObjectName("f038PreviewResult");
+        previewText->setReadOnly(true);
+        previewText->setMinimumHeight(130);
+        previewText->setPlaceholderText("Enter the new thickness and source, then select Preview.");
+        form->addRow("Stackup preview",previewText);
+        auto *buttons=new QDialogButtonBox(QDialogButtonBox::Ok|QDialogButtonBox::Cancel,&dialog);
+        buttons->button(QDialogButtonBox::Ok)->setEnabled(false);
+        connect(buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
+        form->addRow(buttons);
+        const auto valid=[&]{
+            const auto input=thickness->text();
+            return input.size()<=30 &&
+                QRegularExpression("^[0-9]+(\\.[0-9]+)?$").match(input).hasMatch() &&
+                QRegularExpression("[1-9]").match(input).hasMatch() &&
+                !document->text().trimmed().isEmpty() && !revision->text().trimmed().isEmpty() &&
+                document->text().trimmed().toUtf8().size()<=512 &&
+                revision->text().trimmed().toUtf8().size()<=512;
+        };
+        bool previewValid=false;
+        const auto invalidatePreview=[&]{
+            previewValid=false;
+            previewText->clear();
+            buttons->button(QDialogButtonBox::Ok)->setEnabled(false);
+        };
+        for(auto *field:{thickness,document,revision})
+            connect(field,&QLineEdit::textChanged,&dialog,invalidatePreview);
+        const auto runPreview=[&]()->bool {
+            if(!valid() || !stillCurrent())return false;
+            const auto id=row.value("meta").toObject().value("id").toObject();
+            const QString identity=QString::fromUtf8(QJsonDocument(id).toJson(QJsonDocument::Compact));
+            const QString previewThickness=thickness->text();
+            const QString previewDocument=document->text().trimmed();
+            const QString previewRevision=revision->text().trimmed();
+            QProcess previewProcess;
+            previewProcess.setProcessChannelMode(QProcess::SeparateChannels);
+            auto previewEnvironment=QProcessEnvironment::systemEnvironment();
+            previewEnvironment.remove("BOARDSI_ARTWORK_REQUEST");
+            previewProcess.setProcessEnvironment(previewEnvironment);
+            previewProcess.start(binary_,QStringList{
+                "preview-layer-thickness-reflow",path,digest,identity,
+                previewThickness,previewDocument,previewRevision});
+            if(!previewProcess.waitForStarted(5000)) {
+                previewText->setPlainText("Preview failed to start: "+previewProcess.errorString());
+                return false;
+            }
+            QEventLoop loop;
+            QTimer timer;
+            timer.setSingleShot(true);
+            connect(&previewProcess,QOverload<int,QProcess::ExitStatus>::of(&QProcess::finished),
+                    &loop,&QEventLoop::quit);
+            connect(&previewProcess,&QProcess::errorOccurred,&loop,[&](QProcess::ProcessError error){
+                if(error==QProcess::FailedToStart)loop.quit();
+            });
+            connect(&timer,&QTimer::timeout,&loop,&QEventLoop::quit);
+            timer.start(30000);
+            if(previewProcess.state()!=QProcess::NotRunning)loop.exec();
+            timer.stop();
+            if(previewProcess.state()!=QProcess::NotRunning) {
+                previewProcess.kill();
+                previewProcess.waitForFinished(3000);
+                previewText->setPlainText("Preview failed: Worker timeout.");
+                return false;
+            }
+            const auto stdoutBytes=previewProcess.readAllStandardOutput();
+            const auto stderrText=QString::fromUtf8(previewProcess.readAllStandardError());
+            if(previewProcess.exitStatus()!=QProcess::NormalExit || previewProcess.exitCode()!=0) {
+                previewText->setPlainText("Preview rejected: "+stderrText.trimmed());
+                return false;
+            }
+            QJsonParseError parseError;
+            const auto parsed=QJsonDocument::fromJson(stdoutBytes,&parseError);
+            if(parseError.error!=QJsonParseError::NoError || !parsed.isObject()) {
+                previewText->setPlainText("Preview rejected: invalid Worker receipt.");
+                return false;
+            }
+            const auto result=parsed.object();
+            const auto layers=result.value("layers").toArray();
+            if(thickness->text()!=previewThickness ||
+               document->text().trimmed()!=previewDocument ||
+               revision->text().trimmed()!=previewRevision) {
+                previewText->setPlainText("Preview rejected: inputs changed while the Worker was running.");
+                return false;
+            }
+            if(result.value("schema")!="BSI_F038_STACKUP_REFLOW_PREVIEW_V1" ||
+               result.value("source_sha256").toString()!=digest ||
+               layers.size()!=inspector_->completeLayerCountForReflow() ||
+               !result.value("total_thickness").isObject() || !stillCurrent()) {
+                previewText->setPlainText("Preview rejected: stale or incomplete Stackup receipt.");
+                return false;
+            }
+            const auto formatProperty=[](const QJsonObject &property){
+                const auto state=property.value("state").toString();
+                if(state=="MISSING")return QString("MISSING");
+                const auto value=property.value("value").toObject();
+                return value.value("numerator").toString()+"/"+
+                    value.value("denominator").toString()+" m";
+            };
+            QStringList lines;
+            lines<<"Layer | Order | Upper-face Z before -> after | Action";
+            for(const auto &entry:layers) {
+                const auto item=entry.toObject();
+                lines<<QString("%1 | %2 | %3 -> %4 | %5")
+                    .arg(item.value("name").toString())
+                    .arg(item.value("order").toInt())
+                    .arg(formatProperty(item.value("old_z").toObject()))
+                    .arg(formatProperty(item.value("new_z").toObject()))
+                    .arg(item.value("action").toString());
+            }
+            const auto total=result.value("total_thickness").toObject();
+            lines<<QString("Total Stackup thickness: %1/%2 m")
+                .arg(total.value("numerator").toString())
+                .arg(total.value("denominator").toString());
+            previewText->setPlainText(lines.join("\n"));
+            previewValid=true;
+            buttons->button(QDialogButtonBox::Ok)->setEnabled(true);
+            return true;
+        };
+        connect(previewButton,&QPushButton::clicked,&dialog,[&]{
+            previewButton->setEnabled(false);
+            runPreview();
+            previewButton->setEnabled(true);
+        });
+        connect(buttons,&QDialogButtonBox::accepted,&dialog,[&]{
+            if(valid() && previewValid && stillCurrent())dialog.accept();
+        });
+        if(dialog.exec()!=QDialog::Accepted || !valid() || !previewValid || !stillCurrent())return;
+        QString target;
+#ifdef BOARDSI_RUNTIME_TEST
+        if(!reflowTargetForTest_.isEmpty()) {
+            target=reflowTargetForTest_;reflowTargetForTest_.clear();
+        } else
+#endif
+        target=QFileDialog::getSaveFileName(this,"Save reflowed Stackup as new Native file",QString(),"BoardSI (*.bsi)");
+        if(target.isEmpty())return;
+        if(!target.endsWith(".bsi",Qt::CaseInsensitive))target+=".bsi";
+        if(!stillCurrent())return;
+        if(QFileInfo::exists(target) || QFileInfo(target).isSymLink()) {
+            state("FAILED / F038 destination must be a new .bsi file");return;
+        }
+        const auto id=row.value("meta").toObject().value("id").toObject();
+        begin("save-layer-thickness-reflow",target,{"save-layer-thickness-reflow",path,target,digest,
             QString::fromUtf8(QJsonDocument(id).toJson(QJsonDocument::Compact)),
             thickness->text(),document->text().trimmed(),revision->text().trimmed()});
     }

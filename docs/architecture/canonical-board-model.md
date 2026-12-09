@@ -98,7 +98,7 @@ SHA-256 값을 보존할 뿐 검증 완료를 주장하지 않는다. 합성 시
 z는 top-to-bottom 증가, 각 Layer의 **상면**이다. order는 고유하며 인접 Layer의
 `z + thickness == next.z`를 정확히 검사한다. 누락된 z/두께/재료는 Missing 진단;
 잘못된 양수 두께·중복 order·공백/겹침은 Error다. 빈 모델도 Missing으로 표시한다.
-Layer 변경에 따른 z 자동 재계산은 이번 범위에 없다.
+일반적인 Layer 변경이나 순서 변경에 대한 자동 Z 재계산은 없다. 단, F038은 사용자가 명시적으로 선택한 기존 Dielectric Layer의 Missing/Assumed Thickness를 편집할 때만, 상위 연속 구간과 모든 하위 Thickness가 완전한 경우에 한해 하위 상면 Z를 checked Rational으로 재구성하는 제한 기능이다. Missing/Assumed 하위 Z는 F038 Assumed provenance로 기록하고, Confirmed Z는 계산값과 정확히 같을 때만 유지하며 불일치하면 전체 편집을 거부한다. Confirmed Thickness, 선택 Layer의 Missing Z, 누락된 하위 Thickness, Overflow 또는 비연속 상위 Stackup은 fail-closed다. 미리보기와 새 파일 Save As를 사용하며 SQLite v1/BSIG v1은 변경하지 않는다. 이는 물리적 Stackup 검증이나 Solver 승인 의미가 아니다.
 
 Dk: finite > 0, Df: finite ≥ 0, conductivity: finite > 0.
 물성은 Missing/Assumed/Confirmed를 타입으로 구분하며 자동 FR-4 기본값은 없다.

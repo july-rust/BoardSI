@@ -4,13 +4,25 @@
 >
 > **색인 범위:** 2026-11-07 KST 기준 기존 검증 Markdown 원장, [Validation 개요](README.md) 제외. 현재 파일 목록을 작성한 것이며 외부 웹 링크·내부 앵커까지 모든 접속을 보증한 것이 아닙니다.
 
+## F_034 Windows x64 Native IPC Attribution
+
+- [Final disposition: BLOCKED (Q06 FAIL), retry budget exhausted](f034-net-member-ipc-delivery-attribution.md) — PR #711 merged; two exact-Main Windows x64 gate failures retained; #46/EB-02 OPEN.
+
+## F_035 Provisional F013 200 ms Policy
+
+- [Owner-approved 200 ms handoff policy](f035-provisional-200ms-policy.md) — **POLICY ACCEPTED (defined scope)**; 100 ms warning retained, 200 ms inclusive acceptance limit; root cause NOT VERIFIED.
+
 ## F_036 Native Dielectric Material Editing
 
 - [Dk/Df, source-bound new-only Save As qualification](f036-native-dielectric-material-edit-qualification.md) — **100% COMPLETE (defined scope)** · [final receipt](https://github.com/july-rust/BoardSI/pull/713#issuecomment-7516995746)
 
 ## F_037 Native Dielectric Layer Thickness Editing
 
-- [Exact rational thickness, guarded new-only Save As](f037-native-dielectric-layer-thickness-edit-qualification.md) — **candidate / tests pending**
+- [Exact rational thickness, guarded new-only Save As](f037-native-dielectric-layer-thickness-edit-qualification.md) — **100% COMPLETE (defined scope)** · [final receipt](https://github.com/july-rust/BoardSI/pull/714#issuecomment-7536238328)
+
+## F_038 Native Stackup Z Reflow
+
+- [Exact downstream Z reconstruction, preview and guarded new-only Save As](f038-native-stackup-z-reflow-qualification.md) — **implementation candidate / qualification pending**
 
 ## F_003 Native BSI Writer/Reader · 2026-11-15 KST
 

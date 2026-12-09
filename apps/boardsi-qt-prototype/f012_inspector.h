@@ -14,6 +14,8 @@
 #include <QSizePolicy>
 #include <QFontMetrics>
 #include <limits>
+#include <cmath>
+#include <QSet>
 #include <QLineEdit>
 #include <functional>
 #include <utility>
@@ -1784,6 +1786,49 @@ public:
                other.value("z_m").toObject().value("state")!="MISSING")return {};
         }
         return row;
+    }
+    // F038: a complete accepted Layers page authorizes exact Worker-side
+    // downstream Z reconstruction. Confirmed Z conflicts are decided by the
+    // Canonical Worker, never inferred from the displayed page.
+    QJsonObject selectedDielectricLayerForReflow() const {
+        if(!ready_ || changed_ || suspended_ || stopping_ || completing_ || publishing_ ||
+           path_.isEmpty() || !worker_ || worker_->state()!=QProcess::Running ||
+           !pendingSelection_.isEmpty() || !pendingSearchText_.isEmpty() ||
+           categoryBox_->currentData()!="layers" || category_!="layers" ||
+           publishedCategory_!="layers" || !selection_.isEmpty() ||
+           offset_!=0 || nextOffset_>=0 || fields_->topLevelItemCount()<1 ||
+           fields_->topLevelItemCount()>128)return {};
+        QSet<qint64> orders;
+        for(int i=0;i<fields_->topLevelItemCount();++i) {
+            const auto other=fields_->topLevelItem(i)->data(0,Qt::UserRole+2).value<QJsonObject>();
+            const auto id=other.value("meta").toObject().value("id").toObject();
+            const double rawOrder=other.value("order").toDouble(-1);
+            if(id.value("kind")!="Layer" || !id.value("source_index").isDouble() ||
+               !std::isfinite(rawOrder) || rawOrder<0 || std::floor(rawOrder)!=rawOrder ||
+               rawOrder>4294967295.0 || orders.contains(qint64(rawOrder)))return {};
+            orders.insert(qint64(rawOrder));
+        }
+        auto *item=fields_->currentItem();
+        if(!item || fields_->indexOfTopLevelItem(item)<0)return {};
+        const auto row=item->data(0,Qt::UserRole+2).value<QJsonObject>();
+        const auto id=row.value("meta").toObject().value("id").toObject();
+        const auto kind=row.value("kind").toString();
+        const auto thicknessState=row.value("thickness_m").toObject().value("state").toString();
+        const auto zState=row.value("z_m").toObject().value("state").toString();
+        if(id.value("kind")!="Layer" || !id.value("source_index").isDouble() ||
+           (kind!="Dielectric(Core)" && kind!="Dielectric(Prepreg)" && kind!="Dielectric(Other)") ||
+           (thicknessState!="MISSING" && thicknessState!="ASSUMED") ||
+           zState=="MISSING" || !row.value("order").isDouble())return {};
+        return row;
+    }
+    int completeLayerCountForReflow() const {
+        if(!ready_ || changed_ || suspended_ || stopping_ || completing_ || publishing_ ||
+           path_.isEmpty() || !worker_ || worker_->state()!=QProcess::Running ||
+           !pendingSelection_.isEmpty() || !pendingSearchText_.isEmpty() ||
+           categoryBox_->currentData()!="layers" || category_!="layers" ||
+           publishedCategory_!="layers" || !selection_.isEmpty() ||
+           offset_!=0 || nextOffset_>=0)return 0;
+        return fields_->topLevelItemCount();
     }
     void setObjectNavigation(std::function<QString(const QJsonObject &)> navigate) {
         navigateObject_=std::move(navigate);
