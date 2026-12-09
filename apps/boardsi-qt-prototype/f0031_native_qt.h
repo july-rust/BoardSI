@@ -1714,6 +1714,9 @@ public:
             if(!valid() || !stillCurrent())return false;
             const auto id=row.value("meta").toObject().value("id").toObject();
             const QString identity=QString::fromUtf8(QJsonDocument(id).toJson(QJsonDocument::Compact));
+            const QString previewThickness=thickness->text();
+            const QString previewDocument=document->text().trimmed();
+            const QString previewRevision=revision->text().trimmed();
             QProcess previewProcess;
             previewProcess.setProcessChannelMode(QProcess::SeparateChannels);
             auto previewEnvironment=QProcessEnvironment::systemEnvironment();
@@ -1721,7 +1724,7 @@ public:
             previewProcess.setProcessEnvironment(previewEnvironment);
             previewProcess.start(binary_,QStringList{
                 "preview-layer-thickness-reflow",path,digest,identity,
-                thickness->text(),document->text().trimmed(),revision->text().trimmed()});
+                previewThickness,previewDocument,previewRevision});
             if(!previewProcess.waitForStarted(5000)) {
                 previewText->setPlainText("Preview failed to start: "+previewProcess.errorString());
                 return false;
@@ -1758,6 +1761,12 @@ public:
             }
             const auto result=parsed.object();
             const auto layers=result.value("layers").toArray();
+            if(thickness->text()!=previewThickness ||
+               document->text().trimmed()!=previewDocument ||
+               revision->text().trimmed()!=previewRevision) {
+                previewText->setPlainText("Preview rejected: inputs changed while the Worker was running.");
+                return false;
+            }
             if(result.value("schema")!="BSI_F038_STACKUP_REFLOW_PREVIEW_V1" ||
                result.value("source_sha256").toString()!=digest ||
                layers.size()!=fields_->topLevelItemCount() ||
