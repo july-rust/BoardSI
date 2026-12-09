@@ -59,10 +59,7 @@ fn property_json(property: &Property<Rational>) -> Value {
 }
 
 fn checked_value(property: &Property<Rational>, code: &str) -> Result<Rational, String> {
-    let value = property
-        .value()
-        .copied()
-        .ok_or_else(|| fail(code))?;
+    let value = property.value().copied().ok_or_else(|| fail(code))?;
     if !value.positive() {
         return Err(fail(code));
     }
@@ -222,9 +219,9 @@ fn apply_reflow(
         };
         let new_z = property_json(&layer.z_m);
         let (old_thickness, action) = if position < selected_position {
-            (property_json(&layer.thickness_m), "UNCHANGED_UPSTREAM".to_owned())
+            (\n                property_json(&layer.thickness_m),\n                "UNCHANGED_UPSTREAM".to_owned(),\n            )
         } else if position == selected_position {
-            (old_selected_thickness.clone(), "EDITED_THICKNESS".to_owned())
+            (\n                old_selected_thickness.clone(),\n                "EDITED_THICKNESS".to_owned(),\n            )
         } else {
             let action = downstream_actions
                 .get(index)
@@ -261,7 +258,7 @@ fn load_and_reflow(
     thickness: Rational,
     document: &str,
     revision: &str,
-) -> Result<(BoardModel, Option<boardsi_native::GerberDrillEvidence>, Vec<Value>, Rational), String> {
+ ) -> Result<\n    (\n        BoardModel,\n        Option<boardsi_native::GerberDrillEvidence>,\n        Vec<Value>,\n        Rational,\n    ),\n    String,\n> {
     if file_sha256(source)? != digest {
         return Err(fail("BSI_SOURCE_CHANGED"));
     }
@@ -276,9 +273,7 @@ fn load_and_reflow(
     Ok((board, drill_evidence, rows, total))
 }
 
-fn request(args: &[OsString], source_index: usize, digest_index: usize, identity_index: usize,
-           thickness_index: usize, document_index: usize, revision_index: usize)
-    -> Result<(std::path::PathBuf, String, Value, Rational, String, String), String> {
+fn request(\n    args: &[OsString],\n    source_index: usize,\n    digest_index: usize,\n    identity_index: usize,\n    thickness_index: usize,\n    document_index: usize,\n    revision_index: usize,\n) -> Result<(std::path::PathBuf, String, Value, Rational, String, String), String> {
     let source = arg_path(args, source_index)?;
     let digest = arg_text(args, digest_index)?;
     if digest.len() != 64 || !digest.bytes().all(|b| b.is_ascii_hexdigit()) {
@@ -294,10 +289,7 @@ fn request(args: &[OsString], source_index: usize, digest_index: usize, identity
     let thickness = parse_mm(&arg_text(args, thickness_index)?)?;
     let document = arg_text(args, document_index)?;
     let revision = arg_text(args, revision_index)?;
-    if [&document, &revision]
-        .iter()
-        .any(|value| value.trim().is_empty() || value.len() > 512 || value.chars().any(char::is_control))
-    {
+    if [&document, &revision].iter().any(|value| {\n        value.trim().is_empty() || value.len() > 512 || value.chars().any(char::is_control)\n    }) {
         return Err(fail("BSI_F038_SOURCE_REQUIRED"));
     }
     Ok((source, digest, identity, thickness, document, revision))
@@ -362,8 +354,7 @@ mod tests {
         ] {
             assert_eq!(parse_mm(raw).unwrap(), Rational::new(n, d).unwrap());
         }
-        for raw in ["", "0", "0.0", "-1", "+1", ".1", "1.", "1.2.3", "NaN",
-                    "inf", "1e-3", "1,2", " 1", "１２"] {
+        for raw in [\n            "", "0", "0.0", "-1", "+1", ".1", "1.", "1.2.3", "NaN", "inf", "1e-3", "1,2", " 1",\n            "１２",\n        ] {
             assert!(parse_mm(raw).is_err(), "{raw}");
         }
     }
