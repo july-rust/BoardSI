@@ -1016,8 +1016,10 @@ fn run() -> Result<Value, String> {
         }
         "save-material" if args.len() == 9 => f036_material::run(&args),
         "save-layer-thickness" if args.len() == 8 => f037_thickness::run(&args),
-        "preview-layer-thickness-reflow" if args.len() == 7 => f038_reflow::preview(&args),
-        "save-layer-thickness-reflow" if args.len() == 8 => f038_reflow::run(&args),
+        "preview-layer-thickness-reflow" if args.len() == 7 => f038_reflow::preview(&args, false),
+        "save-layer-thickness-reflow" if args.len() == 8 => f038_reflow::run(&args, false),
+        "preview-copper-thickness-reflow" if args.len() == 7 => f038_reflow::preview(&args, true),
+        "save-copper-thickness-reflow" if args.len() == 8 => f038_reflow::run(&args, true),
         "save-loaded" if args.len() == 4 => {
             let source = arg_path(&args, 1)?;
             let target = arg_path(&args, 2)?;

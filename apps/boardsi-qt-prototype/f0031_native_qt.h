@@ -1343,10 +1343,10 @@ public:
         thicknessEdit_->setToolTip("Select a dielectric Layer in a complete Layers page. Downstream Z must be Missing.");
         layout->addWidget(thicknessEdit_);
         connect(thicknessEdit_,&QPushButton::clicked,this,[this]{editThickness();});
-        reflowEdit_=new QPushButton("Edit dielectric Thickness + Reflow Stackup / Save As",this);
+        reflowEdit_=new QPushButton("Edit Layer Thickness + Reflow Stackup / Save As",this);
         reflowEdit_->setObjectName("f038StackupReflow");
         reflowEdit_->setEnabled(false);
-        reflowEdit_->setToolTip("Select a dielectric Layer in a complete Layers page. Exact downstream Z reflow is previewed and saved to a new .bsi file.");
+        reflowEdit_->setToolTip("Select a copper or dielectric Layer in a complete Layers page. Exact downstream Z reflow is previewed and saved to a new .bsi file.");
         layout->addWidget(reflowEdit_);
         connect(reflowEdit_,&QPushButton::clicked,this,[this]{editThicknessReflow();});
         connect(inspectToggle_,&QPushButton::toggled,inspector_,&QWidget::setVisible);
@@ -1559,7 +1559,7 @@ public:
         if(running_ || readOnly_ || loaded_.isEmpty())return;
         const auto row=inspector_->selectedDielectricLayer();
         if(row.isEmpty()) {
-            state("Select an editable dielectric Layer in a complete Layers page; downstream Z must be Missing");
+            state("Select an editable copper or dielectric Layer in a complete Layers page; downstream Z must be Missing");
             return;
         }
         const auto path=loaded_, digest=acceptedDigest_;
@@ -1636,7 +1636,9 @@ public:
     }
     void editThicknessReflow() {
         if(running_ || readOnly_ || loaded_.isEmpty())return;
-        const auto row=inspector_->selectedDielectricLayerForReflow();
+        const auto copperRow=inspector_->selectedCopperLayerForReflow();
+        const bool copper=!copperRow.isEmpty();
+        const auto row=copper?copperRow:inspector_->selectedDielectricLayerForReflow();
         if(row.isEmpty()) {
             state("Select an editable dielectric Layer in a complete Layers page; its Z must be known and downstream thicknesses complete");
             return;
@@ -1646,11 +1648,11 @@ public:
         const auto stillCurrent=[&]{
             return !running_ && !readOnly_ && loaded_==path && acceptedDigest_==digest &&
                 inspector_->materialSelectionToken()==selectionToken &&
-                inspector_->selectedDielectricLayerForReflow()==row;
+                (copper?inspector_->selectedCopperLayerForReflow():inspector_->selectedDielectricLayerForReflow())==row;
         };
         QDialog dialog(this);
         dialog.setObjectName("f038StackupReflowDialog");
-        dialog.setWindowTitle("Dielectric Thickness + Exact Stackup Z Reflow / Save As");
+        dialog.setWindowTitle(copper?"Copper Thickness + Exact Stackup Z Reflow / Save As":"Dielectric Thickness + Exact Stackup Z Reflow / Save As");
         auto *form=new QFormLayout(&dialog);
         const auto describe=[](const QJsonObject &property){
             const auto value=property.value("value").toObject();
@@ -1703,7 +1705,9 @@ public:
                 revision->text().trimmed().toUtf8().size()<=512;
         };
         bool previewValid=false;
+        quint64 previewRevisionToken=0;
         const auto invalidatePreview=[&]{
+            ++previewRevisionToken;
             previewValid=false;
             previewText->clear();
             buttons->button(QDialogButtonBox::Ok)->setEnabled(false);
@@ -1717,13 +1721,14 @@ public:
             const QString previewThickness=thickness->text();
             const QString previewDocument=document->text().trimmed();
             const QString previewRevision=revision->text().trimmed();
+            const auto requestToken=previewRevisionToken;
             QProcess previewProcess;
             previewProcess.setProcessChannelMode(QProcess::SeparateChannels);
             auto previewEnvironment=QProcessEnvironment::systemEnvironment();
             previewEnvironment.remove("BOARDSI_ARTWORK_REQUEST");
             previewProcess.setProcessEnvironment(previewEnvironment);
             previewProcess.start(binary_,QStringList{
-                "preview-layer-thickness-reflow",path,digest,identity,
+                copper?"preview-copper-thickness-reflow":"preview-layer-thickness-reflow",path,digest,identity,
                 previewThickness,previewDocument,previewRevision});
             if(!previewProcess.waitForStarted(5000)) {
                 previewText->setPlainText("Preview failed to start: "+previewProcess.errorString());
@@ -1761,13 +1766,14 @@ public:
             }
             const auto result=parsed.object();
             const auto layers=result.value("layers").toArray();
-            if(thickness->text()!=previewThickness ||
+            if(requestToken!=previewRevisionToken || thickness->text()!=previewThickness ||
                document->text().trimmed()!=previewDocument ||
                revision->text().trimmed()!=previewRevision) {
                 previewText->setPlainText("Preview rejected: inputs changed while the Worker was running.");
                 return false;
             }
-            if(result.value("schema")!="BSI_F038_STACKUP_REFLOW_PREVIEW_V1" ||
+            const QString expectedSchema=copper?"BSI_F039_COPPER_REFLOW_PREVIEW_V1":"BSI_F038_STACKUP_REFLOW_PREVIEW_V1";
+            if(result.value("schema")!=expectedSchema ||
                result.value("source_sha256").toString()!=digest ||
                layers.size()!=inspector_->completeLayerCountForReflow() ||
                !result.value("total_thickness").isObject() || !stillCurrent()) {
@@ -1791,6 +1797,10 @@ public:
                     .arg(formatProperty(item.value("old_z").toObject()))
                     .arg(formatProperty(item.value("new_z").toObject()))
                     .arg(item.value("action").toString());
+                if(copper)lines<<QString("  %1 | Thickness %2 -> %3")
+                    .arg(item.value("kind").toString())
+                    .arg(describe(item.value("old_thickness").toObject()))
+                    .arg(describe(item.value("new_thickness").toObject()));
             }
             const auto total=result.value("total_thickness").toObject();
             lines<<QString("Total Stackup thickness: %1/%2 m")
@@ -1803,6 +1813,7 @@ public:
         };
         connect(previewButton,&QPushButton::clicked,&dialog,[&]{
             previewButton->setEnabled(false);
+            invalidatePreview();
             runPreview();
             previewButton->setEnabled(true);
         });
@@ -1824,7 +1835,8 @@ public:
             state("FAILED / F038 destination must be a new .bsi file");return;
         }
         const auto id=row.value("meta").toObject().value("id").toObject();
-        begin("save-layer-thickness-reflow",target,{"save-layer-thickness-reflow",path,target,digest,
+        const QString operation=copper?"save-copper-thickness-reflow":"save-layer-thickness-reflow";
+        begin(operation,target,{operation,path,target,digest,
             QString::fromUtf8(QJsonDocument(id).toJson(QJsonDocument::Compact)),
             thickness->text(),document->text().trimmed(),revision->text().trimmed()});
     }
