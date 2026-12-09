@@ -471,8 +471,10 @@ static bool runF038StackupReflowQualification(const QString &nativeBinary,
         rev->setText("A");
         // Mutate an input while the preview Worker is in flight. The old
         // result must not authorize Save As for the changed request.
+        qputenv("BOARDSI_F038_PREVIEW_DELAY_MS","250");
         QTimer::singleShot(0,dialog,[rev]{rev->setText("B");});
         preview->click();
+        qunsetenv("BOARDSI_F038_PREVIEW_DELAY_MS");
         stalePreviewRejected=!buttons->button(QDialogButtonBox::Ok)->isEnabled() &&
             previewText->toPlainText().contains("inputs changed");
         if(!stalePreviewRejected){dialog->reject();return;}
