@@ -14,6 +14,8 @@
 #include <QSizePolicy>
 #include <QFontMetrics>
 #include <limits>
+#include <cmath>
+#include <QSet>
 #include <QLineEdit>
 #include <functional>
 #include <utility>
