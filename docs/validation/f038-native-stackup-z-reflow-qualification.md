@@ -1,6 +1,6 @@
 # F038 Native Stackup Z Reflow qualification
 
-**Status: implementation candidate; exact-head qualification pending.** Base Main: 394bdb81419ab9037a2d1dc939adb4e3e6875280. F_037 is complete in its defined scope; its thickness editor intentionally did not reflow downstream Z. F038 adds a separate, explicitly selected dielectric-thickness reflow operation. This report is a candidate implementation contract until the Worker, independent SQLite, real Main Qt, four-target CI, independent review, protected merge and exact-Main checks have all passed.
+**Status: implemented scope qualified; original command partially verified.** Base Main: 394bdb81419ab9037a2d1dc939adb4e3e6875280. F_037 is complete in its defined scope; its thickness editor intentionally did not reflow downstream Z. F038 adds a separate, explicitly selected dielectric-thickness reflow operation. This report is a candidate implementation contract until the Worker, independent SQLite, real Main Qt, four-target CI, independent review, protected merge and exact-Main checks have all passed.
 
 ## Scope and exact calculation contract
 
@@ -70,3 +70,7 @@ No automatic change to Confirmed downstream Z. A Confirmed Z conflict blocks the
 ## Final acceptance receipt
 
 To be completed on the same implementation PR after exact-head CI, independent review, protected merge, exact-Main checks and actual post-merge Worker/Qt evidence. Do not mark F038 100% COMPLETE until every required gate above is verified.
+
+## Exact-Main evidence reconciliation (2026-12-10 KST)
+
+[Final acceptance receipt](https://github.com/july-rust/BoardSI/pull/715#issuecomment-7569276735): reviewed HEAD 55bb3bc72e7d00e23fa8653965458494c3a0ee86; protected Main deb8bda59f9b38881abc6da52a3cffec30ba0212, 12/12 workflows and 48/48 checks; Worker/SQLite 16/16 and actual Qt 4/4. The original command's separate 4/6/8-layer cases, repeated edit, other enumerated negatives and requested preview columns remain not independently evidenced. Do not label original F038 command 100% complete. Historical failures preserved.

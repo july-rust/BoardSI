@@ -82,3 +82,7 @@ Only restricted synthetic ideal PEC/quasi-TEM electrostatic class F is supported
 - [Stage 5B archive preflight / original replay boundary](m2-g2-ph08-stage5b-original-replay-evidence.md): previous private archive digest record, GitHub public synthetic integrity tests only. **Original Stage 5B privately re-executed after initial preflight: historical FAIL reproduced with 12/12 rows and 1761/1761 deterministic numerical scalars; public CI remains synthetic only.**
 
 Stage 5B archived and newly reproduced Gate Q remain FAIL; AC-P1 PENDING, PH-08 contract NOT FROZEN, Rust FEM NO-GO, Gate M NOT VERIFIED, physical bound BOUND_NOT_CERTIFIED. Synthetic GitHub CI does not change these statuses.
+
+### F039 Native copper thickness reflow — candidate
+
+[Qualification ledger](f039-native-copper-layer-thickness-edit-qualification.md). Copper Missing/Assumed thickness only, exact upper-face reflow, preserved XY and layer IDs, new-only Save As. No physical SI or formal U/T promotion. CI and final acceptance pending.

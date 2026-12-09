@@ -1,0 +1,11 @@
+# F039 Native Copper Layer thickness reflow
+
+**Implementation candidate, not yet qualified.** Base Main deb8bda59f9b38881abc6da52a3cffec30ba0212.
+
+Reuse F038 exact Rational engine with distinct Copper-only Worker operations and shared Qt dialog. Only Missing/Assumed copper thickness; Confirmed source immutable. Preserve dielectric thickness, XY geometry, IDs, layer references and drill evidence. Canonical Trace/Arc/Pad/CopperArea geometry is XY; Drill/Via uses layer IDs, not stored independent Z/thickness. No solver geometry or physical SI claim.
+
+Oracle: L1 35, D1 100, L2 18→35, D2 200, L3 35 µm; Z 0, 35, 135, 153→170, 353→370 µm. Total 388→405 µm; delta 17 µm. Missing old thickness yields null old total/delta.
+
+Candidate tests: independent SQLite numeric oracle, canonical equality, decrease/Missing/Confirmed exact match, rejection, staged races, Qt actual dialog/cancel/stale-preview/Save As/reopen. Existing F004 and F011 paths extended. All results PENDING until CI. Review original command for remaining coverage gaps before final acceptance. F038 original-scope gaps retained in its ledger.
+
+Required PR CI, exact-head Codex, protected merge, exact Main CI and actual Worker/Qt evidence PENDING. Do not declare 100% COMPLETE.

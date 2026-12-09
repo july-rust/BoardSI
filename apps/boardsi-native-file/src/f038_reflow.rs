@@ -73,7 +73,7 @@ fn apply_reflow(
     document: &str,
     revision: &str,
     copper: bool,
-) -> Result<(Vec<Value>, Rational), String> {
+) -> Result<(Vec<Value>, Rational, Value), String> {
     if board.validate().has_errors() {
         return Err(fail("BSI_F038_SOURCE_INVALID"));
     }
@@ -155,6 +155,40 @@ fn apply_reflow(
             "BSI_F038_DOWNSTREAM_THICKNESS",
         )?;
     }
+
+    let summary = if copper {
+        let mut old_total = Some(Rational::integer(0));
+        for layer in &board.stackup.layers {
+            old_total = match (old_total, layer.thickness_m.value()) {
+                (Some(total), Some(value)) => Some(
+                    total
+                        .checked_add(*value)
+                        .map_err(|_| fail("BSI_F038_RATIONAL_OVERFLOW"))?,
+                ),
+                _ => None,
+            };
+        }
+        let delta = match selected.thickness_m.value() {
+            Some(value) => Some(
+                new_thickness
+                    .checked_add(
+                        value
+                            .checked_neg()
+                            .map_err(|_| fail("BSI_F038_RATIONAL_OVERFLOW"))?,
+                    )
+                    .map_err(|_| fail("BSI_F038_RATIONAL_OVERFLOW"))?,
+            ),
+            None => None,
+        };
+        json!({
+            "selected_id": selected_id,
+            "selected_name": selected.name,
+            "old_total_thickness": old_total.map(rational_json),
+            "thickness_delta": delta.map(rational_json)
+        })
+    } else {
+        Value::Null
+    };
 
     let thickness_source = PropertySource {
         document: document.to_owned(),
@@ -266,7 +300,7 @@ fn apply_reflow(
     if board.validate().has_errors() {
         return Err(fail("BSI_F038_RESULT_INVALID"));
     }
-    Ok((rows, total_thickness))
+    Ok((rows, total_thickness, summary))
 }
 
 fn load_and_reflow(
@@ -283,6 +317,7 @@ fn load_and_reflow(
         Option<boardsi_native::GerberDrillEvidence>,
         Vec<Value>,
         Rational,
+        Value,
     ),
     String,
 > {
@@ -296,8 +331,9 @@ fn load_and_reflow(
     let (mut board, drill_evidence) = loaded
         .into_editable_with_drill_evidence()
         .map_err(native_error)?;
-    let (rows, total) = apply_reflow(&mut board, identity, thickness, document, revision, copper)?;
-    Ok((board, drill_evidence, rows, total))
+    let (rows, total, summary) =
+        apply_reflow(&mut board, identity, thickness, document, revision, copper)?;
+    Ok((board, drill_evidence, rows, total, summary))
 }
 
 fn request(
@@ -338,7 +374,7 @@ pub(super) fn preview(args: &[OsString], copper: bool) -> Result<Value, String> 
     }
     let (source, digest, identity, thickness, document, revision) =
         request(args, 1, 2, 3, 4, 5, 6)?;
-    let (_board, _drill, rows, total) =
+    let (_board, _drill, rows, total, summary) =
         load_and_reflow(&source, &digest, &identity, thickness, &document, &revision, copper)?;
     #[cfg(feature = "f0031-qualification")]
     if let Ok(raw_delay) = std::env::var("BOARDSI_F038_PREVIEW_DELAY_MS") {
@@ -353,12 +389,20 @@ pub(super) fn preview(args: &[OsString], copper: bool) -> Result<Value, String> 
     if file_sha256(&source)? != digest {
         return Err(fail("BSI_SOURCE_CHANGED"));
     }
-    Ok(json!({
-        "schema": if copper { "BSI_F039_COPPER_REFLOW_PREVIEW_V1" } else { "BSI_F038_STACKUP_REFLOW_PREVIEW_V1" },
+    let mut result = json!({
+        "schema": if copper {
+            "BSI_F039_COPPER_REFLOW_PREVIEW_V1"
+        } else {
+            "BSI_F038_STACKUP_REFLOW_PREVIEW_V1"
+        },
         "source_sha256": digest,
         "layers": rows,
         "total_thickness": rational_json(total)
-    }))
+    });
+    if copper {
+        result["copper_edit"] = summary;
+    }
+    Ok(result)
 }
 
 pub(super) fn run(args: &[OsString], copper: bool) -> Result<Value, String> {
@@ -368,7 +412,7 @@ pub(super) fn run(args: &[OsString], copper: bool) -> Result<Value, String> {
     let target = arg_path(args, 2)?;
     let (source, digest, identity, thickness, document, revision) =
         request(args, 1, 3, 4, 5, 6, 7)?;
-    let (board, drill_evidence, rows, total) =
+    let (board, drill_evidence, rows, total, summary) =
         load_and_reflow(&source, &digest, &identity, thickness, &document, &revision, copper)?;
     save_new_with_drill_evidence_guarded(&target, &board, drill_evidence.as_ref(), || {
         if file_sha256(&source).ok().as_deref() != Some(digest.as_str()) {
@@ -391,6 +435,9 @@ pub(super) fn run(args: &[OsString], copper: bool) -> Result<Value, String> {
         "layers": rows,
         "total_thickness": rational_json(total)
     });
+    if copper {
+        response["copper_edit"] = summary;
+    }
     Ok(response)
 }
 
