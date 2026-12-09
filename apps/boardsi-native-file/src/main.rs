@@ -6,10 +6,10 @@ mod f012_inspection;
 mod f013_session;
 #[cfg(feature = "f0031-qualification")]
 mod f036_fixture;
-#[cfg(feature = "f0031-qualification")]
-mod f038_fixture;
 mod f036_material;
 mod f037_thickness;
+#[cfg(feature = "f0031-qualification")]
+mod f038_fixture;
 mod f038_reflow;
 
 use boardsi_native::{
