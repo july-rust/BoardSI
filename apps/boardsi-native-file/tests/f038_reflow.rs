@@ -126,7 +126,20 @@ fn check_reflow(path: &Path) {
             .unwrap();
         if name == "core" {
             assert_eq!(row.0, "Confirmed");
-            assert_eq!(\n                row.1,\n                Rational::new(35, 1_000_000)\n                    .unwrap()\n                    .numerator()\n                    .to_le_bytes()\n            );\n            assert_eq!(\n                row.2,\n                Rational::new(35, 1_000_000)\n                    .unwrap()\n                    .denominator()\n                    .to_le_bytes()\n            );
+            assert_eq!(
+                row.1,
+                Rational::new(35, 1_000_000)
+                    .unwrap()
+                    .numerator()
+                    .to_le_bytes()
+            );
+            assert_eq!(
+                row.2,
+                Rational::new(35, 1_000_000)
+                    .unwrap()
+                    .denominator()
+                    .to_le_bytes()
+            );
         } else {
             assert_eq!(row.0, "Assumed");
             assert_eq!(row.1, numerator.to_le_bytes());
@@ -168,7 +181,10 @@ fn f038_preview_and_worker_reflow_exact_stackup_and_preserve_source() {
     assert_eq!(preview["total_thickness"]["numerator"], "43");
     assert_eq!(preview["total_thickness"]["denominator"], "100000");
     assert_eq!(preview["layers"][2]["new_z"]["value"]["numerator"], "1");
-    assert_eq!(\n        preview["layers"][2]["new_z"]["value"]["denominator"],\n        "6250"\n    );
+    assert_eq!(
+        preview["layers"][2]["new_z"]["value"]["denominator"],
+        "6250"
+    );
     assert_eq!(preview["layers"][2]["action"], "DERIVED_ASSUMED");
     assert_eq!(digest(&original), original_sha);
     assert!(!edited.exists());
@@ -298,7 +314,9 @@ fn f038_worker_rejects_unsafe_or_incomplete_reflow_without_partial_target() {
         assert!(!output.status.success(), "{invalid}");
         assert!(!target.exists(), "{invalid}");
     }
-    assert!(!edit(&original, &target, &"0".repeat(64), "0.125")\n        .status\n        .success());
+    assert!(!edit(&original, &target, &"0".repeat(64), "0.125")
+        .status
+        .success());
     assert!(!target.exists());
     assert!(!edit(&original, &original, &sha, "0.125").status.success());
     assert_eq!(digest(&original), sha);
