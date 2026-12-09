@@ -311,6 +311,45 @@ fn f038_worker_rejects_unsafe_or_incomplete_reflow_without_partial_target() {
     };
     cases.push(("selected-thickness-confirmed", selected_thickness_confirmed));
 
+    // The source remains a valid contiguous stackup, but the new decimal
+    // denominator makes the first reflow addition overflow checked i128.
+    let mut overflow = f038_fixture::fixture();
+    let base = i128::MAX - 10;
+    let overflow_source = PropertySource {
+        document: "overflow-fixture".into(),
+        revision: "A".into(),
+        method: "Synthetic checked-arithmetic boundary".into(),
+        reference_frequency_hz: None,
+        temperature_c: None,
+    };
+    overflow.stackup.layers[0].z_m = Property::Confirmed {
+        value: Rational::new(base - 1, 1).unwrap(),
+        source: overflow_source.clone(),
+    };
+    overflow.stackup.layers[0].thickness_m = Property::Confirmed {
+        value: Rational::integer(1),
+        source: overflow_source.clone(),
+    };
+    overflow.stackup.layers[1].z_m = Property::Confirmed {
+        value: Rational::new(base, 1).unwrap(),
+        source: overflow_source.clone(),
+    };
+    overflow.stackup.layers[1].thickness_m = Property::Assumed {
+        value: Rational::integer(1),
+        source: overflow_source.clone(),
+    };
+    for (index, offset) in [(2, 1i128), (3, 2), (4, 3)] {
+        overflow.stackup.layers[index].z_m = Property::Confirmed {
+            value: Rational::new(base + offset, 1).unwrap(),
+            source: overflow_source.clone(),
+        };
+        overflow.stackup.layers[index].thickness_m = Property::Confirmed {
+            value: Rational::integer(1),
+            source: overflow_source.clone(),
+        };
+    }
+    cases.push(("rational-overflow", overflow));
+
     for (name, board) in cases {
         let source_path = dir.join(format!("{name}.bsi"));
         save(&source_path, &board).unwrap();
