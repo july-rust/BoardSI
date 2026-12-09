@@ -1716,6 +1716,9 @@ public:
             const QString identity=QString::fromUtf8(QJsonDocument(id).toJson(QJsonDocument::Compact));
             QProcess previewProcess;
             previewProcess.setProcessChannelMode(QProcess::SeparateChannels);
+            auto previewEnvironment=QProcessEnvironment::systemEnvironment();
+            previewEnvironment.remove("BOARDSI_ARTWORK_REQUEST");
+            previewProcess.setProcessEnvironment(previewEnvironment);
             previewProcess.start(binary_,QStringList{
                 "preview-layer-thickness-reflow",path,digest,identity,
                 thickness->text(),document->text().trimmed(),revision->text().trimmed()});
@@ -1733,7 +1736,7 @@ public:
             });
             connect(&timer,&QTimer::timeout,&loop,&QEventLoop::quit);
             timer.start(30000);
-            loop.exec();
+            if(previewProcess.state()!=QProcess::NotRunning)loop.exec();
             timer.stop();
             if(previewProcess.state()!=QProcess::NotRunning) {
                 previewProcess.kill();
