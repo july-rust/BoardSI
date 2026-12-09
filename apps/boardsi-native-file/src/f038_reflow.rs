@@ -207,33 +207,30 @@ fn apply_reflow(
     let mut rows = Vec::with_capacity(ordered.len());
     for (position, index) in ordered.iter().enumerate() {
         let layer = &board.stackup.layers[*index];
-        let old_z = if position < selected_position {
-            property_json(&layer.z_m)
-        } else if position == selected_position {
-            property_json(&layer.z_m)
-        } else {
-            downstream_actions
+        let old_z = match position.cmp(&selected_position) {
+            std::cmp::Ordering::Less | std::cmp::Ordering::Equal => property_json(&layer.z_m),
+            std::cmp::Ordering::Greater => downstream_actions
                 .get(index)
                 .map(|(old, _)| old.clone())
-                .ok_or_else(|| fail("BSI_F038_INTERNAL"))?
+                .ok_or_else(|| fail("BSI_F038_INTERNAL"))?,
         };
         let new_z = property_json(&layer.z_m);
-        let (old_thickness, action) = if position < selected_position {
-            (
+        let (old_thickness, action) = match position.cmp(&selected_position) {
+            std::cmp::Ordering::Less => (
                 property_json(&layer.thickness_m),
                 "UNCHANGED_UPSTREAM".to_owned(),
-            )
-        } else if position == selected_position {
-            (
+            ),
+            std::cmp::Ordering::Equal => (
                 old_selected_thickness.clone(),
                 "EDITED_THICKNESS".to_owned(),
-            )
-        } else {
-            let action = downstream_actions
-                .get(index)
-                .map(|(_, action)| action.clone())
-                .ok_or_else(|| fail("BSI_F038_INTERNAL"))?;
-            (property_json(&layer.thickness_m), action)
+            ),
+            std::cmp::Ordering::Greater => {
+                let action = downstream_actions
+                    .get(index)
+                    .map(|(_, action)| action.clone())
+                    .ok_or_else(|| fail("BSI_F038_INTERNAL"))?;
+                (property_json(&layer.thickness_m), action)
+            }
         };
         let thickness = checked_value(&layer.thickness_m, "BSI_F038_THICKNESS_MISSING")?;
         total_thickness = total_thickness
