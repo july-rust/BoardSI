@@ -1821,6 +1821,15 @@ public:
            zState=="MISSING" || !row.value("order").isDouble())return {};
         return row;
     }
+    int completeLayerCountForReflow() const {
+        if(!ready_ || changed_ || suspended_ || stopping_ || completing_ || publishing_ ||
+           path_.isEmpty() || !worker_ || worker_->state()!=QProcess::Running ||
+           !pendingSelection_.isEmpty() || !pendingSearchText_.isEmpty() ||
+           categoryBox_->currentData()!="layers" || category_!="layers" ||
+           publishedCategory_!="layers" || !selection_.isEmpty() ||
+           offset_!=0 || nextOffset_>=0)return 0;
+        return fields_->topLevelItemCount();
+    }
     void setObjectNavigation(std::function<QString(const QJsonObject &)> navigate) {
         navigateObject_=std::move(navigate);
     }
