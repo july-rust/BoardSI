@@ -15,11 +15,11 @@ fn source() -> PropertySource {
 }
 
 fn confirmed(value: Rational) -> Property<Rational> {
-    Property::Confirmed { value, source: source() }
+    Property::Confirmed {\n        value,\n        source: source(),\n    }
 }
 
 fn assumed(value: Rational) -> Property<Rational> {
-    Property::Assumed { value, source: source() }
+    Property::Assumed {\n        value,\n        source: source(),\n    }
 }
 
 fn layer_meta(board: &BoardModel, name: &str) -> ObjectMeta {
