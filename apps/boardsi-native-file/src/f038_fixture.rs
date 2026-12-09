@@ -75,7 +75,7 @@ pub fn fixture() -> BoardModel {
         name: "L3".into(),
         order: 4,
         kind: LayerKind::Copper,
-        z_m: assumed(Rational::new(370, 1_000_000).unwrap()),
+        z_m: Property::Missing,
         thickness_m: confirmed(Rational::new(35, 1_000_000).unwrap()),
         material: None,
     });
