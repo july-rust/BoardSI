@@ -111,39 +111,27 @@ fn check_reflow(path: &Path) {
     // Independent SQLite oracle: inspect the stored little-endian i128 values,
     // not the Worker JSON receipt or the Canonical model serializer.
     let sql = Connection::open(path).unwrap();
-    for (name, numerator, denominator) in [
-        ("core", 1i128, 8000i128),
-        ("L2", 1, 6250),
-        ("prepreg", 39, 200000),
-        ("L3", 79, 200000),
+    for (name, z_state, z_n, z_d, thickness_state, thickness_n, thickness_d) in [
+        ("L1", "Confirmed", 0i128, 1i128, "Confirmed", 7i128, 200000i128),
+        ("core", "Confirmed", 7, 200000, "Assumed", 1, 8000),
+        ("L2", "Assumed", 1, 6250, "Confirmed", 7, 200000),
+        ("prepreg", "Assumed", 39, 200000, "Confirmed", 1, 5000),
+        ("L3", "Assumed", 79, 200000, "Confirmed", 7, 200000),
     ] {
-        let row: (String, Vec<u8>, Vec<u8>) = sql
+        let row: (String, Vec<u8>, Vec<u8>, String, Vec<u8>, Vec<u8>) = sql
             .query_row(
-                "SELECT l.z_status,l.z_num_le,l.z_den_le FROM layers l JOIN objects o ON o.id=l.object_id WHERE o.source_object=?1",
+                "SELECT l.z_status,l.z_num_le,l.z_den_le,l.thickness_status,l.thickness_num_le,l.thickness_den_le FROM layers l JOIN objects o ON o.id=l.object_id WHERE o.source_object=?1",
                 [name],
-                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?)),
             )
             .unwrap();
-        if name == "core" {
-            assert_eq!(row.0, "Confirmed");
-            assert_eq!(
-                row.1,
-                Rational::new(35, 1_000_000)
-                    .unwrap()
-                    .numerator()
-                    .to_le_bytes()
-            );
-            assert_eq!(
-                row.2,
-                Rational::new(35, 1_000_000)
-                    .unwrap()
-                    .denominator()
-                    .to_le_bytes()
-            );
-        } else {
-            assert_eq!(row.0, "Assumed");
-            assert_eq!(row.1, numerator.to_le_bytes());
-            assert_eq!(row.2, denominator.to_le_bytes());
+        assert_eq!(row.0, z_state, "{name} Z state");
+        assert_eq!(row.1, z_n.to_le_bytes(), "{name} Z numerator");
+        assert_eq!(row.2, z_d.to_le_bytes(), "{name} Z denominator");
+        assert_eq!(row.3, thickness_state, "{name} thickness state");
+        assert_eq!(row.4, thickness_n.to_le_bytes(), "{name} thickness numerator");
+        assert_eq!(row.5, thickness_d.to_le_bytes(), "{name} thickness denominator");
+        if name == "L2" || name == "prepreg" || name == "L3" {
             let provenance: (String, String, String) = sql
                 .query_row(
                     "SELECT p.document,p.revision,p.method FROM layer_property_sources p JOIN objects o ON o.id=p.layer_id WHERE o.source_object=?1 AND p.property_key='z_m'",
@@ -156,8 +144,34 @@ fn check_reflow(path: &Path) {
             assert_eq!(provenance.2, derived_source().method);
         }
     }
-    let total = Rational::new(43, 100000).unwrap();
-    assert_eq!(total, Rational::new(430, 1_000_000).unwrap());
+    let selected_thickness_provenance: (String, String, String) = sql
+        .query_row(
+            "SELECT p.document,p.revision,p.method FROM layer_property_sources p JOIN objects o ON o.id=p.layer_id WHERE o.source_object='core' AND p.property_key='thickness_m'",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .unwrap();
+    assert_eq!(selected_thickness_provenance.0, DOCUMENT);
+    assert_eq!(selected_thickness_provenance.1, REVISION);
+    assert_eq!(selected_thickness_provenance.2, source().method);
+
+    // Sum the persisted SQLite Rational thicknesses independently.
+    let mut total = Rational::integer(0);
+    for name in ["L1", "core", "L2", "prepreg", "L3"] {
+        let (numerator, denominator): (Vec<u8>, Vec<u8>) = sql
+            .query_row(
+                "SELECT l.thickness_num_le,l.thickness_den_le FROM layers l JOIN objects o ON o.id=l.object_id WHERE o.source_object=?1",
+                [name],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap();
+        let numerator = i128::from_le_bytes(numerator.try_into().unwrap());
+        let denominator = i128::from_le_bytes(denominator.try_into().unwrap());
+        total = total
+            .checked_add(Rational::new(numerator, denominator).unwrap())
+            .unwrap();
+    }
+    assert_eq!(total, Rational::new(43, 100000).unwrap());
 }
 
 #[test]
