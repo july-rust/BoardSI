@@ -19,5 +19,7 @@ pub fn fixture() -> BoardModel {
     board.stackup.layers[2].thickness_m = assumed(18);
     board.stackup.layers[3].z_m = assumed(153);
     board.stackup.layers[4].z_m = assumed(353);
+    // Exercise XY geometry on the selected copper layer during round-trip.
+    board.traces[0].layer = board.stackup.layers[2].meta.id.clone();
     board
 }

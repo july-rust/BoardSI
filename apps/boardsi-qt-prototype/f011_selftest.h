@@ -609,8 +609,9 @@ static bool runF039CopperQualification(const QString &nativeBinary,
         preview->click();
         const auto text=previewText->toPlainText();
         previewExact=buttons->button(QDialogButtonBox::Ok)->isEnabled() &&
-            text.contains("1/6250 m") && text.contains("39/200000 m") &&
-            text.contains("79/200000 m") && text.contains("43/100000 m");
+            text.contains("17/100000 m") && text.contains("37/100000 m") &&
+            text.contains("81/200000 m") && text.contains("7/200000 m") &&
+            text.contains("17/1000000 m") && text.contains("97/250000 m");
         if(!previewExact){dialog->reject();return;}
         accepted=true;
         buttons->button(QDialogButtonBox::Ok)->click();
@@ -633,8 +634,8 @@ static bool runF039CopperQualification(const QString &nativeBinary,
     if(selectedThickness.value("state")!="ASSUMED" ||
        selectedValue.value("numerator").toString()!="7" ||
        selectedValue.value("denominator").toString()!="200000" ||
-       !checkLayer(2,"1","6250") || !checkLayer(3,"39","200000") ||
-       !checkLayer(4,"79","200000"))return false;
+       !checkLayer(2,"27","200000") || !checkLayer(3,"17","100000") ||
+       !checkLayer(4,"37","100000"))return false;
     panel->forget();
     if(!until([&]{return inspector->inspectionIdleForTest();}))return false;
     f039Evidence={{"dialog_cancel",true},{"stale_preview_rejected",stalePreviewRejected},

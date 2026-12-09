@@ -43,13 +43,17 @@ fn derived_source() -> PropertySource {
 }
 
 fn edit(src: &Path, dst: &Path, sha: &str, thickness: &str) -> Output {
+    edit_id(src, dst, sha, ID, thickness)
+}
+
+fn edit_id(src: &Path, dst: &Path, sha: &str, id: &str, thickness: &str) -> Output {
     Command::new(env!("CARGO_BIN_EXE_boardsi-native-file"))
         .args([
             "save-copper-thickness-reflow",
             src.to_str().unwrap(),
             dst.to_str().unwrap(),
             sha,
-            ID,
+            id,
             thickness,
             DOCUMENT,
             REVISION,
@@ -171,6 +175,19 @@ fn f039_preview_and_worker_reflow_exact_stackup_and_preserve_source() {
     assert_eq!(preview["layers"].as_array().unwrap().len(), 5);
     assert_eq!(preview["total_thickness"]["numerator"], "81");
     assert_eq!(preview["total_thickness"]["denominator"], "200000");
+    assert_eq!(
+        preview["copper_edit"]["old_total_thickness"]["numerator"],
+        "97"
+    );
+    assert_eq!(
+        preview["copper_edit"]["old_total_thickness"]["denominator"],
+        "250000"
+    );
+    assert_eq!(preview["copper_edit"]["thickness_delta"]["numerator"], "17");
+    assert_eq!(
+        preview["copper_edit"]["thickness_delta"]["denominator"],
+        "1000000"
+    );
     assert_eq!(preview["layers"][3]["new_z"]["value"]["numerator"], "17");
     assert_eq!(
         preview["layers"][3]["new_z"]["value"]["denominator"],
@@ -222,7 +239,10 @@ fn f039_decrease_missing_and_confirmed_exact_match() {
             Some(&Rational::new(expected_z, 1_000_000).unwrap())
         );
         if case == "equal" {
-            assert_eq!(reopened.model().stackup.layers[3].z_m, board.stackup.layers[3].z_m);
+            assert_eq!(
+                reopened.model().stackup.layers[3].z_m,
+                board.stackup.layers[3].z_m
+            );
         }
         assert_eq!(digest(&original), sha);
     }
@@ -265,7 +285,17 @@ fn f039_reject_unsafe_or_incomplete_edits() {
         assert!(!edit(&original, &target, &sha, input).status.success());
         assert!(!target.exists());
     }
-    assert!(!edit(&original, &target, &"0".repeat(64), "0.035").status.success());
+    let dielectric = ID.replace("L2", "core");
+    assert!(!edit_id(&original, &target, &sha, &dielectric, "0.035")
+        .status
+        .success());
+    assert!(!edit_id(&original, &target, &sha, "{}", "0.035")
+        .status
+        .success());
+    assert!(!target.exists());
+    assert!(!edit(&original, &target, &"0".repeat(64), "0.035")
+        .status
+        .success());
     assert!(!edit(&original, &original, &sha, "0.035").status.success());
     fs::write(&target, b"existing").unwrap();
     assert!(!edit(&original, &target, &sha, "0.035").status.success());

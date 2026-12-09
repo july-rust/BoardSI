@@ -1640,7 +1640,7 @@ public:
         const bool copper=!copperRow.isEmpty();
         const auto row=copper?copperRow:inspector_->selectedDielectricLayerForReflow();
         if(row.isEmpty()) {
-            state("Select an editable dielectric Layer in a complete Layers page; its Z must be known and downstream thicknesses complete");
+            state("Select an editable copper or dielectric Layer in a complete Layers page; its Z must be known and downstream thicknesses complete");
             return;
         }
         const auto path=loaded_, digest=acceptedDigest_;
@@ -1806,6 +1806,21 @@ public:
             lines<<QString("Total Stackup thickness: %1/%2 m")
                 .arg(total.value("numerator").toString())
                 .arg(total.value("denominator").toString());
+            if(copper) {
+                const auto summary=result.value("copper_edit").toObject();
+                if(summary.value("selected_id").toObject()!=id ||
+                   !summary.contains("old_total_thickness") || !summary.contains("thickness_delta")) {
+                    previewText->setPlainText("Preview rejected: wrong or incomplete Copper Layer receipt.");
+                    return false;
+                }
+                const auto exact=[](const QJsonValue &v){
+                    if(v.isNull())return QString("MISSING");
+                    const auto r=v.toObject();
+                    return r.value("numerator").toString()+"/"+r.value("denominator").toString()+" m";
+                };
+                lines<<("Previous total: "+exact(summary.value("old_total_thickness")));
+                lines<<("Thickness delta: "+exact(summary.value("thickness_delta")));
+            }
             previewText->setPlainText(lines.join("\n"));
             previewValid=true;
             buttons->button(QDialogButtonBox::Ok)->setEnabled(true);
