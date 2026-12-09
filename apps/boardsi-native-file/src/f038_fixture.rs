@@ -43,8 +43,9 @@ pub fn fixture() -> BoardModel {
     board.stackup.layers[1].z_m = confirmed(Rational::new(35, 1_000_000).unwrap());
     board.stackup.layers[1].thickness_m = assumed(Rational::new(100, 1_000_000).unwrap());
 
+    let l2_meta = layer_meta(&board, "L2");
     board.stackup.layers.push(Layer {
-        meta: layer_meta(&board, "L2"),
+        meta: l2_meta,
         name: "L2".into(),
         order: 2,
         kind: LayerKind::Copper,
@@ -52,8 +53,9 @@ pub fn fixture() -> BoardModel {
         thickness_m: confirmed(Rational::new(35, 1_000_000).unwrap()),
         material: None,
     });
+    let prepreg_meta = layer_meta(&board, "prepreg");
     board.stackup.layers.push(Layer {
-        meta: layer_meta(&board, "prepreg"),
+        meta: prepreg_meta,
         name: "D2".into(),
         order: 3,
         kind: LayerKind::Dielectric(DielectricKind::Prepreg),
@@ -61,8 +63,9 @@ pub fn fixture() -> BoardModel {
         thickness_m: confirmed(Rational::new(200, 1_000_000).unwrap()),
         material: Some(material.clone()),
     });
+    let l3_meta = layer_meta(&board, "L3");
     board.stackup.layers.push(Layer {
-        meta: layer_meta(&board, "L3"),
+        meta: l3_meta,
         name: "L3".into(),
         order: 4,
         kind: LayerKind::Copper,
