@@ -327,6 +327,19 @@ pub(super) fn preview(args: &[OsString]) -> Result<Value, String> {
         request(args, 1, 2, 3, 4, 5, 6)?;
     let (_board, _drill, rows, total) =
         load_and_reflow(&source, &digest, &identity, thickness, &document, &revision)?;
+    #[cfg(feature = "f0031-qualification")]
+    if let Ok(raw_delay) = std::env::var("BOARDSI_F038_PREVIEW_DELAY_MS") {
+        let delay = raw_delay
+            .parse::<u64>()
+            .map_err(|_| fail("BSI_F038_TEST_DELAY_INVALID"))?;
+        if delay > 1000 {
+            return Err(fail("BSI_F038_TEST_DELAY_INVALID"));
+        }
+        std::thread::sleep(std::time::Duration::from_millis(delay));
+    }
+    if file_sha256(&source)? != digest {
+        return Err(fail("BSI_SOURCE_CHANGED"));
+    }
     Ok(json!({
         "schema": "BSI_F038_STACKUP_REFLOW_PREVIEW_V1",
         "source_sha256": digest,
