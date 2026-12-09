@@ -1769,7 +1769,7 @@ public:
             }
             if(result.value("schema")!="BSI_F038_STACKUP_REFLOW_PREVIEW_V1" ||
                result.value("source_sha256").toString()!=digest ||
-               layers.size()!=fields_->topLevelItemCount() ||
+               layers.size()!=inspector_->completeLayerCountForReflow() ||
                !result.value("total_thickness").isObject() || !stillCurrent()) {
                 previewText->setPlainText("Preview rejected: stale or incomplete Stackup receipt.");
                 return false;
