@@ -483,7 +483,10 @@ static bool runF038StackupReflowQualification(const QString &nativeBinary,
         const auto text=previewText->toPlainText();
         previewExact=buttons->button(QDialogButtonBox::Ok)->isEnabled() &&
             text.contains("1/6250 m") && text.contains("39/200000 m") &&
-            text.contains("79/200000 m") && text.contains("43/100000 m");
+            text.contains("79/200000 m") && text.contains("43/100000 m") &&
+            text.contains("Thickness") && text.contains("ASSUMED") &&
+            text.contains("Previous total: 81/200000 m") &&
+            text.contains("Thickness delta: 1/40000 m");
         if(!previewExact){dialog->reject();return;}
         accepted=true;
         buttons->button(QDialogButtonBox::Ok)->click();

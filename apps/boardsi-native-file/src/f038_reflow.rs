@@ -156,7 +156,7 @@ fn apply_reflow(
         )?;
     }
 
-    let summary = if copper {
+    let summary = {
         let mut old_total = Some(Rational::integer(0));
         for layer in &board.stackup.layers {
             old_total = match (old_total, layer.thickness_m.value()) {
@@ -186,8 +186,6 @@ fn apply_reflow(
             "old_total_thickness": old_total.map(rational_json),
             "thickness_delta": delta.map(rational_json)
         })
-    } else {
-        Value::Null
     };
 
     let thickness_source = PropertySource {
@@ -401,6 +399,8 @@ pub(super) fn preview(args: &[OsString], copper: bool) -> Result<Value, String> 
     });
     if copper {
         result["copper_edit"] = summary;
+    } else {
+        result["dielectric_edit"] = summary;
     }
     Ok(result)
 }
@@ -438,6 +438,8 @@ pub(super) fn run(args: &[OsString], copper: bool) -> Result<Value, String> {
     });
     if copper {
         response["copper_edit"] = summary;
+    } else {
+        response["dielectric_edit"] = summary;
     }
     Ok(response)
 }
@@ -445,6 +447,39 @@ pub(super) fn run(args: &[OsString], copper: bool) -> Result<Value, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn f040_decimal_boundary_and_reflow_overflow() {
+        let boundary = format!("0.{}1", "0".repeat(27));
+        assert_eq!(boundary.len(), 30);
+        assert!(parse_mm(&boundary).is_ok());
+        assert!(parse_mm(&(boundary + "0")).is_err());
+        let mut board = crate::f039_fixture::fixture();
+        let id = crate::f012_inspection::id(&board, &board.stackup.layers[2].meta.id);
+        let before = board.clone();
+        let error = apply_reflow(
+            &mut board,
+            &id,
+            Rational::integer(i128::MAX),
+            "F040",
+            "A",
+            true,
+        )
+        .unwrap_err();
+        assert!(error.contains("BSI_F038_RATIONAL_OVERFLOW"));
+        let mut board = before;
+        board.stackup.layers[1].z_m = Property::Missing;
+        let error = apply_reflow(
+            &mut board,
+            &id,
+            Rational::new(35, 1_000_000).unwrap(),
+            "F040",
+            "A",
+            true,
+        )
+        .unwrap_err();
+        assert!(error.contains("BSI_F038_UPSTREAM_Z_MISSING"));
+    }
 
     #[test]
     fn f038_exact_decimal_mm() {

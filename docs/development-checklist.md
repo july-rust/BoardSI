@@ -105,7 +105,8 @@
 | **F_036** | Native 유전체 Material Dk/Df 편집 및 새 파일 Save As | **100% COMPLETE (정의된 범위)** · PR #713 14/14, Codex 0, 보호 main `5270da70` 12/12, Native Qt/Rust 4 OS PASS · 최초 후보 실패 보존 | [검증 원장](validation/f036-native-dielectric-material-edit-qualification.md) · [최종 인수](https://github.com/july-rust/BoardSI/pull/713#issuecomment-7516995746) |
 | **F_037** | Native 유전체 Layer Thickness 정확 편집 및 새 파일 Save As | **100% COMPLETE (정의된 범위)** · PR #714 14/14, Codex 0, Main `394bdb81` 12/12, Worker 16/16, Qt 4/4 · 최초 rustfmt 실패 보존 | [검증 원장](validation/f037-native-dielectric-layer-thickness-edit-qualification.md) · [최종 인수](https://github.com/july-rust/BoardSI/pull/714#issuecomment-7536238328) |
 | **F_038** | Native Stackup Z Reflow | **IMPLEMENTED SCOPE QUALIFIED · original command PARTIAL** · Main deb8bda5 12/12, Worker 16/16, Qt 4/4; [receipt](https://github.com/july-rust/BoardSI/pull/715#issuecomment-7569276735) | [검증 원장](validation/f038-native-stackup-z-reflow-qualification.md) |
-| **F_039** | Native Copper Layer Thickness Edit + Exact Z Reflow | **구현 후보 · qualification pending** | [검증 원장](validation/f039-native-copper-layer-thickness-edit-qualification.md) |
+| **F_039** | Native Copper Layer Thickness Edit + Exact Z Reflow | **IMPLEMENTED SCOPE QUALIFIED · original command PARTIAL** · Main 1144746b 12/12, Worker 16/16, Qt 4/4; [receipt](https://github.com/july-rust/BoardSI/pull/716#issuecomment-7575692935) | [검증 원장](validation/f039-native-copper-layer-thickness-edit-qualification.md) |
+| **F_040** | 통합 Stackup 편집 최종 검증 | **후보 · qualification pending** | [검증 원장](validation/f040-native-stackup-final-qualification.md) |
 
 > F_001 **최초 완료일·근거일: 2026-11-15 KST**. PR #647 최종 HEAD `989d3225` CI 8/8, 독립 Codex 0건, Verified Squash [`e8538172`](https://github.com/july-rust/BoardSI/commit/e8538172f7eb8d1559753fc9888371457026fde5), 정확한 `main` Push 8/8 SUCCESS. 기존 **166/128은 A~D·보안·U/T 집계**이며 F 규격과 제품 인수를 혼동하지 않습니다.
 

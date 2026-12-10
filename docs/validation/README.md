@@ -86,3 +86,7 @@ Stage 5B archived and newly reproduced Gate Q remain FAIL; AC-P1 PENDING, PH-08 
 ### F039 Native copper thickness reflow — candidate
 
 [Qualification ledger](f039-native-copper-layer-thickness-edit-qualification.md). Copper Missing/Assumed thickness only, exact upper-face reflow, preserved XY and layer IDs, new-only Save As. No physical SI or formal U/T promotion. CI and final acceptance pending.
+
+## F040 integrated Stackup qualification
+
+[F040 candidate evidence and remaining gaps](f040-native-stackup-final-qualification.md). F039 implemented scope qualified; original exhaustive scope PARTIAL. F040 execution pending.

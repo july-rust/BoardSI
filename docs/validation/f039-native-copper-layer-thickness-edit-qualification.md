@@ -14,3 +14,7 @@ Required PR CI, exact-head Codex, protected merge, exact Main CI and actual Work
 
 - e8656a2: 10/14 PR workflows, actual Qt 4/4, Codex zero; four rustfmt failures.
 - 1e8742b: 11/14 PR workflows, Codex zero, Qt 4/4. F004 12/16 F039 tests passed; the staged source mutation fixture changed thickness without adjusting Z and was rejected by Canonical validation before reaching the intended race assertion. Numerical core rejected the complex return type; M0 F7 macOS relocation job cancelled (log unavailable). Fix the fixture by changing provenance only, preserving exact contiguous geometry; retain source SHA rejection and competing target assertions. Introduce a named result type without changing behavior. All final-head results pending.
+
+## Final exact-Main acceptance (2026-12-10 KST)
+
+[Final receipt](https://github.com/july-rust/BoardSI/pull/716#issuecomment-7575692935) supersedes candidate language above. Main 1144746bd5cc2f31d11f87a318251f9c89d4e951; PR 14/14, Main 12/12, Worker 16/16, Qt 4/4, exact-head Codex no findings. **Implemented scope qualified; original exhaustive scope PARTIAL.** Gaps documented in receipt are tracked in [F040](f040-native-stackup-final-qualification.md). Historical candidate failures retained.
