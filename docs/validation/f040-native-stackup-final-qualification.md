@@ -14,3 +14,7 @@ F038 and F039 are merged and qualified in their implemented scope; original exha
 - F040-08 through F040-12: existing required CI, exact-head independent review, protected merge, exact-main evidence and scope reconciliation pending.
 
 No schema, physical SI, U/T promotion, reference assignment or solver change. No unexecuted test is PASS. Historical failures remain in prior ledgers and PR records.
+
+## Candidate failure history
+
+- `56dfb01`: 8/14 PR workflows passed, 6 failed. F004/F003 logs identified Rust 1.75 rustfmt differences before execution of F040 tests. Qt runtime succeeded. Exact-head Codex P2 found high-precision dielectric summary subtraction could reject previously valid F038 edits. Correct actual rustfmt differences, fix test-only i128 constructor, reduce display-summary operands and explicitly distinguish missing/unavailable summary; add real Worker high-precision regression. New-head CI and review pending.

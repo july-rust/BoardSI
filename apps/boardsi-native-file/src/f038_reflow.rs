@@ -66,6 +66,24 @@ fn checked_value(property: &Property<Rational>, code: &str) -> Result<Rational, 
     Ok(value)
 }
 
+// Reduce the denominators before computing a display-only summary. In
+// particular, equal high-precision operands must subtract to exactly zero.
+fn summary_add(left: Rational, right: Rational) -> Option<Rational> {
+    let mut a = left.denominator();
+    let mut b = right.denominator();
+    while b != 0 {
+        (a, b) = (b, a % b);
+    }
+    let left_scale = right.denominator() / a;
+    let right_scale = left.denominator() / a;
+    let n = left
+        .numerator()
+        .checked_mul(left_scale)?
+        .checked_add(right.numerator().checked_mul(right_scale)?)?;
+    let d = left.denominator().checked_mul(left_scale)?;
+    Rational::new(n, d).ok()
+}
+
 fn apply_reflow(
     board: &mut BoardModel,
     selected_id: &Value,
@@ -158,33 +176,48 @@ fn apply_reflow(
 
     let summary = {
         let mut old_total = Some(Rational::integer(0));
+        let mut total_state = "EXACT";
         for layer in &board.stackup.layers {
-            old_total = match (old_total, layer.thickness_m.value()) {
-                (Some(total), Some(value)) => Some(
-                    total
-                        .checked_add(*value)
-                        .map_err(|_| fail("BSI_F038_RATIONAL_OVERFLOW"))?,
-                ),
-                _ => None,
-            };
+            match layer.thickness_m.value() {
+                None => {
+                    old_total = None;
+                    total_state = "MISSING";
+                    break;
+                }
+                Some(value) => {
+                    old_total = old_total.and_then(|total| summary_add(total, *value));
+                    if old_total.is_none() {
+                        total_state = "UNAVAILABLE_OVERFLOW";
+                    }
+                }
+            }
         }
-        let delta = match selected.thickness_m.value() {
-            Some(value) => Some(
-                new_thickness
-                    .checked_add(
-                        value
-                            .checked_neg()
-                            .map_err(|_| fail("BSI_F038_RATIONAL_OVERFLOW"))?,
-                    )
-                    .map_err(|_| fail("BSI_F038_RATIONAL_OVERFLOW"))?,
-            ),
-            None => None,
+        let (delta, delta_state) = match selected.thickness_m.value() {
+            None => (None, "MISSING"),
+            Some(value) if *value == new_thickness => (Some(Rational::integer(0)), "EXACT"),
+            Some(value) => match value
+                .checked_neg()
+                .ok()
+                .and_then(|negative| summary_add(new_thickness, negative))
+            {
+                Some(delta) => (Some(delta), "EXACT"),
+                None => (None, "UNAVAILABLE_OVERFLOW"),
+            },
         };
+        // Preserve the existing copper fail-closed arithmetic contract. The
+        // new dielectric display summary must not narrow F038 acceptance.
+        if copper
+            && (total_state == "UNAVAILABLE_OVERFLOW" || delta_state == "UNAVAILABLE_OVERFLOW")
+        {
+            return Err(fail("BSI_F038_RATIONAL_OVERFLOW"));
+        }
         json!({
             "selected_id": selected_id,
             "selected_name": selected.name,
             "old_total_thickness": old_total.map(rational_json),
-            "thickness_delta": delta.map(rational_json)
+            "old_total_state": total_state,
+            "thickness_delta": delta.map(rational_json),
+            "thickness_delta_state": delta_state
         })
     };
 
@@ -460,7 +493,7 @@ mod tests {
         let error = apply_reflow(
             &mut board,
             &id,
-            Rational::integer(i128::MAX),
+            Rational::new(i128::MAX, 1).unwrap(),
             "F040",
             "A",
             true,

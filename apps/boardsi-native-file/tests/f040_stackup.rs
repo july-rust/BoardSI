@@ -307,7 +307,8 @@ fn require_success(output: Output) {
 }
 
 fn stored_rows(path: &Path, query: &str) -> Vec<Vec<Value>> {
-    let sql = Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
+    let sql =
+        Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
     let mut statement = sql.prepare(query).unwrap();
     let columns = statement.column_count();
     let rows = statement
@@ -377,7 +378,8 @@ fn check_oracle(path: &Path, expected: &BoardModel, thicknesses: &[i128]) {
         load(path).unwrap().model(),
         expected
     ));
-    let sql = Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
+    let sql =
+        Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
     let mut z = 0;
     for (index, thickness) in thicknesses.iter().copied().enumerate() {
         let layer = &expected.stackup.layers[index];
@@ -447,7 +449,13 @@ fn f040_multilayer_repeated_worker_roundtrip_with_rich_geometry() {
             "save-material",
             &current,
             &material,
-            &[&identity("Material", "dielectric"), "4.2", "0.015", DOC, REV],
+            &[
+                &identity("Material", "dielectric"),
+                "4.2",
+                "0.015",
+                DOC,
+                REV,
+            ],
         ));
         let source = provenance("User-entered dielectric assumption (F036)");
         expected.materials[0].dk = Property::Assumed {

@@ -1806,13 +1806,13 @@ public:
                     previewText->setPlainText("Preview rejected: wrong or incomplete Layer receipt.");
                     return false;
                 }
-                const auto exact=[](const QJsonValue &v){
-                    if(v.isNull())return QString("MISSING");
+                const auto exact=[](const QJsonValue &v,const QString &state){
+                    if(v.isNull())return state;
                     const auto r=v.toObject();
                     return r.value("numerator").toString()+"/"+r.value("denominator").toString()+" m";
                 };
-                lines<<("Previous total: "+exact(summary.value("old_total_thickness")));
-                lines<<("Thickness delta: "+exact(summary.value("thickness_delta")));
+                lines<<("Previous total: "+exact(summary.value("old_total_thickness"),summary.value("old_total_state").toString()));
+                lines<<("Thickness delta: "+exact(summary.value("thickness_delta"),summary.value("thickness_delta_state").toString()));
             }
             previewText->setPlainText(lines.join("\n"));
             previewValid=true;

@@ -467,3 +467,61 @@ fn f038_staged_source_mutation_and_target_race_are_rejected() {
     }
     fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn f040_high_precision_dielectric_summary_does_not_narrow_f038() {
+    let dir = temp_dir("high-precision");
+    let original = dir.join("original.bsi");
+    let edited = dir.join("edited.bsi");
+    let mut board = f038_fixture::fixture();
+    let high_precision =
+        Rational::new(10_000_000_000_000_001, 100_000_000_000_000_000_000).unwrap();
+    board.stackup.layers[1].thickness_m = Property::Assumed {
+        value: high_precision,
+        source: source(),
+    };
+    // Independent exact decimal oracle for the downstream upper faces.
+    for (index, numerator) in [
+        (2, 13_500_000_000_000_001),
+        (3, 17_000_000_000_000_001),
+        (4, 37_000_000_000_000_001),
+    ] {
+        board.stackup.layers[index].z_m = Property::Assumed {
+            value: Rational::new(numerator, 100_000_000_000_000_000_000).unwrap(),
+            source: source(),
+        };
+    }
+    save(&original, &board).unwrap();
+    let sha = digest(&original);
+    let input = "0.10000000000000001";
+    let output = preview(&original, &sha, input);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let receipt: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(receipt["dielectric_edit"]["thickness_delta_state"], "EXACT");
+    assert_eq!(
+        receipt["dielectric_edit"]["thickness_delta"]["numerator"],
+        "0"
+    );
+    assert_eq!(
+        receipt["dielectric_edit"]["thickness_delta"]["denominator"],
+        "1"
+    );
+    let output = edit(&original, &edited, &sha, input);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(
+        load(&edited).unwrap().model().stackup.layers[1]
+            .thickness_m
+            .value(),
+        Some(&high_precision)
+    );
+    assert_eq!(digest(&original), sha);
+    fs::remove_dir_all(dir).unwrap();
+}
