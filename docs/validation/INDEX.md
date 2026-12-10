@@ -295,5 +295,5 @@
 
 [Qualification ledger](f039-native-copper-layer-thickness-edit-qualification.md). Copper Missing/Assumed thickness only, exact upper-face reflow, preserved XY and layer IDs, new-only Save As. No physical SI or formal U/T promotion. [Final receipt](https://github.com/july-rust/BoardSI/pull/716#issuecomment-7575692935); original exhaustive scope PARTIAL.
 
-### F040 integrated Stackup qualification — candidate
-[F040 evidence ledger](f040-native-stackup-final-qualification.md). Execution pending.
+### F040 integrated Stackup qualification — implemented scope qualified
+[F040 evidence ledger](f040-native-stackup-final-qualification.md). Main code commit `3dc3eee30a546a085af459ae17361d3f4d854e33` passed 12/12 push workflows; PR #717 passed 14/14. F004 binary unit-test runner and source-race diagnostics are in [PR #718](https://github.com/july-rust/BoardSI/pull/718). Original F038/F039 exhaustive commands remain PARTIAL.
