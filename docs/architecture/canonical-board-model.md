@@ -124,3 +124,7 @@ ImportCapability의 Complete는 검증으로 자동 설정되지 않으며 시�
 
 근거: 위 사양서(제품 정책), 본 모듈의 API/검증 코드(구현 사실), 합성 시험(제한된 증거).
 외부 기술 문서에서 새로운 물리 모델을 도입하지 않았다.
+
+### F039 Native copper thickness reflow — candidate
+
+[Qualification ledger](../validation/f039-native-copper-layer-thickness-edit-qualification.md). Copper Missing/Assumed thickness only, exact upper-face reflow, preserved XY and layer IDs, new-only Save As. No physical SI or formal U/T promotion. CI and final acceptance pending.

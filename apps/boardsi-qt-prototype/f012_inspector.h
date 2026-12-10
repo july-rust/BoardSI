@@ -1790,7 +1790,7 @@ public:
     // F038: a complete accepted Layers page authorizes exact Worker-side
     // downstream Z reconstruction. Confirmed Z conflicts are decided by the
     // Canonical Worker, never inferred from the displayed page.
-    QJsonObject selectedDielectricLayerForReflow() const {
+    QJsonObject selectedLayerForReflow(bool copper) const {
         if(!ready_ || changed_ || suspended_ || stopping_ || completing_ || publishing_ ||
            path_.isEmpty() || !worker_ || worker_->state()!=QProcess::Running ||
            !pendingSelection_.isEmpty() || !pendingSearchText_.isEmpty() ||
@@ -1816,11 +1816,13 @@ public:
         const auto thicknessState=row.value("thickness_m").toObject().value("state").toString();
         const auto zState=row.value("z_m").toObject().value("state").toString();
         if(id.value("kind")!="Layer" || !id.value("source_index").isDouble() ||
-           (kind!="Dielectric(Core)" && kind!="Dielectric(Prepreg)" && kind!="Dielectric(Other)") ||
+           (copper ? kind!="Copper" : (kind!="Dielectric(Core)" && kind!="Dielectric(Prepreg)" && kind!="Dielectric(Other)")) ||
            (thicknessState!="MISSING" && thicknessState!="ASSUMED") ||
            zState=="MISSING" || !row.value("order").isDouble())return {};
         return row;
     }
+    QJsonObject selectedDielectricLayerForReflow() const {return selectedLayerForReflow(false);}
+    QJsonObject selectedCopperLayerForReflow() const {return selectedLayerForReflow(true);}
     int completeLayerCountForReflow() const {
         if(!ready_ || changed_ || suspended_ || stopping_ || completing_ || publishing_ ||
            path_.isEmpty() || !worker_ || worker_->state()!=QProcess::Running ||

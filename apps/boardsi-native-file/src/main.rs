@@ -11,6 +11,8 @@ mod f037_thickness;
 #[cfg(feature = "f0031-qualification")]
 mod f038_fixture;
 mod f038_reflow;
+#[cfg(feature = "f0031-qualification")]
+mod f039_fixture;
 
 use boardsi_native::{
     canonical_semantics_equal, load, migrate_to_current, recover_owned_staging, save, save_guarded,
@@ -519,6 +521,12 @@ fn run() -> Result<Value, String> {
         save(&path, &f038_fixture::fixture()).map_err(native_error)?;
         return receipt("f038-seed", &path, false);
     }
+    #[cfg(feature = "f0031-qualification")]
+    if args.len() == 2 && arg_text(&args, 0)? == "f039-seed" {
+        let path = arg_path(&args, 1)?;
+        save(&path, &f039_fixture::fixture()).map_err(native_error)?;
+        return receipt("f039-seed", &path, false);
+    }
     // F015 synthetic duplicate-name and multi-primitive oracle. No CAD
     // dialect or on-disk format extension; only qualification builds expose it.
     #[cfg(feature = "f0031-qualification")]
@@ -1016,8 +1024,10 @@ fn run() -> Result<Value, String> {
         }
         "save-material" if args.len() == 9 => f036_material::run(&args),
         "save-layer-thickness" if args.len() == 8 => f037_thickness::run(&args),
-        "preview-layer-thickness-reflow" if args.len() == 7 => f038_reflow::preview(&args),
-        "save-layer-thickness-reflow" if args.len() == 8 => f038_reflow::run(&args),
+        "preview-layer-thickness-reflow" if args.len() == 7 => f038_reflow::preview(&args, false),
+        "save-layer-thickness-reflow" if args.len() == 8 => f038_reflow::run(&args, false),
+        "preview-copper-thickness-reflow" if args.len() == 7 => f038_reflow::preview(&args, true),
+        "save-copper-thickness-reflow" if args.len() == 8 => f038_reflow::run(&args, true),
         "save-loaded" if args.len() == 4 => {
             let source = arg_path(&args, 1)?;
             let target = arg_path(&args, 2)?;
