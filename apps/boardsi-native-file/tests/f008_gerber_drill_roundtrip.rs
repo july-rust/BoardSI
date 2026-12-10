@@ -363,3 +363,69 @@ fn f010_gerber_valid_native_sub_nm_flash_is_not_rendered() {
     assert_eq!(receipt["artwork_status"], "NOT_RENDERED");
     assert!(receipt.get("artwork").is_none());
 }
+
+#[test]
+fn f040_gerber_source_only_reflow_rejected_without_losing_drill_evidence() {
+    let dir = TempDir::new();
+    let g = dir.0.join("top.gbr");
+    let d = dir.0.join("drill.drl");
+    let b = dir.0.join("native.bsi");
+    let target = dir.0.join("rejected.bsi");
+    fs::write(&g, GERBER).unwrap();
+    fs::write(&d, DRILL).unwrap();
+    assert!(invoke(&[
+        "save-gerber-drill",
+        g.to_str().unwrap(),
+        d.to_str().unwrap(),
+        b.to_str().unwrap(),
+        &hex(GERBER.as_bytes()),
+        &hex(DRILL.as_bytes()),
+    ])
+    .status
+    .success());
+    let before = fs::read(&b).unwrap();
+    let loaded = load(&b).unwrap();
+    let layer = &loaded.model().stackup.layers[0];
+    let source_index = loaded
+        .model()
+        .sources
+        .iter()
+        .position(|s| s.id == layer.meta.id.source)
+        .unwrap();
+    let id = serde_json::json!({
+        "source_index": source_index, "kind": "Layer",
+        "source_object": layer.meta.id.source_object, "part": layer.meta.id.part
+    })
+    .to_string();
+    let evidence = loaded.drill_evidence().unwrap().clone();
+    drop(loaded);
+    fs::remove_file(g).unwrap();
+    fs::remove_file(d).unwrap();
+    let sha = hex(&before);
+    let preview = invoke(&[
+        "preview-copper-thickness-reflow",
+        b.to_str().unwrap(),
+        &sha,
+        &id,
+        "0.035",
+        "F040",
+        "A",
+    ]);
+    assert!(!preview.status.success());
+    assert!(String::from_utf8_lossy(&preview.stderr).contains("BSI_F038_SELECTED_Z_MISSING"));
+    let save = invoke(&[
+        "save-copper-thickness-reflow",
+        b.to_str().unwrap(),
+        target.to_str().unwrap(),
+        &sha,
+        &id,
+        "0.035",
+        "F040",
+        "A",
+    ]);
+    assert!(!save.status.success());
+    assert!(String::from_utf8_lossy(&save.stderr).contains("BSI_F038_SELECTED_Z_MISSING"));
+    assert!(!target.exists());
+    assert_eq!(fs::read(&b).unwrap(), before);
+    assert_eq!(load(&b).unwrap().drill_evidence(), Some(&evidence));
+}

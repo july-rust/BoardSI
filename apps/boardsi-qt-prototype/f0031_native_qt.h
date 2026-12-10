@@ -1780,13 +1780,6 @@ public:
                 previewText->setPlainText("Preview rejected: stale or incomplete Stackup receipt.");
                 return false;
             }
-            const auto formatProperty=[](const QJsonObject &property){
-                const auto state=property.value("state").toString();
-                if(state=="MISSING")return QString("MISSING");
-                const auto value=property.value("value").toObject();
-                return value.value("numerator").toString()+"/"+
-                    value.value("denominator").toString()+" m";
-            };
             QStringList lines;
             lines<<"Layer | Order | Upper-face Z before -> after | Action";
             for(const auto &entry:layers) {
@@ -1794,10 +1787,10 @@ public:
                 lines<<QString("%1 | %2 | %3 -> %4 | %5")
                     .arg(item.value("name").toString())
                     .arg(item.value("order").toInt())
-                    .arg(formatProperty(item.value("old_z").toObject()))
-                    .arg(formatProperty(item.value("new_z").toObject()))
+                    .arg(describe(item.value("old_z").toObject()))
+                    .arg(describe(item.value("new_z").toObject()))
                     .arg(item.value("action").toString());
-                if(copper)lines<<QString("  %1 | Thickness %2 -> %3")
+                lines<<QString("  %1 | Thickness %2 -> %3")
                     .arg(item.value("kind").toString())
                     .arg(describe(item.value("old_thickness").toObject()))
                     .arg(describe(item.value("new_thickness").toObject()));
@@ -1806,20 +1799,20 @@ public:
             lines<<QString("Total Stackup thickness: %1/%2 m")
                 .arg(total.value("numerator").toString())
                 .arg(total.value("denominator").toString());
-            if(copper) {
-                const auto summary=result.value("copper_edit").toObject();
+            {
+                const auto summary=result.value(copper?"copper_edit":"dielectric_edit").toObject();
                 if(summary.value("selected_id").toObject()!=id ||
                    !summary.contains("old_total_thickness") || !summary.contains("thickness_delta")) {
-                    previewText->setPlainText("Preview rejected: wrong or incomplete Copper Layer receipt.");
+                    previewText->setPlainText("Preview rejected: wrong or incomplete Layer receipt.");
                     return false;
                 }
-                const auto exact=[](const QJsonValue &v){
-                    if(v.isNull())return QString("MISSING");
+                const auto exact=[](const QJsonValue &v,const QString &state){
+                    if(v.isNull())return state;
                     const auto r=v.toObject();
                     return r.value("numerator").toString()+"/"+r.value("denominator").toString()+" m";
                 };
-                lines<<("Previous total: "+exact(summary.value("old_total_thickness")));
-                lines<<("Thickness delta: "+exact(summary.value("thickness_delta")));
+                lines<<("Previous total: "+exact(summary.value("old_total_thickness"),summary.value("old_total_state").toString()));
+                lines<<("Thickness delta: "+exact(summary.value("thickness_delta"),summary.value("thickness_delta_state").toString()));
             }
             previewText->setPlainText(lines.join("\n"));
             previewValid=true;

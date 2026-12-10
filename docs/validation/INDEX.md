@@ -22,7 +22,7 @@
 
 ## F_038 Native Stackup Z Reflow
 
-- [Exact downstream Z reconstruction, preview and guarded new-only Save As](f038-native-stackup-z-reflow-qualification.md) — **implementation candidate / qualification pending**
+- [Exact downstream Z reconstruction, preview and guarded new-only Save As](f038-native-stackup-z-reflow-qualification.md) — **implemented scope qualified / original scope PARTIAL**
 
 ## F_003 Native BSI Writer/Reader · 2026-11-15 KST
 
@@ -291,6 +291,9 @@
 
 **목록 집계:** 171개 그룹 분류 + 0개 미분류 = **171개** Markdown 근거 파일 (Stage A/B/C/D/M0/E/M2/PH-08/SEC 각 13+11+32+53+11+13+15+22+1, `README.md` 및 `INDEX.md` 제외). 개별 기록을 일괄 수정하거나 과거 `FAIL`을 변경하지 않았습니다. 신규 보고서는 이 색인에 등록하고, 정식 완료 판정은 [단일 체크리스트](../development-checklist.md)에만 반영합니다. 검증 방법은 [Validation 설명](README.md), 문서 정책은 [문서 표준](../documentation-standards.md)을 참조하십시오.
 
-### F039 Native copper thickness reflow — candidate
+### F039 Native copper thickness reflow — implemented scope qualified
 
-[Qualification ledger](f039-native-copper-layer-thickness-edit-qualification.md). Copper Missing/Assumed thickness only, exact upper-face reflow, preserved XY and layer IDs, new-only Save As. No physical SI or formal U/T promotion. CI and final acceptance pending.
+[Qualification ledger](f039-native-copper-layer-thickness-edit-qualification.md). Copper Missing/Assumed thickness only, exact upper-face reflow, preserved XY and layer IDs, new-only Save As. No physical SI or formal U/T promotion. [Final receipt](https://github.com/july-rust/BoardSI/pull/716#issuecomment-7575692935); original exhaustive scope PARTIAL.
+
+### F040 integrated Stackup qualification — candidate
+[F040 evidence ledger](f040-native-stackup-final-qualification.md). Execution pending.

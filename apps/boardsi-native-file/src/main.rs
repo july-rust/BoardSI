@@ -11,7 +11,7 @@ mod f037_thickness;
 #[cfg(feature = "f0031-qualification")]
 mod f038_fixture;
 mod f038_reflow;
-#[cfg(feature = "f0031-qualification")]
+#[cfg(any(test, feature = "f0031-qualification"))]
 mod f039_fixture;
 
 use boardsi_native::{
