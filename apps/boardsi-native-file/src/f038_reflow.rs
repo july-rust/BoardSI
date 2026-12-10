@@ -489,7 +489,6 @@ mod tests {
         assert!(parse_mm(&(boundary + "0")).is_err());
         let mut board = crate::f039_fixture::fixture();
         let id = crate::f012_inspection::id(&board, &board.stackup.layers[2].meta.id);
-        let before = board.clone();
         let error = apply_reflow(
             &mut board,
             &id,
@@ -500,7 +499,7 @@ mod tests {
         )
         .unwrap_err();
         assert!(error.contains("BSI_F038_RATIONAL_OVERFLOW"));
-        let mut board = before.clone();
+        let mut board = crate::f039_fixture::fixture();
         board.stackup.layers[1].z_m = Property::Assumed {
             value: Rational::new(36, 1_000_000).unwrap(),
             source: board.stackup.layers[2].z_m.source().unwrap().clone(),
@@ -515,7 +514,7 @@ mod tests {
         )
         .unwrap_err();
         assert!(error.contains("BSI_F038_SOURCE_INVALID"));
-        let mut board = before;
+        let mut board = crate::f039_fixture::fixture();
         board.stackup.layers[1].z_m = Property::Missing;
         let error = apply_reflow(
             &mut board,

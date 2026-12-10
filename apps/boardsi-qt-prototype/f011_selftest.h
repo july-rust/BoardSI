@@ -394,6 +394,7 @@ static bool runF038StackupReflowQualification(const QString &nativeBinary,
                                              const QTemporaryDir &dir,
                                              QJsonObject &f038Evidence) {
     PreviewWindow window(QString(),QString(),QString(),QString(),nativeBinary);
+    window.resize(1024,768);
     window.show();
     auto *panel=window.nativePanel();
     auto *toggle=panel->findChild<QPushButton *>("f012InspectorToggle");
@@ -481,7 +482,11 @@ static bool runF038StackupReflowQualification(const QString &nativeBinary,
         rev->setText("A");
         preview->click();
         const auto text=previewText->toPlainText();
-        previewExact=buttons->button(QDialogButtonBox::Ok)->isEnabled() &&
+        const bool compactLayout=dialog->width()<=1024 && dialog->height()<=768 &&
+            dialog->rect().contains(buttons->geometry()) &&
+            dialog->rect().contains(previewText->geometry()) &&
+            buttons->isVisible() && previewText->isVisible();
+        previewExact=compactLayout && buttons->button(QDialogButtonBox::Ok)->isEnabled() &&
             text.contains("1/6250 m") && text.contains("39/200000 m") &&
             text.contains("79/200000 m") && text.contains("43/100000 m") &&
             text.contains("Thickness") && text.contains("ASSUMED") &&

@@ -7,9 +7,11 @@ use boardsi_native::{canonical_semantics_equal, load, save};
 use rusqlite::{types::Value, Connection};
 use sha2::{Digest, Sha256};
 use std::{
+    collections::BTreeSet,
     fs,
+    io::{BufRead, BufReader, Write},
     path::{Path, PathBuf},
-    process::{Command, Output},
+    process::{Command, Output, Stdio},
     time::{SystemTime, UNIX_EPOCH},
 };
 
@@ -350,6 +352,92 @@ fn check_inspection(original: &Path, edited: &Path, layer_count: usize) {
     assert_eq!(layers[0]["meta"]["id"]["source_object"], "L1");
 }
 
+// Exercise the actual indexed session on the reopened, edited file and
+// independently compare full member identities against SQLite relations.
+fn check_indexed_session(path: &Path) {
+    let sql =
+        Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
+    let expected: BTreeSet<(String, String, String)> = sql
+        .prepare("SELECT o.kind,o.source_object,o.part FROM geometry g JOIN objects o ON o.id=g.object_id JOIN nets n ON n.object_id=g.net_id WHERE n.name='F040 signal' UNION ALL SELECT o.kind,o.source_object,o.part FROM pins p JOIN objects o ON o.id=p.object_id JOIN nets n ON n.object_id=p.net_id WHERE n.name='F040 signal'")
+        .unwrap()
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    assert_eq!(expected.len(), 6);
+    drop(sql);
+    let sha = digest(path);
+    let document = "11111111111111111111111111111111";
+    let session = "22222222222222222222222222222222";
+    let generation = "33333333333333333333333333333333";
+    let mut child = Command::new(env!("CARGO_BIN_EXE_boardsi-native-file"))
+        .arg("inspect-session")
+        .arg(path)
+        .args([sha.as_str(), document, session, generation])
+        .env_remove("BOARDSI_ARTWORK_REQUEST")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut input = child.stdin.take().unwrap();
+    let mut output = BufReader::new(child.stdout.take().unwrap());
+    let mut receive = || {
+        let mut line = String::new();
+        assert!(output.read_line(&mut line).unwrap() > 0);
+        assert!(line.len() < 60_000);
+        serde_json::from_str::<serde_json::Value>(&line).unwrap()
+    };
+    let ready = receive();
+    assert_eq!(ready["action"], "ready");
+    assert_eq!(ready["native_loads"], 1);
+    assert_eq!(ready["sha256"], sha);
+    let mut sequence = 0_u128;
+    let mut ask = |category: &str, offset: usize, limit: usize| {
+        sequence += 1;
+        let request = format!("{sequence:032x}");
+        let frame = serde_json::json!({
+            "protocol": "BSI_NATIVE_SESSION_V1", "session": session,
+            "document": document, "generation": generation, "sha256": sha,
+            "request": request, "action": "query", "category": category,
+            "offset": offset, "limit": limit
+        });
+        writeln!(input, "{frame}").unwrap();
+        input.flush().unwrap();
+        let reply = receive();
+        assert_eq!(reply["request"], request);
+        assert_eq!(reply["session"], session);
+        assert_eq!(reply["physical_contact"], "NOT_VERIFIED");
+        reply
+    };
+    let nets = ask("nets", 0, 128);
+    assert_eq!(nets["total"], 1);
+    assert_eq!(nets["rows"][0]["name"], "F040 signal");
+    let mut actual = BTreeSet::new();
+    for index in 0..expected.len() {
+        let page = ask("net-members:0", index, 1);
+        assert_eq!(page["total"], expected.len());
+        let row = &page["rows"][0];
+        assert_eq!(row["basis"], "stored_net");
+        let id = &row["reference"]["id"];
+        let key = (
+            id["kind"].as_str().unwrap().to_owned(),
+            id["source_object"].as_str().unwrap().to_owned(),
+            id["part"].as_str().unwrap().to_owned(),
+        );
+        assert!(actual.insert(key));
+        let detail = ask(
+            row["reference"]["category"].as_str().unwrap(),
+            row["reference"]["index"].as_u64().unwrap() as usize,
+            1,
+        );
+        assert_eq!(detail["rows"][0]["meta"]["id"], *id);
+    }
+    assert_eq!(actual, expected);
+    drop(input);
+    assert!(child.wait().unwrap().success());
+    assert_eq!(digest(path), sha);
+}
+
 fn check_preserved(original: &Path, edited: &Path) {
     for query in [
         "SELECT * FROM objects ORDER BY 1",
@@ -523,6 +611,7 @@ fn f040_multilayer_repeated_worker_roundtrip_with_rich_geometry() {
             history.push((current.clone(), digest(&current)));
         }
         check_inspection(&original, &current, thicknesses.len());
+        check_indexed_session(&current);
         let query = "SELECT z_num_le,z_den_le,thickness_num_le,thickness_den_le FROM layers ORDER BY layer_order";
         assert_eq!(stored_rows(&original, query), stored_rows(&current, query));
     }
@@ -558,6 +647,7 @@ fn f040_reflow_rejects_existing_hardlink_and_symlink_aliases() {
                         .is_symlink());
                     assert_eq!(digest(&symlink), sha);
                     assert_eq!(digest(&original), sha);
+                    eprintln!("F040 WINDOWS SYMLINK VERIFIED: {name}");
                 }
                 Err(error) if matches!(error.raw_os_error(), Some(5 | 1314)) => {
                     eprintln!("F040 WINDOWS SYMLINK NOT VERIFIED: {error}");
