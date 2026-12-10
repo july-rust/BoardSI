@@ -18,3 +18,8 @@ Required PR CI, exact-head Codex, protected merge, exact Main CI and actual Work
 ## Final exact-Main acceptance (2026-12-10 KST)
 
 [Final receipt](https://github.com/july-rust/BoardSI/pull/716#issuecomment-7575692935) supersedes candidate language above. Main 1144746bd5cc2f31d11f87a318251f9c89d4e951; PR 14/14, Main 12/12, Worker 16/16, Qt 4/4, exact-head Codex no findings. **Implemented scope qualified; original exhaustive scope PARTIAL.** Gaps documented in receipt are tracked in [F040](f040-native-stackup-final-qualification.md). Historical candidate failures retained.
+
+
+## F040 Main regression observation (2026-12-10 KST)
+
+On Main commit `3dc3eee30a546a085af459ae17361d3f4d854e33`, the first F004 Windows 2022 attempt failed in `f039_staged_source_mutation_and_target_race_are_rejected` because the expected `BSI_SOURCE_CHANGED` text was absent. The same job was rerun and passed; the test also passed in the prior F039 Main acceptance and the four-OS F040 PR matrix. This first-attempt failure is retained as a non-reproduced CI observation, not silently discarded. [PR #718](https://github.com/july-rust/BoardSI/pull/718) improves the assertion to include actual Worker stdout/stderr if it recurs. No production behavior change.
