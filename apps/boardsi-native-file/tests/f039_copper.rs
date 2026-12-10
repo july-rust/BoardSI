@@ -113,7 +113,15 @@ fn check_reflow(path: &Path) {
     assert!(canonical_semantics_equal(loaded.model(), &expected));
     let sql = Connection::open(path).unwrap();
     for (name, z_state, z_n, z_d, t_state, t_n, t_d) in [
-        ("L1", "Confirmed", 0i128, 1i128, "Confirmed", 7i128, 200000i128),
+        (
+            "L1",
+            "Confirmed",
+            0i128,
+            1i128,
+            "Confirmed",
+            7i128,
+            200000i128,
+        ),
         ("core", "Confirmed", 7, 200000, "Assumed", 1, 10000),
         ("L2", "Assumed", 27, 200000, "Assumed", 7, 200000),
         ("prepreg", "Assumed", 17, 100000, "Confirmed", 1, 5000),

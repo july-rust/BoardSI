@@ -374,8 +374,9 @@ pub(super) fn preview(args: &[OsString], copper: bool) -> Result<Value, String> 
     }
     let (source, digest, identity, thickness, document, revision) =
         request(args, 1, 2, 3, 4, 5, 6)?;
-    let (_board, _drill, rows, total, summary) =
-        load_and_reflow(&source, &digest, &identity, thickness, &document, &revision, copper)?;
+    let (_board, _drill, rows, total, summary) = load_and_reflow(
+        &source, &digest, &identity, thickness, &document, &revision, copper,
+    )?;
     #[cfg(feature = "f0031-qualification")]
     if let Ok(raw_delay) = std::env::var("BOARDSI_F038_PREVIEW_DELAY_MS") {
         let delay = raw_delay
@@ -412,8 +413,9 @@ pub(super) fn run(args: &[OsString], copper: bool) -> Result<Value, String> {
     let target = arg_path(args, 2)?;
     let (source, digest, identity, thickness, document, revision) =
         request(args, 1, 3, 4, 5, 6, 7)?;
-    let (board, drill_evidence, rows, total, summary) =
-        load_and_reflow(&source, &digest, &identity, thickness, &document, &revision, copper)?;
+    let (board, drill_evidence, rows, total, summary) = load_and_reflow(
+        &source, &digest, &identity, thickness, &document, &revision, copper,
+    )?;
     save_new_with_drill_evidence_guarded(&target, &board, drill_evidence.as_ref(), || {
         if file_sha256(&source).ok().as_deref() != Some(digest.as_str()) {
             return Err(NativeError::SourceChanged);
