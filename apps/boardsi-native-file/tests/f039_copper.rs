@@ -356,8 +356,10 @@ fn f039_staged_source_mutation_and_target_race_are_rejected() {
         }
         if mutate_source {
             let mut board = f039_fixture::fixture();
+            // Change provenance without changing the contiguous stackup.
+            // The replacement must itself be a valid Native board.
             board.stackup.layers[2].thickness_m = Property::Assumed {
-                value: Rational::new(1, 10000).unwrap(),
+                value: Rational::new(18, 1_000_000).unwrap(),
                 source: source(),
             };
             let replacement = dir.join("replacement.bsi");

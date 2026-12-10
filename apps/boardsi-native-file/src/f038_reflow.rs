@@ -303,6 +303,14 @@ fn apply_reflow(
     Ok((rows, total_thickness, summary))
 }
 
+type ReflowResult = (
+    BoardModel,
+    Option<boardsi_native::GerberDrillEvidence>,
+    Vec<Value>,
+    Rational,
+    Value,
+);
+
 fn load_and_reflow(
     source: &std::path::Path,
     digest: &str,
@@ -311,16 +319,7 @@ fn load_and_reflow(
     document: &str,
     revision: &str,
     copper: bool,
-) -> Result<
-    (
-        BoardModel,
-        Option<boardsi_native::GerberDrillEvidence>,
-        Vec<Value>,
-        Rational,
-        Value,
-    ),
-    String,
-> {
+) -> Result<ReflowResult, String> {
     if file_sha256(source)? != digest {
         return Err(fail("BSI_SOURCE_CHANGED"));
     }
