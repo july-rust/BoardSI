@@ -372,7 +372,12 @@ fn f039_staged_source_mutation_and_target_race_are_rejected() {
         let output = worker.wait_with_output().unwrap();
         assert!(!output.status.success());
         if mutate_source {
-            assert!(String::from_utf8_lossy(&output.stderr).contains("BSI_SOURCE_CHANGED"));
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            assert!(
+                stderr.contains("BSI_SOURCE_CHANGED"),
+                "expected BSI_SOURCE_CHANGED; stdout={:?}; stderr={stderr}",
+                String::from_utf8_lossy(&output.stdout)
+            );
             assert!(!target.exists());
             assert_ne!(digest(&original), sha);
             assert!(load(&original).is_ok());
