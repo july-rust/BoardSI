@@ -467,6 +467,21 @@ mod tests {
         )
         .unwrap_err();
         assert!(error.contains("BSI_F038_RATIONAL_OVERFLOW"));
+        let mut board = before.clone();
+        board.stackup.layers[1].z_m = Property::Assumed {
+            value: Rational::new(36, 1_000_000).unwrap(),
+            source: board.stackup.layers[2].z_m.source().unwrap().clone(),
+        };
+        let error = apply_reflow(
+            &mut board,
+            &id,
+            Rational::new(35, 1_000_000).unwrap(),
+            "F040",
+            "A",
+            true,
+        )
+        .unwrap_err();
+        assert!(error.contains("BSI_F038_SOURCE_INVALID"));
         let mut board = before;
         board.stackup.layers[1].z_m = Property::Missing;
         let error = apply_reflow(

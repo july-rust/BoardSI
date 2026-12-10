@@ -320,6 +320,35 @@ fn stored_rows(path: &Path, query: &str) -> Vec<Vec<Value>> {
     rows.collect::<rusqlite::Result<Vec<_>>>().unwrap()
 }
 
+fn inspect(path: &Path, category: &str) -> serde_json::Value {
+    let output = Command::new(env!("CARGO_BIN_EXE_boardsi-native-file"))
+        .arg("inspect")
+        .arg(path)
+        .arg(digest(path))
+        .args(["0123456789abcdef0123456789abcdef", category, "0", "128"])
+        .env_remove("BOARDSI_ARTWORK_REQUEST")
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let receipt: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    receipt["rows"].clone()
+}
+
+fn check_inspection(original: &Path, edited: &Path, layer_count: usize) {
+    for category in ["nets", "traces", "arcs", "areas", "pads", "vias", "drills"] {
+        let rows = inspect(original, category);
+        assert!(!rows.as_array().unwrap().is_empty(), "{category}");
+        assert_eq!(rows, inspect(edited, category), "{category}");
+    }
+    let layers = inspect(edited, "layers");
+    assert_eq!(layers.as_array().unwrap().len(), layer_count);
+    assert_eq!(layers[0]["meta"]["id"]["source_object"], "L1");
+}
+
 fn check_preserved(original: &Path, edited: &Path) {
     for query in [
         "SELECT * FROM objects ORDER BY 1",
@@ -437,11 +466,16 @@ fn f040_multilayer_repeated_worker_roundtrip_with_rich_geometry() {
         for (step, (index, input, um)) in [
             (1, "0.125", 125),
             (2, "0.018", 18),
+            (copper_count - 1, "0.110", 110),
             (last - 1, "0.075", 75),
             (0, "0.070", 70),
             (last, "0.018", 18),
             (2, "0.035", 35),
             (1, "0.100", 100),
+            (copper_count - 1, "0.100", 100),
+            (last - 1, "0.100", 100),
+            (0, "0.035", 35),
+            (last, "0.035", 35),
         ]
         .into_iter()
         .enumerate()
@@ -480,6 +514,9 @@ fn f040_multilayer_repeated_worker_roundtrip_with_rich_geometry() {
             current = target;
             history.push((current.clone(), digest(&current)));
         }
+        check_inspection(&original, &current, thicknesses.len());
+        let query = "SELECT z_num_le,z_den_le,thickness_num_le,thickness_den_le FROM layers ORDER BY layer_order";
+        assert_eq!(stored_rows(&original, query), stored_rows(&current, query));
     }
     fs::remove_dir_all(dir).unwrap();
 }
@@ -501,6 +538,25 @@ fn f040_reflow_rejects_existing_hardlink_and_symlink_aliases() {
         assert!(!worker(action, &original, &hard, &args).status.success());
         assert_eq!(digest(&hard), sha);
         assert_eq!(digest(&original), sha);
+        #[cfg(windows)]
+        {
+            let symlink = dir.join(format!("{name}-symlink.bsi"));
+            match std::os::windows::fs::symlink_file(&original, &symlink) {
+                Ok(()) => {
+                    assert!(!worker(action, &original, &symlink, &args).status.success());
+                    assert!(fs::symlink_metadata(&symlink)
+                        .unwrap()
+                        .file_type()
+                        .is_symlink());
+                    assert_eq!(digest(&symlink), sha);
+                    assert_eq!(digest(&original), sha);
+                }
+                Err(error) if matches!(error.raw_os_error(), Some(5 | 1314)) => {
+                    eprintln!("F040 WINDOWS SYMLINK NOT VERIFIED: {error}");
+                }
+                Err(error) => panic!("F040 symlink fixture failed: {error}"),
+            }
+        }
         #[cfg(unix)]
         {
             let symlink = dir.join(format!("{name}-symlink.bsi"));

@@ -8,9 +8,9 @@ F038 and F039 are merged and qualified in their implemented scope; original exha
 
 - F040-01/02: `f040_multilayer_repeated_worker_roundtrip_with_rich_geometry` — 4/6/8 copper layers (7/11/15 Canonical layers), F036 Material followed by F038/F039 repeated new-only saves, integer micrometre independent oracle.
 - F040-03/05: same test — populated trace, arc, area, padstack, pad, via, plated drill, outline, pins, net; Canonical comparison and independent raw SQLite/BSIG rows, full layer property-source fields.
-- F040-04: existing F038/F039 tests; F040 decimal boundary/overflow/upstream missing and hardlink/Unix symlink tests. Windows symlink execution not asserted. Explicit upstream discontinuity, Windows symlink and recognized Gerber drill-evidence extension qualification remain to be reconciled.
+- F040-04: existing F038/F039 tests; F040 decimal boundary/overflow/upstream missing/discontinuity and hardlink/symlink tests. Windows symlink privilege denial is explicitly NOT VERIFIED. Recognized Gerber drill-evidence extension qualification remains to be reconciled.
 - F040-06: existing F038/F039 real Qt harness extended for exact dielectric previous total, delta, property states and thickness. Actual platform execution pending; 1024x768 verification pending.
-- F040-07: stored net and geometry preservation tested by candidate; direct Native inspection readiness still pending.
+- F040-07: candidate direct F012 Native inspection compares populated net, trace, arc, area, pad, via, drill rows and layer identity after final reopen; indexed F013 member/session path still to be reconciled.
 - F040-08 through F040-12: existing required CI, exact-head independent review, protected merge, exact-main evidence and scope reconciliation pending.
 
 No schema, physical SI, U/T promotion, reference assignment or solver change. No unexecuted test is PASS. Historical failures remain in prior ledgers and PR records.
