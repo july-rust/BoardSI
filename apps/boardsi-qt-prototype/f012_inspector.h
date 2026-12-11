@@ -123,6 +123,7 @@ class F012Inspector final : public QWidget {
     QJsonObject cancelledSearchReceiptForTest_;
 #endif
     QString publishedCategory_;
+    quint64 referenceSelectionRevision_=0;
     void clearMemberReturn() {
         memberReturn_=MemberReturn{};
         returningMember_=false;memberDetailAccepted_=false;
@@ -466,6 +467,7 @@ class F012Inspector final : public QWidget {
         details_->setUpdatesEnabled(true);fields_->setUpdatesEnabled(true);
     }
     void clearDetails() {
+        ++referenceSelectionRevision_;
         memberPageTotal_=-1;searchPageTotal_=-1;
         publishedMemberRefs_=QJsonArray();publishedCategory_.clear();
         navigationStatus_->clear();
@@ -569,7 +571,12 @@ class F012Inspector final : public QWidget {
                                 QString::number(ref.value("index").toInt(-1)));
                 item->setText(1,ref.value("id").toObject().value("source_object").toString());
             }
-            if(category_=="net-search")publishedMemberRefs_.append(row.value("reference").toObject());
+            if(category_=="net-search" || category_=="reference-nets") {
+                publishedMemberRefs_.append(row.value("reference").toObject());
+                item->setData(0,Qt::UserRole+2,QVariant::fromValue(row));
+                if(row.value("reference_assigned").toBool())
+                    item->setText(1,row.value("name").toString()+" / Assigned");
+            }
             if(row.value("reference").isObject())
                 item->setData(0,Qt::UserRole,QVariant::fromValue(row.value("reference").toObject()));
             if(category_=="materials" || category_=="layers")
@@ -645,6 +652,7 @@ class F012Inspector final : public QWidget {
 #endif
     }
     void searchInputsChanged() {
+        ++referenceSelectionRevision_;
         // A draft edit never clears a completed visual checkpoint. An unfinished
         // publication, however, must not install rows for an obsolete draft.
         // Signals report actual value changes. Keep the invalidation sticky
@@ -716,6 +724,7 @@ class F012Inspector final : public QWidget {
         clearHighlight_->setEnabled(searchable && (highlightCommitted_ || !highlightRequest_.isEmpty() || !pendingHighlight_.isEmpty()));
     }
     void invalidate() {
+        ++referenceSelectionRevision_;
         inFlightSearchTotal_=-1;inFlightMemberTotal_=-1;
 #ifdef BOARDSI_RUNTIME_TEST
         cancelledSearchTotalFaultForTest_=false;cancelledMemberTotalFaultForTest_=false;
@@ -930,6 +939,7 @@ class F012Inspector final : public QWidget {
         }
     }
     void startPage(int offset,const QJsonObject &selection=QJsonObject()) {
+        ++referenceSelectionRevision_;
         if(path_.isEmpty() || changed_ || suspended_ || completing_ || stopping_)return;
 #ifdef BOARDSI_RUNTIME_TEST
         f032Mark("request_begin");
@@ -1076,6 +1086,25 @@ class F012Inspector final : public QWidget {
                     failSession("FAILED / invalid Net Search page reference");return;
                 }
                 indices.append(index);ids.append(id);lastName=nameBytes;lastIndex=index;
+            }
+        }
+        if(category_=="reference-nets") {
+            QList<QJsonObject> identities;
+            QList<int> indices;
+            for(const auto &value:rows.toArray()) {
+                const auto row=value.toObject(),ref=row.value("reference").toObject(),id=ref.value("id").toObject();
+                const int index=ref.value("index").toInt(-1);
+                if(!value.isObject() || !row.value("name").isString() ||
+                   !row.value("reference_assigned").isBool() || !row.value("reference_assigned").toBool() ||
+                   !row.value("document").isString() || row.value("document").toString().trimmed().isEmpty() ||
+                   !row.value("revision").isString() || row.value("revision").toString().trimmed().isEmpty() ||
+                   row.value("physical_contact")!="NOT_VERIFIED" || ref.value("category")!="nets" ||
+                   index<0 || id.value("kind")!="Net" || id.value("source_index").toInt(-1)<0 ||
+                   !id.value("source_object").isString() || !id.value("part").isString() ||
+                   identities.contains(id) || indices.contains(index)) {
+                    failSession("FAILED / invalid Reference Net page");return;
+                }
+                identities.append(id);indices.append(index);
             }
         }
         if(highlightRequest_.isEmpty())for(const auto &row:rows.toArray()) {
@@ -1379,7 +1408,7 @@ public:
                                       "drill-history:","padstack-history:","component-history:","pin-history:","outline-history:",
                                       "area-segments:","outline-segments:","area-cutouts:","outline-cutouts:",
                                       "area-cutout-segments::","outline-cutout-segments::","custom-pad-segments::",
-                                      "net-members:","layer-members:","net-search"};
+                                      "net-members:","layer-members:","net-search","reference-nets"};
         for(const auto &category:categories)categoryBox_->addItem(category,category);
         query_=new QPushButton("Inspect / First page",this);
         query_->setObjectName("f012InspectionQuery");
@@ -1499,6 +1528,7 @@ public:
         layout->addLayout(searchBar);
         layout->addLayout(highlightBar);layout->addWidget(highlightStatus_);
         connect(fields_,&QTreeWidget::currentItemChanged,this,[this]{
+            ++referenceSelectionRevision_;
             const auto ref=selectedNet();
             // A different search row invalidates the old visual target. Object
             // picking outside the search category remains independent.
@@ -1740,6 +1770,30 @@ public:
         revealMember_=std::move(reveal);refreshMemberNavigation();
     }
     void refreshMemberLayerNavigation() {refreshMemberNavigation();}
+    // Only a current published search/assignment row can authorize a reference edit.
+    QString referenceSelectionToken() const {
+        return document_+":"+session_+":"+generation_+":"+QString::number(referenceSelectionRevision_);
+    }
+    QJsonObject selectedReferenceRow() const {
+        if(!ready_ || changed_ || suspended_ || stopping_ || completing_ || publishing_ ||
+           path_.isEmpty() || !worker_ || worker_->state()!=QProcess::Running ||
+           !pendingSelection_.isEmpty() || !pendingSearchText_.isEmpty() ||
+           !selection_.isEmpty() || publishedCategory_!=category_)return {};
+        if(category_=="net-search") {
+            if(!searchPageReady() || selectedNet().isEmpty())return {};
+        } else if(category_!="reference-nets" || categoryBox_->currentData()!="reference-nets")return {};
+        auto *item=fields_->currentItem();
+        if(!item)return {};
+        const int index=fields_->indexOfTopLevelItem(item);
+        if(index<0 || index>=publishedMemberRefs_.size())return {};
+        const auto row=item->data(0,Qt::UserRole+2).value<QJsonObject>();
+        const auto ref=row.value("reference").toObject();
+        if(ref!=publishedMemberRefs_.at(index).toObject() ||
+           ref!=item->data(0,Qt::UserRole).value<QJsonObject>() ||
+           ref.value("category")!="nets" || ref.value("id").toObject().value("kind")!="Net" ||
+           !row.value("reference_assigned").isBool())return {};
+        return row;
+    }
     // Only an accepted, current Material page can authorize an edit.
     QString materialSelectionToken() const {
         return document_+":"+session_+":"+generation_;

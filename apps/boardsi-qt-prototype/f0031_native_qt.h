@@ -451,8 +451,10 @@ class F0031NativePanel final : public QWidget {
     F012Inspector *inspector_=nullptr;
     QPushButton *inspectToggle_=nullptr;
     QPushButton *materialEdit_=nullptr, *thicknessEdit_=nullptr, *reflowEdit_=nullptr;
+    QPushButton *referenceEdit_=nullptr;
+    QString expectedReferenceOperation_;
 #ifdef BOARDSI_RUNTIME_TEST
-    QString materialTargetForTest_, thicknessTargetForTest_, reflowTargetForTest_;
+    QString materialTargetForTest_, thicknessTargetForTest_, reflowTargetForTest_, referenceTargetForTest_;
 #endif
     QMetaObject::Connection inspectorPicking_;
     bool navigatingNetLayer_=false;
@@ -485,6 +487,7 @@ class F0031NativePanel final : public QWidget {
         if(materialEdit_)materialEdit_->setEnabled(!running_ && !readOnly_ && !loaded_.isEmpty());
         if(thicknessEdit_)thicknessEdit_->setEnabled(!running_ && !readOnly_ && !loaded_.isEmpty());
         if(reflowEdit_)reflowEdit_->setEnabled(!running_ && !readOnly_ && !loaded_.isEmpty());
+        if(referenceEdit_)referenceEdit_->setEnabled(!running_ && !readOnly_ && !loaded_.isEmpty());
         if(inspector_) {
             const bool resumed=inspectorSuspended_ && !running_;
             inspectorSuspended_=running_;
@@ -1020,6 +1023,16 @@ class F0031NativePanel final : public QWidget {
                 return;
             }
         }
+        if(operation_=="save-reference-net" &&
+           (receipt.value("reference_operation")!=expectedReferenceOperation_ ||
+            !receipt.value("reference_changed").isBool() || !receipt.value("reference_changed").toBool() ||
+            receipt.value("reference_physical_validation")!="NOT_RUN" ||
+            !receipt.value("reference_net_count").isDouble() ||
+            receipt.value("reference_net_count").toInt(-1)<0 ||
+            receipt.value("reference_net_count").toInt(-1)>4096 ||
+            receipt.value("reference_net_count").toDouble()!=receipt.value("reference_net_count").toInt(-1))) {
+            state("FAILED / Reference Net save receipt mismatch");return;
+        }
         if(operation_=="save-odb" &&
            (receipt.value("source_format").toString()!="ODB_SOURCE_SUBSET" ||
             receipt.value("source_manifest_sha256").toString()!=expectedSourceManifest_)) {
@@ -1234,7 +1247,10 @@ class F0031NativePanel final : public QWidget {
         summary_->setPlainText(
             "NATIVE .bsi / SQLite v1 / STRUCTURALLY LOADED\n"
             "Source: "+loaded_+"\n"+
-            counts.join("\n")+"\n\n"+
+            counts.join("\n")+"\n"+
+            QString("Reference Nets: %1 (user selections, physical suitability NOT_VERIFIED)\n\n")
+                .arg(receipt.value("reference_net_count").toInt(-1)<0?QString("unavailable"):
+                     QString::number(receipt.value("reference_net_count").toInt()))+
             (readOnly_ ? "READ ONLY (unpreservable optional extension or evidence)\n" :
                          "Editable native snapshot; Save As requires revalidation\n")+
             "Canonical data is stored exactly in Rust.\n"+
@@ -1349,6 +1365,12 @@ public:
         reflowEdit_->setToolTip("Select a copper or dielectric Layer in a complete Layers page. Exact downstream Z reflow is previewed and saved to a new .bsi file.");
         layout->addWidget(reflowEdit_);
         connect(reflowEdit_,&QPushButton::clicked,this,[this]{editThicknessReflow();});
+        referenceEdit_=new QPushButton("Assign / Remove Reference Net (Save As)",this);
+        referenceEdit_->setObjectName("f041ReferenceEdit");
+        referenceEdit_->setEnabled(false);
+        referenceEdit_->setToolTip("Select a current Net Search row or reference-nets inspector row. Physical reference suitability is unverified.");
+        layout->addWidget(referenceEdit_);
+        connect(referenceEdit_,&QPushButton::clicked,this,[this]{editReferenceNet();});
         connect(inspectToggle_,&QPushButton::toggled,inspector_,&QWidget::setVisible);
         connect(inspectToggle_,&QPushButton::toggled,this,[this](bool visible){
             if(!visible)inspector_->cancelSelection();
@@ -1400,6 +1422,7 @@ public:
     void setMaterialTargetForTest(const QString &path) {materialTargetForTest_=path;}
     void setThicknessTargetForTest(const QString &path) {thicknessTargetForTest_=path;}
     void setReflowTargetForTest(const QString &path) {reflowTargetForTest_=path;}
+    void setReferenceTargetForTest(const QString &path) {referenceTargetForTest_=path;}
     void holdRenderForTest(bool hold) {if(!running_)holdRenderForTest_=hold;}
     qsizetype stagedCountForTest() const {return stagedScene_?renderIndex_:0;}
     qsizetype highlightStagedCountForTest() const {return highlightStaged_.size();}
@@ -1490,6 +1513,77 @@ public:
             expectedDrillSha_=QString::fromLatin1(drillSha);
         }
         return started;
+    }
+    void editReferenceNet() {
+        if(running_ || readOnly_ || loaded_.isEmpty())return;
+        const auto row=inspector_->selectedReferenceRow();
+        if(row.isEmpty()) {
+            state("Select a current Net Search or reference-nets row in the Native Inspector");
+            return;
+        }
+        const auto path=loaded_, digest=acceptedDigest_;
+        const auto token=inspector_->referenceSelectionToken();
+        const bool remove=row.value("reference_assigned").toBool();
+        const QString mode=remove?"remove":"assign";
+        const auto stillCurrent=[&] {
+            return !running_ && !readOnly_ && loaded_==path && acceptedDigest_==digest &&
+                inspector_->referenceSelectionToken()==token && inspector_->selectedReferenceRow()==row;
+        };
+        QDialog dialog(this);
+        dialog.setObjectName("f041ReferenceDialog");
+        dialog.setWindowTitle(remove?"Remove Reference Net / Save As":"Assign Reference Net / Save As");
+        auto *form=new QFormLayout(&dialog);
+        auto *name=new QLabel(row.value("name").toString(),&dialog);
+        name->setTextFormat(Qt::PlainText);name->setWordWrap(true);
+        form->addRow("Net",name);
+        const auto id=row.value("reference").toObject().value("id").toObject();
+        auto *identity=new QLabel(QString::fromUtf8(QJsonDocument(id).toJson(QJsonDocument::Compact)),&dialog);
+        identity->setTextFormat(Qt::PlainText);identity->setWordWrap(true);
+        identity->setMaximumWidth(450);
+        form->addRow("Exact Net identity",identity);
+        auto *document=new QLineEdit(&dialog), *revision=new QLineEdit(&dialog);
+        document->setObjectName("f041ReferenceDocument");revision->setObjectName("f041ReferenceRevision");
+        document->setMaxLength(512);revision->setMaxLength(512);
+        if(!remove) {
+            form->addRow("Assignment document",document);
+            form->addRow("Assignment revision",revision);
+        } else {document->hide();revision->hide();}
+        auto *note=new QLabel("User selection only. Physical reference suitability is NOT_VERIFIED. The original file is retained.",&dialog);
+        note->setWordWrap(true);form->addRow(note);
+        auto *buttons=new QDialogButtonBox(QDialogButtonBox::Ok|QDialogButtonBox::Cancel,&dialog);
+        connect(buttons,&QDialogButtonBox::accepted,&dialog,&QDialog::accept);
+        connect(buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
+        form->addRow(buttons);
+        if(dialog.exec()!=QDialog::Accepted || !stillCurrent())return;
+        QString target;
+#ifdef BOARDSI_RUNTIME_TEST
+        if(!referenceTargetForTest_.isEmpty()) {
+            target=referenceTargetForTest_;referenceTargetForTest_.clear();
+        } else
+#endif
+        target=QFileDialog::getSaveFileName(this,"Save Reference Net change as new Native file",QString(),"BoardSI (*.bsi)");
+        if(target.isEmpty() || !stillCurrent())return;
+        if(!target.endsWith(".bsi"))target+=".bsi";
+        saveSelectedReferenceAs(target,mode,document->text().trimmed(),revision->text().trimmed());
+    }
+    bool saveSelectedReferenceAs(const QString &target,const QString &mode,
+                                 const QString &document,const QString &revision) {
+        if(running_ || readOnly_ || loaded_.isEmpty() || target.isEmpty() ||
+           (mode!="assign" && mode!="remove"))return false;
+        const auto row=inspector_->selectedReferenceRow();
+        if(row.isEmpty() || (mode=="assign")==row.value("reference_assigned").toBool())return false;
+        if(QFileInfo::exists(target)) {
+            state("FAILED / F041 destination must be a new .bsi file");return false;
+        }
+        if((mode=="assign" && (document.trimmed().isEmpty() || revision.trimmed().isEmpty() ||
+                               document.toUtf8().size()>512 || revision.toUtf8().size()>512)) ||
+           (mode=="remove" && (!document.isEmpty() || !revision.isEmpty()))) {
+            state("Invalid Reference Net assignment provenance");return false;
+        }
+        expectedReferenceOperation_=mode;
+        return begin("save-reference-net",target,{"save-reference-net",loaded_,target,acceptedDigest_,
+            QString::fromUtf8(QJsonDocument(row.value("reference").toObject()).toJson(QJsonDocument::Compact)),
+            mode,document,revision});
     }
     void editMaterial() {
         if(running_ || readOnly_ || loaded_.isEmpty())return;

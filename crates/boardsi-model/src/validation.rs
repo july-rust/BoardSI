@@ -402,6 +402,14 @@ impl BoardModel {
     /// Missing properties are reported separately. No polygon containment/topology proof.
     pub fn validate(&self) -> ValidationReport {
         let mut report = ValidationReport::default();
+        if self.reference_assignments.validate(self).is_err() {
+            report.add(
+                Severity::Error,
+                ModelError::InvalidReference,
+                None,
+                "invalid user reference assignment",
+            );
+        }
         let mut source_ids = BTreeSet::new();
         for source in &self.sources {
             if !source_ids.insert(&source.id) {

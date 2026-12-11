@@ -4,6 +4,7 @@ mod area_contact_circle;
 mod coordinates;
 mod fabrication;
 mod identity;
+mod reference_assignment;
 mod source_layer_via;
 mod stackup_configuration;
 mod validation;
@@ -11,6 +12,7 @@ pub use area_contact::*;
 pub use coordinates::*;
 pub use fabrication::*;
 pub use identity::*;
+pub use reference_assignment::*;
 pub use source_layer_via::*;
 pub use stackup_configuration::*;
 pub use validation::*;
@@ -340,6 +342,8 @@ pub struct BoardModel {
     pub stackup: Stackup,
     pub materials: Vec<Material>,
     pub nets: Vec<Net>,
+    /// Explicit user reference selections, independent of imported NetRole.
+    pub reference_assignments: ReferenceAssignments,
     pub components: Vec<Component>,
     pub pins: Vec<Pin>,
     pub traces: Vec<Trace>,
@@ -364,6 +368,7 @@ impl BoardModel {
             stackup: Stackup::default(),
             materials: Vec::new(),
             nets: Vec::new(),
+            reference_assignments: ReferenceAssignments::default(),
             components: Vec::new(),
             pins: Vec::new(),
             traces: Vec::new(),

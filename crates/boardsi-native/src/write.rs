@@ -427,6 +427,14 @@ pub(crate) fn write_board(tx: &Transaction<'_>, board: &BoardModel, uuid: &str) 
     )?;
     let sources = sources(tx, board)?;
     let ids = objects(tx, board, &sources)?;
+    if !board.reference_assignments.is_empty() {
+        use crate::reference_evidence::{encode, NAME, VERSION};
+        let payload = encode(board, &ids)?;
+        tx.execute(
+            "INSERT INTO extensions(extension_name,extension_version,required,payload) VALUES(?,?,1,?)",
+            params![NAME, VERSION, payload],
+        )?;
+    }
     for x in &board.frames {
         let id = id_of(&ids, &x.meta.id)?;
         let (mode, q, r, mirror) = sql_orientation(&x.orientation)?;
