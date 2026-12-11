@@ -485,6 +485,52 @@ pub(super) fn query_loaded(
                    "conductivity_s_per_m": prop(&m.conductivity_s_per_m, |v| json!(v)),
                    "valid_band_hz": prop(&m.valid_band, |v| json!([v.min_hz, v.max_hz]))})
         }),
+        "signal-definitions" => {
+            let records: Vec<_> = b.signal_definitions.iter().collect();
+            // The persistent session uses its existing indexed ObjectId positions.
+            // A one-shot inspection builds an index once rather than scanning per Net.
+            let fallback = positions.is_none().then(|| {
+                b.nets
+                    .iter()
+                    .enumerate()
+                    .map(|(index, net)| (&net.meta.id, index))
+                    .collect::<std::collections::BTreeMap<_, _>>()
+            });
+            let mut rows = Vec::with_capacity(records.len());
+            for record in records {
+                let mut refs = Vec::new();
+                for id in record.nets.iter() {
+                    let index = match positions {
+                        Some(map) => map
+                            .get(id)
+                            .and_then(|(category, index)| (*category == "nets").then_some(*index)),
+                        None => fallback.as_ref().and_then(|map| map.get(id).copied()),
+                    }
+                    .ok_or("BSI_F042_IDENTITY")?;
+                    let net = b.nets.get(index).ok_or("BSI_F042_IDENTITY")?;
+                    if net.meta.id != *id {
+                        return Err("BSI_F042_IDENTITY".into());
+                    }
+                    refs.push((index, net));
+                }
+                rows.push((record, refs));
+            }
+            bounded_page(&rows, offset, limit, |(record, refs)| {
+                let nets: Vec<_> = refs
+                    .iter()
+                    .map(|(index, net)| {
+                        json!({"name": net.name,
+                               "reference": artwork_ref(b, "nets", *index, &net.meta.id)})
+                    })
+                    .collect();
+                json!({"definition_id": record.id.to_string(),
+                       "type": if nets.len() == 1 { "Single" } else { "Differential" },
+                       "nets": nets,
+                       "definition_status": "VALID",
+                       "port_configuration": "NOT_CONFIGURED",
+                       "physical_si": "NOT_RUN"})
+            })
+        }
         "reference-nets" => {
             let records: Vec<_> = b.reference_assignments.iter().collect();
             let mut rows = Vec::with_capacity(records.len());
