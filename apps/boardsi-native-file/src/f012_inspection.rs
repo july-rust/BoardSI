@@ -490,9 +490,9 @@ pub(super) fn query_loaded(
             let mut rows = Vec::with_capacity(records.len());
             for record in records {
                 let index = match positions {
-                    Some(map) => map.get(&record.net_id).and_then(|(category, index)| {
-                        (*category == "nets").then_some(*index)
-                    }),
+                    Some(map) => map
+                        .get(&record.net_id)
+                        .and_then(|(category, index)| (*category == "nets").then_some(*index)),
                     None => b.nets.iter().position(|net| net.meta.id == record.net_id),
                 }
                 .ok_or("BSI_F041_IDENTITY")?;
