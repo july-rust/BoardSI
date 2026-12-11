@@ -455,12 +455,16 @@ fn f041_reject_malformed_required_extension_without_publication() {
         drop(sql);
         assert!(load(&broken).is_err(), "malformed case {index}");
         let broken_sha = sha(&broken);
-        assert!(!edit(&broken, &rejected, &broken_sha, &a, ["remove", "", ""])
-            .status
-            .success());
-        assert!(!edit(&broken, &original, &broken_sha, &a, ["remove", "", ""])
-            .status
-            .success());
+        assert!(
+            !edit(&broken, &rejected, &broken_sha, &a, ["remove", "", ""])
+                .status
+                .success()
+        );
+        assert!(
+            !edit(&broken, &original, &broken_sha, &a, ["remove", "", ""])
+                .status
+                .success()
+        );
         assert!(!rejected.exists());
         assert_eq!(sha(&broken), broken_sha);
         assert_eq!(sha(&original), original_sha);
@@ -476,15 +480,11 @@ fn f041_reject_malformed_required_extension_without_publication() {
         .unwrap();
         drop(sql);
         assert!(load(&broken).is_err());
-        assert!(!edit(
-            &broken,
-            &rejected,
-            &sha(&broken),
-            &a,
-            ["remove", "", ""]
-        )
-        .status
-        .success());
+        assert!(
+            !edit(&broken, &rejected, &sha(&broken), &a, ["remove", "", ""])
+                .status
+                .success()
+        );
         assert!(!rejected.exists());
         assert_eq!(sha(&original), original_sha);
         assert_eq!(sha(&second), second_sha);
