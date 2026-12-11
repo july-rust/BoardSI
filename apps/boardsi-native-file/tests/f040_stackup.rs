@@ -410,7 +410,7 @@ fn check_indexed_session(path: &Path) {
         reply
     };
     let nets = ask("nets", 0, 128);
-    assert_eq!(nets["total"], 1);
+    assert_eq!(nets["total"], 3);
     assert_eq!(nets["rows"][0]["name"], "F040 signal");
     let mut actual = BTreeSet::new();
     for index in 0..expected.len() {
@@ -533,6 +533,24 @@ fn f040_multilayer_repeated_worker_roundtrip_with_rich_geometry() {
         };
         expected.reference_assignments =
             ReferenceAssignments::from_records(&expected, [reference]).unwrap();
+        let template = expected.nets[0].clone();
+        for name in ["NET2", "NET3"] {
+            let mut net = template.clone();
+            net.meta.id.source_object = name.into();
+            net.name = name.into();
+            expected.nets.push(net);
+        }
+        expected.signal_definitions = SignalDefinitions::from_records(
+            &expected,
+            [SignalDefinition {
+                id: 1,
+                nets: SignalNets::Differential {
+                    positive: expected.nets[1].meta.id.clone(),
+                    negative: expected.nets[2].meta.id.clone(),
+                },
+            }],
+        )
+        .unwrap();
         let original = dir.join(format!("{copper_count}-original.bsi"));
         save(&original, &expected).unwrap();
         let mut current = original.clone();
@@ -622,6 +640,33 @@ fn f040_multilayer_repeated_worker_roundtrip_with_rich_geometry() {
         check_indexed_session(&current);
         let query = "SELECT z_num_le,z_den_le,thickness_num_le,thickness_den_le FROM layers ORDER BY layer_order";
         assert_eq!(stored_rows(&original, query), stored_rows(&current, query));
+        let swapped = dir.join(format!("{copper_count}-signal-swap.bsi"));
+        require_success(worker(
+            "save-signal-definition",
+            &current,
+            &swapped,
+            &[r#"{"operation":"swap","definition_id":"1"}"#],
+        ));
+        expected.signal_definitions = SignalDefinitions::from_records(
+            &expected,
+            [SignalDefinition {
+                id: 1,
+                nets: SignalNets::Differential {
+                    positive: expected.nets[2].meta.id.clone(),
+                    negative: expected.nets[1].meta.id.clone(),
+                },
+            }],
+        )
+        .unwrap();
+        check_oracle(&swapped, &expected, &thicknesses);
+        for category in ["nets", "traces", "arcs", "areas", "pads", "vias", "reference-nets"] {
+            assert_eq!(inspect(&current, category), inspect(&swapped, category));
+        }
+        let geometry = "SELECT * FROM geometry ORDER BY 1";
+        assert_eq!(stored_rows(&current, geometry), stored_rows(&swapped, geometry));
+        for (path, sha) in &history {
+            assert_eq!(digest(path), *sha);
+        }
     }
     fs::remove_dir_all(dir).unwrap();
 }
