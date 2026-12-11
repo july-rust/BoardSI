@@ -13,6 +13,7 @@ mod f038_fixture;
 mod f038_reflow;
 #[cfg(any(test, feature = "f0031-qualification"))]
 mod f039_fixture;
+mod f041_reference;
 
 use boardsi_native::{
     canonical_semantics_equal, load, migrate_to_current, recover_owned_staging, save, save_guarded,
@@ -445,6 +446,7 @@ fn receipt_loaded(
         "vias": b.vias.len(), "drills": b.drills.len(),
         "layers": b.stackup.layers.len(), "nets": b.nets.len(),
         "sources": b.sources.len(),
+        "reference_net_count": b.reference_assignments.iter().count(),
         "geometry_only": true, "physical_si": "NOT_RUN"
     });
     if let Some(evidence) = loaded.drill_evidence() {
@@ -1022,6 +1024,7 @@ fn run() -> Result<Value, String> {
             response["source_format"] = json!("ODB_SOURCE_SUBSET");
             Ok(response)
         }
+        "save-reference-net" if args.len() == 8 => f041_reference::run(&args),
         "save-material" if args.len() == 9 => f036_material::run(&args),
         "save-layer-thickness" if args.len() == 8 => f037_thickness::run(&args),
         "preview-layer-thickness-reflow" if args.len() == 7 => f038_reflow::preview(&args, false),
