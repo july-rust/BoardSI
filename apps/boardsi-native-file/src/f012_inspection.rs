@@ -485,6 +485,30 @@ pub(super) fn query_loaded(
                    "conductivity_s_per_m": prop(&m.conductivity_s_per_m, |v| json!(v)),
                    "valid_band_hz": prop(&m.valid_band, |v| json!([v.min_hz, v.max_hz]))})
         }),
+        "reference-nets" => {
+            let records: Vec<_> = b.reference_assignments.iter().collect();
+            let mut rows = Vec::with_capacity(records.len());
+            for record in records {
+                let index = match positions {
+                    Some(map) => map.get(&record.net_id).and_then(|(category, index)| {
+                        (*category == "nets").then_some(*index)
+                    }),
+                    None => b.nets.iter().position(|net| net.meta.id == record.net_id),
+                }
+                .ok_or("BSI_F041_IDENTITY")?;
+                let net = b.nets.get(index).ok_or("BSI_F041_IDENTITY")?;
+                if net.meta.id != record.net_id {
+                    return Err("BSI_F041_IDENTITY".into());
+                }
+                rows.push((record, index, net));
+            }
+            bounded_page(&rows, offset, limit, |(record, index, net)| {
+                json!({"name": net.name, "reference": artwork_ref(b, "nets", *index, &net.meta.id),
+                       "reference_assigned": true, "imported_role": format!("{:?}", net.role),
+                       "document": record.document, "revision": record.revision,
+                       "physical_contact": "NOT_VERIFIED"})
+            })
+        }
         "nets" => bounded_page(
             &b.nets,
             offset,
