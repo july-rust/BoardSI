@@ -342,6 +342,8 @@ pub struct BoardModel {
     pub stackup: Stackup,
     pub materials: Vec<Material>,
     pub nets: Vec<Net>,
+    /// Explicit user reference selections, independent of imported NetRole.
+    pub reference_assignments: ReferenceAssignments,
     pub components: Vec<Component>,
     pub pins: Vec<Pin>,
     pub traces: Vec<Trace>,
@@ -366,6 +368,7 @@ impl BoardModel {
             stackup: Stackup::default(),
             materials: Vec::new(),
             nets: Vec::new(),
+            reference_assignments: ReferenceAssignments::default(),
             components: Vec::new(),
             pins: Vec::new(),
             traces: Vec::new(),
