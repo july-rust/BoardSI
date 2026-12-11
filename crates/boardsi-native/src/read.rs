@@ -1021,6 +1021,7 @@ pub(crate) fn read_board(conn: &Connection) -> Result<LoadedBoard> {
     // Unknown required semantics are never silently ignored. F_008 is the
     // first recognized required extension; it is decoded after board load.
     let mut drill_payload: Option<Vec<u8>> = None;
+    let mut reference_payload: Option<Vec<u8>> = None;
     {
         let mut stmt = conn.prepare("SELECT required FROM features")?;
         let mut rows = stmt.query([])?;
@@ -1049,6 +1050,13 @@ pub(crate) fn read_board(conn: &Connection) -> Result<LoadedBoard> {
             if name == EXT_NAME && version == EXT_VERSION && required == 1 {
                 if drill_payload.replace(row.get(3)?).is_some() {
                     return Err(invalid("duplicate F008 extension"));
+                }
+            } else if name == crate::reference_evidence::NAME {
+                if version != crate::reference_evidence::VERSION || required != 1 {
+                    return Err(NativeError::UnsupportedRequired);
+                }
+                if reference_payload.replace(row.get(3)?).is_some() {
+                    return Err(invalid("duplicate F041 extension"));
                 }
             } else if required == 1 {
                 return Err(NativeError::UnsupportedRequired);
@@ -1081,6 +1089,9 @@ pub(crate) fn read_board(conn: &Connection) -> Result<LoadedBoard> {
     read_components_pins(conn, &mut model, &objects)?;
     read_graph(conn, &mut model, &objects)?;
     validate_coverage(conn, &objects)?;
+    if let Some(payload) = reference_payload.as_deref() {
+        model.reference_assignments = crate::reference_evidence::decode(payload, &model, &objects)?;
+    }
     if !crate::storage_valid(&model) {
         return Err(invalid("canonical model invalid"));
     }
