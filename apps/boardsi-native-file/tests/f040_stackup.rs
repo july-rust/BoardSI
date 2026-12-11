@@ -448,6 +448,7 @@ fn check_preserved(original: &Path, edited: &Path) {
         "SELECT * FROM geometry ORDER BY 1",
         "SELECT * FROM geometry_refs ORDER BY 1,2",
         "SELECT * FROM nets ORDER BY 1",
+        "SELECT * FROM extensions ORDER BY extension_name,extension_version",
         "SELECT * FROM pins ORDER BY 1",
         "SELECT * FROM components ORDER BY 1",
         "SELECT * FROM coordinate_frames ORDER BY 1",
@@ -525,6 +526,13 @@ fn f040_multilayer_repeated_worker_roundtrip_with_rich_geometry() {
     let dir = temp_dir("multi");
     for copper_count in [4, 6, 8] {
         let mut expected = fixture(copper_count);
+        let reference = ReferenceAssignment {
+            net_id: expected.nets[0].meta.id.clone(),
+            document: "F041 stackup preservation".into(),
+            revision: "R1".into(),
+        };
+        expected.reference_assignments =
+            ReferenceAssignments::from_records(&expected, [reference]).unwrap();
         let original = dir.join(format!("{copper_count}-original.bsi"));
         save(&original, &expected).unwrap();
         let mut current = original.clone();
