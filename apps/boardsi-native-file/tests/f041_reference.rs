@@ -2,7 +2,9 @@
 #[path = "../src/f036_fixture.rs"]
 mod f036_fixture;
 
-use boardsi_model::{BoardModel, GeometryProvenance, Net, NetRole, ObjectId, ObjectKind, ObjectMeta};
+use boardsi_model::{
+    BoardModel, GeometryProvenance, Net, NetRole, ObjectId, ObjectKind, ObjectMeta,
+};
 use boardsi_native::{canonical_semantics_equal, load, save};
 use rusqlite::Connection;
 use serde_json::{json, Value};
@@ -11,6 +13,7 @@ use std::{
     fs,
     path::{Path, PathBuf},
     process::{Command, Output},
+    sync::atomic::{AtomicU64, Ordering},
     time::{SystemTime, UNIX_EPOCH},
 };
 
@@ -24,7 +27,12 @@ impl TempDir {
             .duration_since(UNIX_EPOCH)
             .unwrap()
             .as_nanos();
-        let path = std::env::temp_dir().join(format!("boardsi-f041-{}-{nonce}", std::process::id()));
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        let serial = NEXT.fetch_add(1, Ordering::Relaxed);
+        let path = std::env::temp_dir().join(format!(
+            "boardsi-f041-{}-{nonce}-{serial}",
+            std::process::id()
+        ));
         fs::create_dir(&path).unwrap();
         Self(path)
     }
@@ -146,7 +154,10 @@ fn field<'a>(data: &mut &'a [u8]) -> &'a [u8] {
 }
 fn sql_oracle(path: &Path, expected: &[(&str, &str)]) {
     let bytes = payload(path);
-    assert_eq!(u32::from_le_bytes(bytes[8..12].try_into().unwrap()) as usize, expected.len());
+    assert_eq!(
+        u32::from_le_bytes(bytes[8..12].try_into().unwrap()) as usize,
+        expected.len()
+    );
     let sql = Connection::open(path).unwrap();
     let mut data = &bytes[12..bytes.len() - 32];
     for (object, revision) in expected {
@@ -191,19 +202,37 @@ fn f041_assign_remove_noop_source_free_and_independent_sql() {
     let a = reference(0, "a");
     let b = reference(1, "b");
     assert_eq!(
-        receipt(edit(&original, &first, &original_sha, &a, ["assign", "synthetic", "A"]))["reference_changed"],
+        receipt(edit(
+            &original,
+            &first,
+            &original_sha,
+            &a,
+            ["assign", "synthetic", "A"]
+        ))["reference_changed"],
         true
     );
     check(&first, &[("a", "A")]);
     sql_oracle(&first, &[("a", "A")]);
     assert_eq!(
-        receipt(edit(&first, &second, &sha(&first), &b, ["assign", "synthetic", "B"]))["reference_net_count"],
+        receipt(edit(
+            &first,
+            &second,
+            &sha(&first),
+            &b,
+            ["assign", "synthetic", "B"]
+        ))["reference_net_count"],
         2
     );
     check(&second, &[("a", "A"), ("b", "B")]);
     sql_oracle(&second, &[("a", "A"), ("b", "B")]);
     assert_eq!(
-        receipt(edit(&second, &noop, &sha(&second), &a, ["assign", "synthetic", "C"]))["reference_changed"],
+        receipt(edit(
+            &second,
+            &noop,
+            &sha(&second),
+            &a,
+            ["assign", "synthetic", "C"]
+        ))["reference_changed"],
         false
     );
     check(&noop, &[("a", "A"), ("b", "B")]);
@@ -212,11 +241,23 @@ fn f041_assign_remove_noop_source_free_and_independent_sql() {
         true
     );
     check(&removed, &[("b", "B")]);
-    receipt(edit(&removed, &empty, &sha(&removed), &b, ["remove", "", ""]));
+    receipt(edit(
+        &removed,
+        &empty,
+        &sha(&removed),
+        &b,
+        ["remove", "", ""],
+    ));
     check(&empty, &[]);
     assert_eq!(sha(&original), original_sha);
     let sql = Connection::open(&empty).unwrap();
-    let count: i64 = sql.query_row("SELECT COUNT(*) FROM extensions WHERE extension_name=?", [EXTENSION], |r| r.get(0)).unwrap();
+    let count: i64 = sql
+        .query_row(
+            "SELECT COUNT(*) FROM extensions WHERE extension_name=?",
+            [EXTENSION],
+            |r| r.get(0),
+        )
+        .unwrap();
     assert_eq!(count, 0);
 }
 
@@ -232,34 +273,101 @@ fn f041_fail_closed_and_preserve_other_save_paths() {
     let original_sha = sha(&original);
     let a = reference(0, "a");
     for invalid in [reference(0, "b"), reference(999, "a"), json!({})] {
-        assert!(!edit(&original, &rejected, &original_sha, &invalid, ["assign", "synthetic", "A"]).status.success());
+        assert!(!edit(
+            &original,
+            &rejected,
+            &original_sha,
+            &invalid,
+            ["assign", "synthetic", "A"]
+        )
+        .status
+        .success());
         assert!(!rejected.exists());
     }
-    assert!(!edit(&original, &rejected, &"0".repeat(64), &a, ["assign", "synthetic", "A"]).status.success());
-    assert!(!edit(&original, &rejected, &original_sha, &a, ["assign", "", "A"]).status.success());
-    assert!(!edit(&original, &original, &original_sha, &a, ["assign", "synthetic", "A"]).status.success());
+    assert!(!edit(
+        &original,
+        &rejected,
+        &"0".repeat(64),
+        &a,
+        ["assign", "synthetic", "A"]
+    )
+    .status
+    .success());
+    assert!(
+        !edit(&original, &rejected, &original_sha, &a, ["assign", "", "A"])
+            .status
+            .success()
+    );
+    assert!(!edit(
+        &original,
+        &original,
+        &original_sha,
+        &a,
+        ["assign", "synthetic", "A"]
+    )
+    .status
+    .success());
     assert!(!rejected.exists());
     assert_eq!(sha(&original), original_sha);
-    receipt(edit(&original, &assigned, &original_sha, &a, ["assign", "synthetic", "A"]));
+    receipt(edit(
+        &original,
+        &assigned,
+        &original_sha,
+        &a,
+        ["assign", "synthetic", "A"],
+    ));
     let assigned_sha = sha(&assigned);
-    assert!(!edit(&original, &assigned, &original_sha, &a, ["assign", "synthetic", "A"]).status.success());
+    assert!(!edit(
+        &original,
+        &assigned,
+        &original_sha,
+        &a,
+        ["assign", "synthetic", "A"]
+    )
+    .status
+    .success());
     assert!(save(&assigned, &fixture()).is_err());
     assert_eq!(sha(&assigned), assigned_sha);
-    receipt(worker().arg("save-layer-thickness").arg(&assigned).arg(&stackup).arg(&assigned_sha)
-        .args([r#"{"source_index":0,"kind":"Layer","source_object":"core","part":""}"#, "0.125", "synthetic", "A"])
-        .output().unwrap());
-    assert_eq!(load(&stackup).unwrap().model().reference_assignments, load(&assigned).unwrap().model().reference_assignments);
+    receipt(
+        worker()
+            .arg("save-layer-thickness")
+            .arg(&assigned)
+            .arg(&stackup)
+            .arg(&assigned_sha)
+            .args([
+                r#"{"source_index":0,"kind":"Layer","source_object":"core","part":""}"#,
+                "0.125",
+                "synthetic",
+                "A",
+            ])
+            .output()
+            .unwrap(),
+    );
+    assert_eq!(
+        load(&stackup).unwrap().model().reference_assignments,
+        load(&assigned).unwrap().model().reference_assignments
+    );
     sql_oracle(&stackup, &[("a", "A")]);
     // A forged valid checksum cannot turn an assignment into a different Net.
     fs::copy(&assigned, &broken).unwrap();
     let mut bytes = payload(&broken);
     let sql = Connection::open(&broken).unwrap();
-    let wrong_row: i64 = sql.query_row("SELECT id FROM objects WHERE kind='Net' AND source_object='b'", [], |r| r.get(0)).unwrap();
+    let wrong_row: i64 = sql
+        .query_row(
+            "SELECT id FROM objects WHERE kind='Net' AND source_object='b'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
     bytes[12..20].copy_from_slice(&wrong_row.to_le_bytes());
     let split = bytes.len() - 32;
     let digest = Sha256::digest(&bytes[..split]);
     bytes[split..].copy_from_slice(&digest);
-    sql.execute("UPDATE extensions SET payload=? WHERE extension_name=?", rusqlite::params![bytes, EXTENSION]).unwrap();
+    sql.execute(
+        "UPDATE extensions SET payload=? WHERE extension_name=?",
+        rusqlite::params![bytes, EXTENSION],
+    )
+    .unwrap();
     drop(sql);
     assert!(load(&broken).is_err());
     assert_eq!(sha(&assigned), assigned_sha);
