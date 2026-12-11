@@ -381,8 +381,8 @@ fn save_impl(
             || (!existing.model.reference_assignments.is_empty()
                 && existing.model.reference_assignments != board.reference_assignments)
         {
-            // Never overwrite a Gerber+Drill native file with a model that
-            // cannot preserve its required unverified manufacturing evidence.
+            // Never overwrite a file with unpreservable manufacturing evidence
+            // or different user reference assignments. Reference edits use new-only Save As.
             return Err(NativeError::UnsupportedRequired);
         }
     }
