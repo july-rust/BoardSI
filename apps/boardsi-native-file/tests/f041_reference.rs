@@ -106,8 +106,8 @@ fn check(path: &Path, expected: &[(&str, &str)]) {
     let records: Vec<_> = loaded.model().reference_assignments.iter().collect();
     assert_eq!(records.len(), expected.len());
     for (record, (object, revision)) in records.iter().zip(expected) {
-        assert_eq!(&record.net_id.source_object, object);
-        assert_eq!(&record.revision, revision);
+        assert_eq!(record.net_id.source_object.as_str(), *object);
+        assert_eq!(record.revision.as_str(), *revision);
         assert_eq!(record.document, "synthetic");
     }
     let mut board = fixture();
@@ -159,10 +159,10 @@ fn sql_oracle(path: &Path, expected: &[(&str, &str)]) {
                 |r| Ok((r.get(0)?, r.get(1)?)),
             )
             .unwrap();
-        assert_eq!(&source_object, object);
+        assert_eq!(source_object.as_str(), *object);
         assert_eq!(role, if *object == "a" { "Ground" } else { "Power" });
         let mut identity = field(&mut data);
-        for expected in ["Synthetic", "", "1", "F036-test", "Net", object, ""] {
+        for expected in ["Synthetic", "", "1", "F036-test", "Net", *object, ""] {
             assert_eq!(field(&mut identity), expected.as_bytes());
         }
         assert_eq!(&identity[..4], &1u32.to_le_bytes());
