@@ -17,6 +17,7 @@ pub enum ReferenceAssignmentError {
     DuplicateIdentity,
     InvalidProvenance,
     DuplicateAssignment,
+    Capacity,
 }
 
 /// All entries are explicit user selections. A Net's imported role is never changed.
@@ -64,7 +65,9 @@ fn check_record(
     record: &ReferenceAssignment,
 ) -> Result<(), ReferenceAssignmentError> {
     check_id(inventory, &record.net_id)?;
-    if record.document.trim().is_empty() || record.revision.trim().is_empty() {
+    if [&record.document, &record.revision].iter().any(|value| {
+        value.trim().is_empty() || value.len() > 512 || value.chars().any(char::is_control)
+    }) {
         return Err(ReferenceAssignmentError::InvalidProvenance);
     }
     Ok(())
@@ -83,9 +86,23 @@ impl ReferenceAssignments {
             if result.records.contains_key(&record.net_id) {
                 return Err(ReferenceAssignmentError::DuplicateAssignment);
             }
+            if result.records.len() >= 4096 {
+                return Err(ReferenceAssignmentError::Capacity);
+            }
             result.records.insert(record.net_id.clone(), record);
         }
         Ok(result)
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.records.is_empty()
+    }
+
+    pub fn validate(&self, board: &BoardModel) -> Result<(), ReferenceAssignmentError> {
+        if self.is_empty() {
+            return Ok(());
+        }
+        self.check_existing(&net_inventory(board)?)
     }
 
     pub fn iter(&self) -> impl Iterator<Item = &ReferenceAssignment> {
@@ -117,6 +134,9 @@ impl ReferenceAssignments {
         check_record(&inventory, &record)?;
         if self.records.contains_key(&record.net_id) {
             return Ok(false);
+        }
+        if self.records.len() >= 4096 {
+            return Err(ReferenceAssignmentError::Capacity);
         }
         self.records.insert(record.net_id.clone(), record);
         Ok(true)
