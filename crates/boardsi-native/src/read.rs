@@ -1018,8 +1018,8 @@ pub(crate) fn read_board(conn: &Connection) -> Result<LoadedBoard> {
     // Unknown later minor format revisions may carry semantics this reader cannot emit.
     // Preserve the original file: permit inspection, but forbid lossy reserialization.
     let mut read_only = *minor > 0;
-    // Unknown required semantics are never silently ignored. F_008 is the
-    // first recognized required extension; it is decoded after board load.
+    // Unknown required semantics are never silently ignored. Recognized
+    // extensions are decoded only after the referenced objects are loaded.
     let mut drill_payload: Option<Vec<u8>> = None;
     let mut reference_payload: Option<Vec<u8>> = None;
     {
