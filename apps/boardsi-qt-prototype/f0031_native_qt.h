@@ -454,7 +454,7 @@ class F0031NativePanel final : public QWidget {
     QPushButton *referenceEdit_=nullptr;
     QString expectedReferenceOperation_;
 #ifdef BOARDSI_RUNTIME_TEST
-    QString materialTargetForTest_, thicknessTargetForTest_, reflowTargetForTest_;
+    QString materialTargetForTest_, thicknessTargetForTest_, reflowTargetForTest_, referenceTargetForTest_;
 #endif
     QMetaObject::Connection inspectorPicking_;
     bool navigatingNetLayer_=false;
@@ -1422,6 +1422,7 @@ public:
     void setMaterialTargetForTest(const QString &path) {materialTargetForTest_=path;}
     void setThicknessTargetForTest(const QString &path) {thicknessTargetForTest_=path;}
     void setReflowTargetForTest(const QString &path) {reflowTargetForTest_=path;}
+    void setReferenceTargetForTest(const QString &path) {referenceTargetForTest_=path;}
     void holdRenderForTest(bool hold) {if(!running_)holdRenderForTest_=hold;}
     qsizetype stagedCountForTest() const {return stagedScene_?renderIndex_:0;}
     qsizetype highlightStagedCountForTest() const {return highlightStaged_.size();}
@@ -1554,7 +1555,13 @@ public:
         connect(buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
         form->addRow(buttons);
         if(dialog.exec()!=QDialog::Accepted || !stillCurrent())return;
-        QString target=QFileDialog::getSaveFileName(this,"Save Reference Net change as new Native file",QString(),"BoardSI (*.bsi)");
+        QString target;
+#ifdef BOARDSI_RUNTIME_TEST
+        if(!referenceTargetForTest_.isEmpty()) {
+            target=referenceTargetForTest_;referenceTargetForTest_.clear();
+        } else
+#endif
+        target=QFileDialog::getSaveFileName(this,"Save Reference Net change as new Native file",QString(),"BoardSI (*.bsi)");
         if(target.isEmpty() || !stillCurrent())return;
         if(!target.endsWith(".bsi"))target+=".bsi";
         saveSelectedReferenceAs(target,mode,document->text().trimmed(),revision->text().trimmed());
