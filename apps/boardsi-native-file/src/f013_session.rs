@@ -248,6 +248,7 @@ impl<'a> ObjectIndex<'a> {
                         self.board, "nets", position, &net.meta.id
                     ),
                     "basis": "stored_net_name",
+                    "reference_assigned": self.board.reference_assignments.contains(&net.meta.id),
                     "physical_contact": "NOT_VERIFIED"
                 });
                 let size = row.to_string().len() + 1;
