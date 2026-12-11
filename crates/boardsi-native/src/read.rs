@@ -1038,7 +1038,7 @@ pub(crate) fn read_board(conn: &Connection) -> Result<LoadedBoard> {
     }
     {
         let mut stmt = conn
-            .prepare("SELECT extension_name,extension_version,required,payload FROM extensions")?;
+            .prepare("SELECT extension_name,extension_version,required,payload,length(payload) FROM extensions")?;
         let mut rows = stmt.query([])?;
         while let Some(row) = rows.next()? {
             let name: String = row.get(0)?;
@@ -1054,6 +1054,10 @@ pub(crate) fn read_board(conn: &Connection) -> Result<LoadedBoard> {
             } else if name == crate::reference_evidence::NAME {
                 if version != crate::reference_evidence::VERSION || required != 1 {
                     return Err(NativeError::UnsupportedRequired);
+                }
+                let size: i64 = row.get(4)?;
+                if size < 0 || size > crate::reference_evidence::MAX_BYTES as i64 {
+                    return Err(invalid("F041 payload size"));
                 }
                 if reference_payload.replace(row.get(3)?).is_some() {
                     return Err(invalid("duplicate F041 extension"));
