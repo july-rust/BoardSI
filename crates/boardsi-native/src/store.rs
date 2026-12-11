@@ -380,6 +380,8 @@ fn save_impl(
             || (existing.drill_evidence.is_some() && drill_evidence.is_none())
             || (!existing.model.reference_assignments.is_empty()
                 && existing.model.reference_assignments != board.reference_assignments)
+            || (!existing.model.signal_definitions.is_empty()
+                && existing.model.signal_definitions != board.signal_definitions)
         {
             // Never overwrite a file with unpreservable manufacturing evidence
             // or different user reference assignments. Reference edits use new-only Save As.

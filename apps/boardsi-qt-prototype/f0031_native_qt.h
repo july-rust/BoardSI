@@ -453,8 +453,13 @@ class F0031NativePanel final : public QWidget {
     QPushButton *materialEdit_=nullptr, *thicknessEdit_=nullptr, *reflowEdit_=nullptr;
     QPushButton *referenceEdit_=nullptr;
     QString expectedReferenceOperation_;
+    QPushButton *signalCapture_=nullptr,*signalEdit_=nullptr,*signalClear_=nullptr;
+    QLabel *signalCaptureStatus_=nullptr;
+    QJsonObject signalCapturedNet_,signalCapturedDefinition_;
+    QString signalStageToken_,expectedSignalOperation_,expectedSignalId_;
+
 #ifdef BOARDSI_RUNTIME_TEST
-    QString materialTargetForTest_, thicknessTargetForTest_, reflowTargetForTest_, referenceTargetForTest_;
+    QString materialTargetForTest_, thicknessTargetForTest_, reflowTargetForTest_, referenceTargetForTest_, signalTargetForTest_;
 #endif
     QMetaObject::Connection inspectorPicking_;
     bool navigatingNetLayer_=false;
@@ -488,6 +493,8 @@ class F0031NativePanel final : public QWidget {
         if(thicknessEdit_)thicknessEdit_->setEnabled(!running_ && !readOnly_ && !loaded_.isEmpty());
         if(reflowEdit_)reflowEdit_->setEnabled(!running_ && !readOnly_ && !loaded_.isEmpty());
         if(referenceEdit_)referenceEdit_->setEnabled(!running_ && !readOnly_ && !loaded_.isEmpty());
+        for(auto *button:{signalCapture_,signalEdit_,signalClear_})
+            if(button)button->setEnabled(!running_ && !readOnly_ && !loaded_.isEmpty());
         if(inspector_) {
             const bool resumed=inspectorSuspended_ && !running_;
             inspectorSuspended_=running_;
@@ -1023,6 +1030,16 @@ class F0031NativePanel final : public QWidget {
                 return;
             }
         }
+        if(operation_=="save-signal-definition" &&
+           (receipt.value("signal_operation")!=expectedSignalOperation_ ||
+            receipt.value("signal_definition_id")!=expectedSignalId_ ||
+            receipt.value("port_configuration")!="NOT_CONFIGURED" ||
+            !receipt.value("signal_definition_count").isDouble() ||
+            receipt.value("signal_definition_count").toInt(-1)<0 ||
+            receipt.value("signal_definition_count").toInt(-1)>4096 ||
+            receipt.value("signal_definition_count").toDouble()!=receipt.value("signal_definition_count").toInt(-1))) {
+            state("FAILED / Signal Definition save receipt mismatch");return;
+        }
         if(operation_=="save-reference-net" &&
            (receipt.value("reference_operation")!=expectedReferenceOperation_ ||
             !receipt.value("reference_changed").isBool() || !receipt.value("reference_changed").toBool() ||
@@ -1240,6 +1257,7 @@ class F0031NativePanel final : public QWidget {
                                      openDocument_,openSession_,openGeneration_);
         } else inspector_->setDocument(loaded_,acceptedDigest_);
         readOnly_=receipt.value("read_only").toBool();
+        clearSignalCapture();
         QStringList counts;
         for(const auto &name:{"layers","nets","sources","traces","arcs","areas","pads","vias","drills"})
             counts << QString("%1: %2").arg(QString::fromLatin1(name))
@@ -1371,6 +1389,23 @@ public:
         referenceEdit_->setToolTip("Select a current Net Search row or reference-nets inspector row. Physical reference suitability is unverified.");
         layout->addWidget(referenceEdit_);
         connect(referenceEdit_,&QPushButton::clicked,this,[this]{editReferenceNet();});
+        auto *signalBar=new QHBoxLayout;
+        signalCapture_=new QPushButton("Capture P / Definition",this);
+        signalCapture_->setObjectName("f042SignalCapture");
+        signalEdit_=new QPushButton("Signal Definition (Save As)",this);
+        signalEdit_->setObjectName("f042SignalEdit");
+        signalClear_=new QPushButton("Clear Capture",this);
+        signalClear_->setObjectName("f042SignalClear");
+        for(auto *button:{signalCapture_,signalEdit_,signalClear_}) {
+            button->setEnabled(false);signalBar->addWidget(button);
+        }
+        layout->addLayout(signalBar);
+        signalCaptureStatus_=new QLabel("Signal capture: empty",this);
+        signalCaptureStatus_->setTextFormat(Qt::PlainText);
+        signalCaptureStatus_->setWordWrap(true);layout->addWidget(signalCaptureStatus_);
+        connect(signalCapture_,&QPushButton::clicked,this,[this]{captureSignalSelection();});
+        connect(signalEdit_,&QPushButton::clicked,this,[this]{editSignalDefinition();});
+        connect(signalClear_,&QPushButton::clicked,this,[this]{clearSignalCapture();});
         connect(inspectToggle_,&QPushButton::toggled,inspector_,&QWidget::setVisible);
         connect(inspectToggle_,&QPushButton::toggled,this,[this](bool visible){
             if(!visible)inspector_->cancelSelection();
@@ -1423,6 +1458,7 @@ public:
     void setThicknessTargetForTest(const QString &path) {thicknessTargetForTest_=path;}
     void setReflowTargetForTest(const QString &path) {reflowTargetForTest_=path;}
     void setReferenceTargetForTest(const QString &path) {referenceTargetForTest_=path;}
+    void setSignalTargetForTest(const QString &path) {signalTargetForTest_=path;}
     void holdRenderForTest(bool hold) {if(!running_)holdRenderForTest_=hold;}
     qsizetype stagedCountForTest() const {return stagedScene_?renderIndex_:0;}
     qsizetype highlightStagedCountForTest() const {return highlightStaged_.size();}
@@ -1460,6 +1496,7 @@ public:
     void forget() {
         if(!running_) {
             loaded_.clear();acceptedDigest_.clear();readOnly_=true;
+            clearSignalCapture();
             inspector_->setDocument(QString(),QString());
             replaceWithEmptyArtwork();
             artworkLayer_->setVisible(false);
@@ -1513,6 +1550,128 @@ public:
             expectedDrillSha_=QString::fromLatin1(drillSha);
         }
         return started;
+    }
+    void clearSignalCapture() {
+        signalCapturedNet_=QJsonObject();signalCapturedDefinition_=QJsonObject();
+        signalStageToken_.clear();
+        if(signalCaptureStatus_)signalCaptureStatus_->setText("Signal capture: empty");
+    }
+    void checkSignalCaptureContext() {
+        if(signalStageToken_!=inspector_->materialSelectionToken())clearSignalCapture();
+    }
+    void captureSignalSelection() {
+        if(running_ || readOnly_ || loaded_.isEmpty())return;
+        checkSignalCaptureContext();
+        const auto net=inspector_->selectedReferenceRow();
+        const auto definition=inspector_->selectedSignalDefinitionRow();
+        if(!net.isEmpty() && !net.value("reference_assigned").toBool()) {
+            signalCapturedNet_=net;
+        } else if(!definition.isEmpty()) {
+            signalCapturedDefinition_=definition;
+        } else {
+            state("Select a current unassigned Net Search row or Signal Definition row");return;
+        }
+        signalStageToken_=inspector_->materialSelectionToken();
+        signalCaptureStatus_->setText("Captured P: "+
+            (signalCapturedNet_.isEmpty()?QString("none"):
+             signalCapturedNet_.value("name").toString()+" / "+
+             QString::fromUtf8(QJsonDocument(signalCapturedNet_.value("reference").toObject()).toJson(QJsonDocument::Compact)))+
+            " | Edit definition: "+(signalCapturedDefinition_.isEmpty()?QString("none"):
+             signalCapturedDefinition_.value("definition_id").toString()));
+    }
+    void editSignalDefinition() {
+        if(running_ || readOnly_ || loaded_.isEmpty())return;
+        checkSignalCaptureContext();
+        const auto net=inspector_->selectedReferenceRow();
+        const auto definition=inspector_->selectedSignalDefinitionRow();
+        const auto capturedNet=signalCapturedNet_, capturedDefinition=signalCapturedDefinition_;
+        const auto path=loaded_,digest=acceptedDigest_;
+        const auto token=inspector_->referenceSelectionToken();
+        const auto stillCurrent=[&] {
+            return !running_ && !readOnly_ && loaded_==path && acceptedDigest_==digest &&
+                inspector_->referenceSelectionToken()==token &&
+                inspector_->selectedReferenceRow()==net &&
+                inspector_->selectedSignalDefinitionRow()==definition &&
+                signalCapturedNet_==capturedNet && signalCapturedDefinition_==capturedDefinition;
+        };
+        QDialog dialog(this);
+        dialog.setObjectName("f042SignalDialog");
+        dialog.setWindowTitle("Signal Definition / Save As");
+        auto *form=new QFormLayout(&dialog);
+        auto *mode=new QComboBox(&dialog);mode->setObjectName("f042SignalMode");
+        const bool currentNet=!net.isEmpty() && !net.value("reference_assigned").toBool();
+        const bool pair=currentNet && !capturedNet.isEmpty() &&
+            capturedNet.value("reference")!=net.value("reference");
+        if(currentNet) {
+            mode->addItem("Add Single-Ended","add-single");
+            if(pair)mode->addItem("Add Differential (captured P, current N)","add-pair");
+            if(!capturedDefinition.isEmpty()) {
+                mode->addItem("Edit captured definition as Single-Ended","edit-single");
+                if(pair)mode->addItem("Edit captured definition as Differential","edit-pair");
+            }
+        } else if(!definition.isEmpty()) {
+            if(definition.value("type")=="Differential")mode->addItem("Swap P/N","swap");
+            mode->addItem("Remove definition","remove");
+        }
+        if(mode->count()==0) {
+            state("Select a current Net Search or Signal Definition row");return;
+        }
+        form->addRow("Operation",mode);
+        auto *id=new QLineEdit(&dialog);id->setObjectName("f042SignalId");id->setMaxLength(20);
+        form->addRow("New definition ID",id);
+        auto *selection=new QLabel(&dialog);selection->setTextFormat(Qt::PlainText);
+        selection->setWordWrap(true);selection->setMaximumWidth(480);
+        selection->setText("Current: "+QString::fromUtf8(QJsonDocument(
+            currentNet?net.value("reference").toObject():definition).toJson(QJsonDocument::Compact))+
+            "\nCaptured P: "+QString::fromUtf8(QJsonDocument(
+            capturedNet.value("reference").toObject()).toJson(QJsonDocument::Compact))+
+            "\nCaptured edit ID: "+capturedDefinition.value("definition_id").toString());
+        form->addRow(selection);
+        auto *note=new QLabel("Explicit definition only. Ports NOT_CONFIGURED; physical SI NOT_RUN. Original file retained.",&dialog);
+        note->setWordWrap(true);form->addRow(note);
+        auto *buttons=new QDialogButtonBox(QDialogButtonBox::Ok|QDialogButtonBox::Cancel,&dialog);
+        connect(buttons,&QDialogButtonBox::accepted,&dialog,&QDialog::accept);
+        connect(buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
+        form->addRow(buttons);
+        const auto refresh=[&] {
+            const auto action=mode->currentData().toString();
+            const bool adding=action.startsWith("add-");
+            id->setEnabled(adding);
+            if(!adding)id->setText(action.startsWith("edit-")?
+                capturedDefinition.value("definition_id").toString():definition.value("definition_id").toString());
+            else id->clear();
+        };
+        connect(mode,QOverload<int>::of(&QComboBox::currentIndexChanged),&dialog,[&](int){refresh();});
+        refresh();
+        if(dialog.exec()!=QDialog::Accepted || !stillCurrent())return;
+        bool idOk=false;const auto number=id->text().toULongLong(&idOk);
+        if(!idOk || number==0 || QString::number(number)!=id->text()) {
+            state("Invalid Signal Definition ID");return;
+        }
+        const auto choice=mode->currentData().toString();
+        const QString action=choice.section('-',0,0);
+        QJsonObject request{{"operation",action},{"definition_id",id->text()}};
+        if(action=="add" || action=="edit") {
+            const bool differential=choice.endsWith("-pair");
+            request["type"]=differential?"Differential":"Single";
+            request["positive"]=(differential?capturedNet:net).value("reference");
+            if(differential)request["negative"]=net.value("reference");
+        }
+        QString target;
+#ifdef BOARDSI_RUNTIME_TEST
+        if(!signalTargetForTest_.isEmpty()) {
+            target=signalTargetForTest_;signalTargetForTest_.clear();
+        } else
+#endif
+        target=QFileDialog::getSaveFileName(this,"Save Signal Definition as new Native file",QString(),"BoardSI (*.bsi)");
+        if(target.isEmpty() || !stillCurrent())return;
+        if(!target.endsWith(".bsi"))target+=".bsi";
+        if(QFileInfo::exists(target)) {
+            state("FAILED / F042 destination must be a new .bsi file");return;
+        }
+        expectedSignalOperation_=action;expectedSignalId_=id->text();
+        begin("save-signal-definition",target,{"save-signal-definition",loaded_,target,acceptedDigest_,
+            QString::fromUtf8(QJsonDocument(request).toJson(QJsonDocument::Compact))});
     }
     void editReferenceNet() {
         if(running_ || readOnly_ || loaded_.isEmpty())return;

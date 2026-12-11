@@ -18,6 +18,7 @@ pub enum ReferenceAssignmentError {
     InvalidProvenance,
     DuplicateAssignment,
     Capacity,
+    SignalConflict,
 }
 
 /// All entries are explicit user selections. A Net's imported role is never changed.
@@ -132,6 +133,9 @@ impl ReferenceAssignments {
         let inventory = net_inventory(board)?;
         self.check_existing(&inventory)?;
         check_record(&inventory, &record)?;
+        if board.signal_definitions.contains_net(&record.net_id) {
+            return Err(ReferenceAssignmentError::SignalConflict);
+        }
         if self.records.contains_key(&record.net_id) {
             return Ok(false);
         }

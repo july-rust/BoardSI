@@ -435,6 +435,14 @@ pub(crate) fn write_board(tx: &Transaction<'_>, board: &BoardModel, uuid: &str) 
             params![NAME, VERSION, payload],
         )?;
     }
+    if !board.signal_definitions.is_empty() {
+        use crate::signal_evidence::{encode, NAME, VERSION};
+        let payload = encode(board, &ids)?;
+        tx.execute(
+            "INSERT INTO extensions(extension_name,extension_version,required,payload) VALUES(?,?,1,?)",
+            params![NAME, VERSION, payload],
+        )?;
+    }
     for x in &board.frames {
         let id = id_of(&ids, &x.meta.id)?;
         let (mode, q, r, mirror) = sql_orientation(&x.orientation)?;

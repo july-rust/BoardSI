@@ -29,7 +29,7 @@ fn field(out: &mut Vec<u8>, bytes: &[u8]) -> Result<()> {
     append(out, bytes)
 }
 
-fn identity(id: &ObjectId) -> Result<Vec<u8>> {
+pub(crate) fn identity(id: &ObjectId) -> Result<Vec<u8>> {
     let mut out = Vec::new();
     let (format, other) = shared::source_name(&id.source.format);
     for value in [

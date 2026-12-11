@@ -90,3 +90,7 @@ Stage 5B archived and newly reproduced Gate Q remain FAIL; AC-P1 PENDING, PH-08 
 ## F040 integrated Stackup qualification — implemented scope qualified
 
 [F040 evidence ledger](f040-native-stackup-final-qualification.md). PR #717 passed 14/14 and Main code commit `3dc3eee30a546a085af459ae17361d3f4d854e33` passed 12/12. Worker four OS targets and Qt B_001 three native platforms passed. F004 binary unit-test execution and source-race diagnostics are added in [PR #718](https://github.com/july-rust/BoardSI/pull/718). Original F038/F039 exhaustive commands remain PARTIAL.
+
+## F041 reference assignment and F042 signal definition
+
+[F041 reference assignment ledger](f041-native-reference-net-assignment.md): [PR #719 final receipt](https://github.com/july-rust/BoardSI/pull/719#issuecomment-7610749213), defined scope complete. [F042 signal definition ledger](f042-native-signal-definition-qualification.md): explicit Single-Ended / ordered P/N, full Net ObjectId, guarded Native Save As. Targeted candidate evidence passed; [PR #720](https://github.com/july-rust/BoardSI/pull/720) is authoritative for final exact-head integration. Neither stage establishes physical SI or port readiness.

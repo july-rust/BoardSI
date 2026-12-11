@@ -410,6 +410,14 @@ impl BoardModel {
                 "invalid user reference assignment",
             );
         }
+        if self.signal_definitions.validate(self).is_err() {
+            report.add(
+                Severity::Error,
+                ModelError::InvalidReference,
+                None,
+                "invalid user signal definition",
+            );
+        }
         let mut source_ids = BTreeSet::new();
         for source in &self.sources {
             if !source_ids.insert(&source.id) {

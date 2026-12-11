@@ -577,6 +577,15 @@ class F012Inspector final : public QWidget {
                 if(row.value("reference_assigned").toBool())
                     item->setText(1,row.value("name").toString()+" / Assigned");
             }
+            if(category_=="signal-definitions") {
+                publishedMemberRefs_.append(row);
+                item->setData(0,Qt::UserRole+2,QVariant::fromValue(row));
+                item->setText(0,QString("Signal #%1").arg(row.value("definition_id").toString()));
+                QStringList names;
+                for(const auto &entry:row.value("nets").toArray())
+                    names.append(entry.toObject().value("name").toString());
+                item->setText(1,row.value("type").toString()+" / "+names.join(" / "));
+            }
             if(row.value("reference").isObject())
                 item->setData(0,Qt::UserRole,QVariant::fromValue(row.value("reference").toObject()));
             if(category_=="materials" || category_=="layers")
@@ -1088,6 +1097,41 @@ class F012Inspector final : public QWidget {
                 indices.append(index);ids.append(id);lastName=nameBytes;lastIndex=index;
             }
         }
+        if(category_=="signal-definitions") {
+            qulonglong previous=0;
+            QList<QJsonObject> identities;
+            for(const auto &value:rows.toArray()) {
+                const auto row=value.toObject();
+                const auto raw=row.value("definition_id").toString();
+                bool ok=false;const auto id=raw.toULongLong(&ok);
+                const auto nets=row.value("nets").toArray();
+                const auto type=row.value("type").toString();
+                if(!value.isObject() || !ok || id<=previous || QString::number(id)!=raw ||
+                   (type!="Single" && type!="Differential") ||
+                   nets.size()!=(type=="Single"?1:2) ||
+                   row.value("definition_status")!="VALID" ||
+                   row.value("port_configuration")!="NOT_CONFIGURED" ||
+                   row.value("physical_si")!="NOT_RUN") {
+                    failSession("FAILED / invalid Signal Definition page");return;
+                }
+                previous=id;
+                for(const auto &entry:nets) {
+                    const auto net=entry.toObject(),ref=net.value("reference").toObject(),
+                        identity=ref.value("id").toObject();
+                    const int index=ref.value("index").toInt(-1);
+                    if(!entry.isObject() || !net.value("name").isString() ||
+                       ref.value("category")!="nets" || index<0 ||
+                       ref.value("index").toDouble()!=index ||
+                       identity.value("kind")!="Net" || identity.value("source_index").toInt(-1)<0 ||
+                       !identity.value("source_object").isString() ||
+                       identity.value("source_object").toString().isEmpty() ||
+                       !identity.value("part").isString() || identities.contains(identity)) {
+                        failSession("FAILED / invalid Signal Definition Net");return;
+                    }
+                    identities.append(identity);
+                }
+            }
+        }
         if(category_=="reference-nets") {
             QList<QJsonObject> identities;
             QList<int> indices;
@@ -1408,7 +1452,7 @@ public:
                                       "drill-history:","padstack-history:","component-history:","pin-history:","outline-history:",
                                       "area-segments:","outline-segments:","area-cutouts:","outline-cutouts:",
                                       "area-cutout-segments::","outline-cutout-segments::","custom-pad-segments::",
-                                      "net-members:","layer-members:","net-search","reference-nets"};
+                                      "net-members:","layer-members:","net-search","reference-nets","signal-definitions"};
         for(const auto &category:categories)categoryBox_->addItem(category,category);
         query_=new QPushButton("Inspect / First page",this);
         query_->setObjectName("f012InspectionQuery");
@@ -1793,6 +1837,19 @@ public:
            ref.value("category")!="nets" || ref.value("id").toObject().value("kind")!="Net" ||
            !row.value("reference_assigned").isBool())return {};
         return row;
+    }
+    QJsonObject selectedSignalDefinitionRow() const {
+        if(!ready_ || changed_ || suspended_ || stopping_ || completing_ || publishing_ ||
+           path_.isEmpty() || !worker_ || worker_->state()!=QProcess::Running ||
+           !pendingSelection_.isEmpty() || !pendingSearchText_.isEmpty() ||
+           !selection_.isEmpty() || category_!="signal-definitions" ||
+           publishedCategory_!=category_ || categoryBox_->currentData()!=category_)return {};
+        auto *item=fields_->currentItem();
+        if(!item)return {};
+        const int index=fields_->indexOfTopLevelItem(item);
+        if(index<0 || index>=publishedMemberRefs_.size())return {};
+        const auto row=item->data(0,Qt::UserRole+2).value<QJsonObject>();
+        return row==publishedMemberRefs_.at(index).toObject()?row:QJsonObject();
     }
     // Only an accepted, current Material page can authorize an edit.
     QString materialSelectionToken() const {
