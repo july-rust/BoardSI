@@ -653,6 +653,141 @@ static bool runF039CopperQualification(const QString &nativeBinary,
     return true;
 }
 
+static bool runF041ReferenceQualification(const QString &nativeBinary,
+                                          const QTemporaryDir &dir,
+                                          QJsonObject &evidence) {
+    PreviewWindow window(QString(),QString(),QString(),QString(),nativeBinary);
+    window.resize(1024,768);window.show();
+    auto *panel=window.nativePanel();
+    auto *toggle=panel->findChild<QPushButton *>("f012InspectorToggle");
+    auto *category=panel->findChild<QComboBox *>("f012InspectionCategory");
+    auto *query=panel->findChild<QPushButton *>("f012InspectionQuery");
+    auto *status=panel->findChild<QLabel *>("f012InspectionStatus");
+    auto *fields=panel->findChild<QTreeWidget *>("f012InspectionFields");
+    auto *searchText=panel->findChild<QLineEdit *>("f014NetSearchText");
+    auto *searchMode=panel->findChild<QComboBox *>("f014NetSearchMode");
+    auto *search=panel->findChild<QPushButton *>("f014NetSearch");
+    auto *edit=panel->findChild<QPushButton *>("f041ReferenceEdit");
+    auto *inspector=static_cast<F012Inspector *>(category?category->parentWidget():nullptr);
+    if(!toggle || !category || !query || !status || !fields || !searchText ||
+       !searchMode || !search || !edit || !inspector)return false;
+    const auto file=dir.filePath("f041-original.bsi"), assigned=dir.filePath("f041-assigned.bsi"),
+        twice=dir.filePath("f041-twice.bsi"), removed=dir.filePath("f041-removed.bsi"),
+        stale=dir.filePath("f041-stale.bsi");
+    QProcess seed;
+    auto env=QProcessEnvironment::systemEnvironment();env.remove("BOARDSI_ARTWORK_REQUEST");
+    seed.setProcessEnvironment(env);
+    seed.start(nativeBinary,{"f024-net-seed",file,"3"});
+    if(!seed.waitForStarted(15000) || !seed.waitForFinished(60000) ||
+       seed.exitStatus()!=QProcess::NormalExit || seed.exitCode()!=0)return false;
+    const auto digestOf=[](const QString &path) {
+        QFile f(path);if(!f.open(QIODevice::ReadOnly))return QByteArray();
+        QCryptographicHash hash(QCryptographicHash::Sha256);
+        return hash.addData(&f)?hash.result():QByteArray();
+    };
+    const auto before=digestOf(file);
+    if(before.size()!=32)return false;
+    const auto until=[&](const std::function<bool()> &condition) {
+        if(condition())return true;
+        QEventLoop loop;QTimer timer;QElapsedTimer clock;clock.start();timer.setInterval(5);
+        QObject::connect(&timer,&QTimer::timeout,&loop,[&]{
+            if(condition() || clock.elapsed()>=12000)loop.quit();
+        });
+        timer.start();loop.exec();timer.stop();return condition();
+    };
+    const auto finish=[&] {
+        return until([&]{return !panel->busy();}) && panel->status().startsWith("COMPLETED");
+    };
+    const auto selectSearch=[&](int index) {
+        if(!toggle->isChecked())toggle->click();
+        searchText->setText("F024_NET");
+        searchMode->setCurrentIndex(searchMode->findData("exact"));
+        search->click();
+        if(!until([&]{return query->isEnabled() && fields->topLevelItemCount()==2 &&
+                              status->text().startsWith("Net Search /");}))return false;
+        fields->setCurrentItem(fields->topLevelItem(index));
+        return !inspector->selectedReferenceRow().isEmpty() && edit->isEnabled();
+    };
+    const auto selectList=[&](int count,int index) {
+        if(!toggle->isChecked())toggle->click();
+        category->setCurrentIndex(category->findData("reference-nets"));
+        query->click();
+        if(!until([&]{return query->isEnabled() && fields->topLevelItemCount()==count &&
+                              status->text().startsWith("Native snapshot /");}))return false;
+        if(index>=0)fields->setCurrentItem(fields->topLevelItem(index));
+        return index<0 || !inspector->selectedReferenceRow().isEmpty();
+    };
+    if(!window.openNativeCandidate(file) || !finish() || !selectList(0,-1) || !selectSearch(0))return false;
+    const auto firstRef=inspector->selectedReferenceRow().value("reference").toObject();
+    fields->setCurrentItem(fields->topLevelItem(1));
+    const auto secondRef=inspector->selectedReferenceRow().value("reference").toObject();
+    fields->setCurrentItem(fields->topLevelItem(0));
+    if(firstRef.isEmpty() || secondRef.isEmpty() || firstRef==secondRef)return false;
+    bool cancelled=false;
+    QTimer::singleShot(0,panel,[&]{
+        if(auto *dialog=panel->findChild<QDialog *>("f041ReferenceDialog")) {
+            cancelled=true;dialog->reject();
+        }
+    });
+    edit->click();
+    if(!cancelled || panel->busy() || digestOf(file)!=before)return false;
+    // A selection ABA inside the modal loop must not authorize the old edit.
+    panel->setReferenceTargetForTest(stale);
+    bool changedSelection=false;
+    QTimer::singleShot(0,panel,[&]{
+        auto *dialog=panel->findChild<QDialog *>("f041ReferenceDialog");
+        if(!dialog)return;
+        fields->setCurrentItem(fields->topLevelItem(1));
+        fields->setCurrentItem(fields->topLevelItem(0));
+        changedSelection=true;dialog->accept();
+    });
+    edit->click();
+    if(!changedSelection || panel->busy() || QFileInfo::exists(stale) ||
+       digestOf(file)!=before || !selectSearch(0))return false;
+    panel->setReferenceTargetForTest(assigned);
+    bool compact=false;
+    QTimer::singleShot(0,panel,[&]{
+        auto *dialog=panel->findChild<QDialog *>("f041ReferenceDialog");
+        if(!dialog)return;
+        auto *doc=dialog->findChild<QLineEdit *>("f041ReferenceDocument");
+        auto *rev=dialog->findChild<QLineEdit *>("f041ReferenceRevision");
+        auto *buttons=dialog->findChild<QDialogButtonBox *>();
+        if(!doc || !rev || !buttons){dialog->reject();return;}
+        doc->setText("F041 synthetic");rev->setText("A");
+        compact=dialog->width()<=1024 && dialog->height()<=768 &&
+            dialog->rect().contains(buttons->geometry()) && buttons->isVisible();
+        if(!compact){dialog->reject();return;}
+        buttons->button(QDialogButtonBox::Ok)->click();
+    });
+    edit->click();
+    if(!compact || !finish() || panel->loadedPath()!=assigned || digestOf(file)!=before)return false;
+    if(!window.openNativeCandidate(assigned) || !finish() || !selectList(1,0))return false;
+    const auto first=inspector->selectedReferenceRow();
+    if(first.value("reference")!=firstRef || first.value("document")!="F041 synthetic" ||
+       first.value("revision")!="A" || first.value("physical_contact")!="NOT_VERIFIED")return false;
+    if(panel->saveSelectedReferenceAs(twice,"assign","F041 synthetic","B") ||
+       QFileInfo::exists(twice) || !selectSearch(1))return false;
+    if(inspector->selectedReferenceRow().value("reference")!=secondRef ||
+       inspector->selectedReferenceRow().value("reference_assigned").toBool())return false;
+    const auto firstSha=digestOf(assigned);
+    if(!panel->saveSelectedReferenceAs(twice,"assign","F041 synthetic","B") ||
+       !finish() || digestOf(assigned)!=firstSha || !selectList(2,0))return false;
+    if(inspector->selectedReferenceRow().value("reference")!=firstRef)return false;
+    const auto twiceSha=digestOf(twice);
+    if(!panel->saveSelectedReferenceAs(removed,"remove","","") || !finish() ||
+       digestOf(twice)!=twiceSha || !window.openNativeCandidate(removed) ||
+       !finish() || !selectList(1,0))return false;
+    if(inspector->selectedReferenceRow().value("reference")!=secondRef ||
+       inspector->selectedReferenceRow().value("revision")!="B" || digestOf(file)!=before)return false;
+    panel->forget();
+    if(!until([&]{return inspector->inspectionIdleForTest();}))return false;
+    evidence={{"duplicate_names_distinct",true},{"dialog_cancel",true},{"selection_aba_rejected",true},
+        {"logical_layout",compact},{"assign_remove",true},{"repeat_assignment",true},
+        {"source_unchanged",true},{"source_free_reopen",true},{"physical_si","NOT_RUN"}};
+    qInfo()<<"F041 actual Native Qt Reference Net assign/remove, ABA protection and reopen PASS";
+    return true;
+}
+
 static int runF011LargeArtworkSelftest(const QString &nativeBinary) {
     if(!f011StreamNegativeSelftest())return 1;
     QTemporaryDir dir;
@@ -3660,6 +3795,8 @@ static int runF011LargeArtworkSelftest(const QString &nativeBinary) {
     if(!runF038StackupReflowQualification(nativeBinary,dir,f038Evidence))return 1;
     QJsonObject f039Evidence;
     if(!runF039CopperQualification(nativeBinary,dir,f039Evidence))return 1;
+    QJsonObject f041Evidence;
+    if(!runF041ReferenceQualification(nativeBinary,dir,f041Evidence))return 1;
     const QJsonObject evidence{{"schema","boardsi-f011-qualification-v1"},{"pass",true},
         {"f013_gui_timer_gap_limit_ms",f013GuiGapLimitMs},
         {"f013_gui_timer_gap_warning_ms",f013GuiGapWarningMs},
@@ -3682,7 +3819,7 @@ static int runF011LargeArtworkSelftest(const QString &nativeBinary) {
         {"f030_state",f030State},{"f030_evidence",f030Evidence},
         {"f031_evidence",f031Evidence},{"f032_evidence",f032Evidence},{"f033_evidence",f033Evidence},
         {"f036_evidence",f036Evidence},{"f037_evidence",f037Evidence},
-        {"f038_evidence",f038Evidence},{"f039_evidence",f039Evidence},{"physical_si","NOT_RUN"}};
+        {"f038_evidence",f038Evidence},{"f039_evidence",f039Evidence},{"f041_evidence",f041Evidence},{"physical_si","NOT_RUN"}};
     QSaveFile proof("qt-f011-qualification.json");
     const auto encoded=QJsonDocument(evidence).toJson(QJsonDocument::Indented);
     if(!proof.open(QIODevice::WriteOnly) || proof.write(encoded)!=encoded.size() ||
