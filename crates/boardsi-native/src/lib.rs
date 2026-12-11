@@ -6,6 +6,7 @@ mod migration;
 mod read;
 mod recovery;
 mod reference_evidence;
+mod signal_evidence;
 mod shared;
 mod storage_validation;
 mod store;
@@ -125,6 +126,7 @@ fn same_semantics(a: &boardsi_model::BoardModel, b: &boardsi_model::BoardModel) 
         && sorted_equal(&a.materials, &b.materials, |x| &x.meta.id)
         && sorted_equal(&a.nets, &b.nets, |x| &x.meta.id)
         && a.reference_assignments == b.reference_assignments
+        && a.signal_definitions == b.signal_definitions
         && sorted_equal(&a.components, &b.components, |x| &x.meta.id)
         && sorted_equal(&a.pins, &b.pins, |x| &x.meta.id)
         && sorted_equal(&a.traces, &b.traces, |x| &x.meta.id)

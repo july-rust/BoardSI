@@ -1022,6 +1022,7 @@ pub(crate) fn read_board(conn: &Connection) -> Result<LoadedBoard> {
     // extensions are decoded only after the referenced objects are loaded.
     let mut drill_payload: Option<Vec<u8>> = None;
     let mut reference_payload: Option<Vec<u8>> = None;
+    let mut signal_payload: Option<Vec<u8>> = None;
     {
         let mut stmt = conn.prepare("SELECT required FROM features")?;
         let mut rows = stmt.query([])?;
@@ -1062,6 +1063,17 @@ pub(crate) fn read_board(conn: &Connection) -> Result<LoadedBoard> {
                 if reference_payload.replace(row.get(3)?).is_some() {
                     return Err(invalid("duplicate F041 extension"));
                 }
+            } else if name == crate::signal_evidence::NAME {
+                if version != crate::signal_evidence::VERSION || required != 1 {
+                    return Err(NativeError::UnsupportedRequired);
+                }
+                let size: i64 = row.get(4)?;
+                if size < 0 || size > crate::signal_evidence::MAX_BYTES as i64 {
+                    return Err(invalid("F042 payload size"));
+                }
+                if signal_payload.replace(row.get(3)?).is_some() {
+                    return Err(invalid("duplicate F042 extension"));
+                }
             } else if required == 1 {
                 return Err(NativeError::UnsupportedRequired);
             } else {
@@ -1095,6 +1107,9 @@ pub(crate) fn read_board(conn: &Connection) -> Result<LoadedBoard> {
     validate_coverage(conn, &objects)?;
     if let Some(payload) = reference_payload.as_deref() {
         model.reference_assignments = crate::reference_evidence::decode(payload, &model, &objects)?;
+    }
+    if let Some(payload) = signal_payload.as_deref() {
+        model.signal_definitions = crate::signal_evidence::decode(payload, &model, &objects)?;
     }
     if !crate::storage_valid(&model) {
         return Err(invalid("canonical model invalid"));
