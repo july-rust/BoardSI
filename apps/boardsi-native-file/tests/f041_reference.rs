@@ -372,3 +372,121 @@ fn f041_fail_closed_and_preserve_other_save_paths() {
     assert!(load(&broken).is_err());
     assert_eq!(sha(&assigned), assigned_sha);
 }
+
+fn signed(mut body: Vec<u8>) -> Vec<u8> {
+    let digest = Sha256::digest(&body);
+    body.extend_from_slice(&digest);
+    body
+}
+
+#[test]
+fn f041_reject_malformed_required_extension_without_publication() {
+    let dir = TempDir::new();
+    let original = dir.path("original.bsi");
+    let first = dir.path("first.bsi");
+    let second = dir.path("second.bsi");
+    let broken = dir.path("broken.bsi");
+    let rejected = dir.path("rejected.bsi");
+    save(&original, &fixture()).unwrap();
+    let a = reference(0, "a");
+    let b = reference(1, "b");
+    receipt(edit(
+        &original,
+        &first,
+        &sha(&original),
+        &a,
+        ["assign", "synthetic", "A"],
+    ));
+    receipt(edit(
+        &first,
+        &second,
+        &sha(&first),
+        &b,
+        ["assign", "synthetic", "B"],
+    ));
+    let original_sha = sha(&original);
+    let second_sha = sha(&second);
+    let bytes = payload(&second);
+    let body = &bytes[..bytes.len() - 32];
+    let mut cursor = &body[20..];
+    let _ = field(&mut cursor);
+    let document_offset = body.len() - cursor.len();
+    let _ = field(&mut cursor);
+    let _ = field(&mut cursor);
+    let split = body.len() - cursor.len();
+    let mut cases = Vec::new();
+    let mut bad_checksum = bytes.clone();
+    bad_checksum[0] ^= 1;
+    cases.push(bad_checksum);
+    for count in [0u32, 4097, u32::MAX] {
+        let mut bad = body.to_vec();
+        bad[8..12].copy_from_slice(&count.to_le_bytes());
+        cases.push(signed(bad));
+    }
+    let mut bad_length = body.to_vec();
+    bad_length[20..24].copy_from_slice(&u32::MAX.to_le_bytes());
+    cases.push(signed(bad_length));
+    cases.push(signed(body[..split - 1].to_vec()));
+    let mut trailing = body.to_vec();
+    trailing.push(0);
+    cases.push(signed(trailing));
+    let mut duplicate = body[..split].to_vec();
+    duplicate.extend_from_slice(&body[12..split]);
+    cases.push(signed(duplicate));
+    let mut reversed = body[..12].to_vec();
+    reversed.extend_from_slice(&body[split..]);
+    reversed.extend_from_slice(&body[12..split]);
+    cases.push(signed(reversed));
+    let mut bad_provenance = body.to_vec();
+    bad_provenance[document_offset + 4] = 0;
+    cases.push(signed(bad_provenance));
+    let mut invalid_utf8 = body.to_vec();
+    invalid_utf8[document_offset + 4] = 0xff;
+    cases.push(signed(invalid_utf8));
+    cases.push(vec![0; 4 * 1024 * 1024 + 1]);
+    for (index, candidate) in cases.into_iter().enumerate() {
+        fs::copy(&second, &broken).unwrap();
+        let sql = Connection::open(&broken).unwrap();
+        sql.execute(
+            "UPDATE extensions SET payload=? WHERE extension_name=?",
+            rusqlite::params![candidate, EXTENSION],
+        )
+        .unwrap();
+        drop(sql);
+        assert!(load(&broken).is_err(), "malformed case {index}");
+        let broken_sha = sha(&broken);
+        assert!(!edit(&broken, &rejected, &broken_sha, &a, ["remove", "", ""])
+            .status
+            .success());
+        assert!(!edit(&broken, &original, &broken_sha, &a, ["remove", "", ""])
+            .status
+            .success());
+        assert!(!rejected.exists());
+        assert_eq!(sha(&broken), broken_sha);
+        assert_eq!(sha(&original), original_sha);
+        assert_eq!(sha(&second), second_sha);
+    }
+    for (version, required) in [(2, 1), (1, 0)] {
+        fs::copy(&second, &broken).unwrap();
+        let sql = Connection::open(&broken).unwrap();
+        sql.execute(
+            "UPDATE extensions SET extension_version=?,required=? WHERE extension_name=?",
+            rusqlite::params![version, required, EXTENSION],
+        )
+        .unwrap();
+        drop(sql);
+        assert!(load(&broken).is_err());
+        assert!(!edit(
+            &broken,
+            &rejected,
+            &sha(&broken),
+            &a,
+            ["remove", "", ""]
+        )
+        .status
+        .success());
+        assert!(!rejected.exists());
+        assert_eq!(sha(&original), original_sha);
+        assert_eq!(sha(&second), second_sha);
+    }
+}
