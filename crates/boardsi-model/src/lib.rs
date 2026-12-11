@@ -5,6 +5,7 @@ mod coordinates;
 mod fabrication;
 mod identity;
 mod reference_assignment;
+mod signal_definition;
 mod source_layer_via;
 mod stackup_configuration;
 mod validation;
@@ -13,6 +14,7 @@ pub use coordinates::*;
 pub use fabrication::*;
 pub use identity::*;
 pub use reference_assignment::*;
+pub use signal_definition::*;
 pub use source_layer_via::*;
 pub use stackup_configuration::*;
 pub use validation::*;
@@ -344,6 +346,8 @@ pub struct BoardModel {
     pub nets: Vec<Net>,
     /// Explicit user reference selections, independent of imported NetRole.
     pub reference_assignments: ReferenceAssignments,
+    /// Explicit signal definitions; not a physical port or connectivity claim.
+    pub signal_definitions: SignalDefinitions,
     pub components: Vec<Component>,
     pub pins: Vec<Pin>,
     pub traces: Vec<Trace>,
@@ -369,6 +373,7 @@ impl BoardModel {
             materials: Vec::new(),
             nets: Vec::new(),
             reference_assignments: ReferenceAssignments::default(),
+            signal_definitions: SignalDefinitions::default(),
             components: Vec::new(),
             pins: Vec::new(),
             traces: Vec::new(),
