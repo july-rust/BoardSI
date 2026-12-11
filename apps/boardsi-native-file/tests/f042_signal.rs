@@ -49,7 +49,11 @@ impl Drop for TempDir {
 fn fixture() -> BoardModel {
     let mut board = f036_fixture::fixture();
     let source = board.sources[0].id.clone();
-    for (name, role) in [("a", NetRole::Ground), ("b", NetRole::Power), ("c", NetRole::Unknown)] {
+    for (name, role) in [
+        ("a", NetRole::Ground),
+        ("b", NetRole::Power),
+        ("c", NetRole::Unknown),
+    ] {
         board.nets.push(Net {
             meta: ObjectMeta {
                 id: ObjectId::new(&source, ObjectKind::Net, name, ""),
@@ -171,7 +175,11 @@ fn check(path: &Path, expected: &[(u64, &[&str])]) {
     assert_eq!(records.len(), expected.len());
     for (record, (id, nets)) in records.iter().zip(expected) {
         assert_eq!(record.id, *id);
-        let names: Vec<_> = record.nets.iter().map(|net| net.source_object.as_str()).collect();
+        let names: Vec<_> = record
+            .nets
+            .iter()
+            .map(|net| net.source_object.as_str())
+            .collect();
         assert_eq!(names.as_slice(), *nets);
     }
     let rows = list(path);
@@ -219,21 +227,46 @@ fn f042_worker_roundtrip_swap_remove_and_sql_oracle() {
     let original_sha = sha(&original);
     check(&original, &[]);
     let first = dir.path("first.bsi");
-    receipt(edit(&original, &first, &original_sha, &single("add", "1", 0, "a")));
+    receipt(edit(
+        &original,
+        &first,
+        &original_sha,
+        &single("add", "1", 0, "a"),
+    ));
     check(&first, &[(1, &["a"])]);
     let second = dir.path("second.bsi");
     receipt(edit(&first, &second, &sha(&first), &pair("add", "2")));
     check(&second, &[(1, &["a"]), (2, &["b", "c"])]);
     let third = dir.path("third.bsi");
-    receipt(edit(&second, &third, &sha(&second), &json!({"operation":"swap","definition_id":"2"})));
+    receipt(edit(
+        &second,
+        &third,
+        &sha(&second),
+        &json!({"operation":"swap","definition_id":"2"}),
+    ));
     check(&third, &[(1, &["a"]), (2, &["c", "b"])]);
     let fourth = dir.path("fourth.bsi");
-    receipt(edit(&third, &fourth, &sha(&third), &single("edit", "2", 1, "b")));
+    receipt(edit(
+        &third,
+        &fourth,
+        &sha(&third),
+        &single("edit", "2", 1, "b"),
+    ));
     check(&fourth, &[(1, &["a"]), (2, &["b"])]);
     let fifth = dir.path("fifth.bsi");
-    receipt(edit(&fourth, &fifth, &sha(&fourth), &json!({"operation":"remove","definition_id":"1"})));
+    receipt(edit(
+        &fourth,
+        &fifth,
+        &sha(&fourth),
+        &json!({"operation":"remove","definition_id":"1"}),
+    ));
     let empty = dir.path("empty.bsi");
-    receipt(edit(&fifth, &empty, &sha(&fifth), &json!({"operation":"remove","definition_id":"2"})));
+    receipt(edit(
+        &fifth,
+        &empty,
+        &sha(&fifth),
+        &json!({"operation":"remove","definition_id":"2"}),
+    ));
     check(&empty, &[]);
     assert_eq!(sha(&original), original_sha);
 }
@@ -246,7 +279,12 @@ fn f042_fail_closed_reference_conflict_and_safe_save() {
     let rejected = dir.path("rejected.bsi");
     save(&original, &fixture()).unwrap();
     let original_sha = sha(&original);
-    receipt(edit(&original, &selected, &original_sha, &single("add", "1", 0, "a")));
+    receipt(edit(
+        &original,
+        &selected,
+        &original_sha,
+        &single("add", "1", 0, "a"),
+    ));
     let selected_sha = sha(&selected);
     for request in [
         single("add", "2", 0, "a"),
@@ -256,12 +294,26 @@ fn f042_fail_closed_reference_conflict_and_safe_save() {
         json!({"operation":"add","definition_id":"2","type":"Differential","positive":reference(1,"b"),"negative":reference(1,"b")}),
         json!({"operation":"add","definition_id":"2","type":"Differential","positive":reference(1,"b")}),
     ] {
-        assert!(!edit(&selected, &rejected, &selected_sha, &request).status.success());
+        assert!(!edit(&selected, &rejected, &selected_sha, &request)
+            .status
+            .success());
         assert!(!rejected.exists());
     }
-    assert!(!edit(&selected, &rejected, &"0".repeat(64), &pair("add", "2")).status.success());
-    assert!(!edit(&selected, &original, &selected_sha, &pair("add", "2")).status.success());
-    assert!(!edit(&selected, &selected, &selected_sha, &pair("add", "2")).status.success());
+    assert!(
+        !edit(&selected, &rejected, &"0".repeat(64), &pair("add", "2"))
+            .status
+            .success()
+    );
+    assert!(
+        !edit(&selected, &original, &selected_sha, &pair("add", "2"))
+            .status
+            .success()
+    );
+    assert!(
+        !edit(&selected, &selected, &selected_sha, &pair("add", "2"))
+            .status
+            .success()
+    );
     assert!(save(&selected, &fixture()).is_err());
     let output = worker()
         .arg("save-reference-net")
@@ -275,17 +327,23 @@ fn f042_fail_closed_reference_conflict_and_safe_save() {
     assert!(!output.status.success());
     assert!(!rejected.exists());
     let assigned = dir.path("assigned.bsi");
-    receipt(worker()
-        .arg("save-reference-net")
-        .arg(&selected)
-        .arg(&assigned)
-        .arg(&selected_sha)
-        .arg(reference(1, "b").to_string())
-        .args(["assign", "synthetic", "A"])
-        .output()
-        .unwrap());
+    receipt(
+        worker()
+            .arg("save-reference-net")
+            .arg(&selected)
+            .arg(&assigned)
+            .arg(&selected_sha)
+            .arg(reference(1, "b").to_string())
+            .args(["assign", "synthetic", "A"])
+            .output()
+            .unwrap(),
+    );
     check(&assigned, &[(1, &["a"])]);
-    assert!(!edit(&assigned, &rejected, &sha(&assigned), &pair("add", "2")).status.success());
+    assert!(
+        !edit(&assigned, &rejected, &sha(&assigned), &pair("add", "2"))
+            .status
+            .success()
+    );
     assert_eq!(sha(&selected), selected_sha);
     assert_eq!(sha(&original), original_sha);
 }
@@ -296,16 +354,54 @@ fn f042_corrupt_required_payload_is_rejected() {
     let original = dir.path("original.bsi");
     let selected = dir.path("selected.bsi");
     let broken = dir.path("broken.bsi");
+    let rejected = dir.path("rejected.bsi");
     save(&original, &fixture()).unwrap();
-    receipt(edit(&original, &selected, &sha(&original), &pair("add", "1")));
+    receipt(edit(
+        &original,
+        &selected,
+        &sha(&original),
+        &pair("add", "1"),
+    ));
+    let original_sha = sha(&original);
     let selected_sha = sha(&selected);
     let bytes = payload(&selected);
     let split = bytes.len() - 32;
-    for offset in [0, 8, 12, 20, 29] {
-        let mut candidate = bytes[..split].to_vec();
+    let body = &bytes[..split];
+    let signed = |mut data: Vec<u8>| {
+        let digest = Sha256::digest(&data);
+        data.extend_from_slice(&digest);
+        data
+    };
+    let mut cases = Vec::new();
+    let mut bad_checksum = bytes.clone();
+    bad_checksum[12] ^= 0xff;
+    cases.push(("checksum", bad_checksum));
+    for (offset, label) in [(0, "magic"), (8, "count"), (20, "type"), (29, "length")] {
+        let mut candidate = body.to_vec();
         candidate[offset] ^= 0xff;
-        let digest = Sha256::digest(&candidate);
-        candidate.extend_from_slice(&digest);
+        cases.push((label, signed(candidate)));
+    }
+    let mut zero_id = body.to_vec();
+    zero_id[12..20].fill(0);
+    cases.push(("zero ID", signed(zero_id)));
+    cases.push(("truncated", signed(body[..body.len() - 1].to_vec())));
+    let mut trailing = body.to_vec();
+    trailing.push(0);
+    cases.push(("trailing", signed(trailing)));
+    let mut forged_row = body.to_vec();
+    let sql = Connection::open(&selected).unwrap();
+    let wrong_row: i64 = sql
+        .query_row(
+            "SELECT id FROM objects WHERE kind='Net' AND source_object='a'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    drop(sql);
+    forged_row[21..29].copy_from_slice(&wrong_row.to_le_bytes());
+    cases.push(("row identity mismatch", signed(forged_row)));
+    cases.push(("over budget", vec![0; 4 * 1024 * 1024 + 1]));
+    for (label, candidate) in cases {
         fs::copy(&selected, &broken).unwrap();
         let sql = Connection::open(&broken).unwrap();
         sql.execute(
@@ -314,7 +410,48 @@ fn f042_corrupt_required_payload_is_rejected() {
         )
         .unwrap();
         drop(sql);
-        assert!(load(&broken).is_err());
+        assert!(load(&broken).is_err(), "{label}");
+        let broken_sha = sha(&broken);
+        let remove = json!({"operation":"remove","definition_id":"1"});
+        assert!(!edit(&broken, &rejected, &broken_sha, &remove)
+            .status
+            .success());
+        assert!(!rejected.exists(), "{label}");
+        assert_eq!(sha(&broken), broken_sha);
+        assert_eq!(sha(&selected), selected_sha);
+        assert_eq!(sha(&original), original_sha);
     }
+    for (version, required) in [(2, 1), (1, 0)] {
+        fs::copy(&selected, &broken).unwrap();
+        let sql = Connection::open(&broken).unwrap();
+        sql.execute(
+            "UPDATE extensions SET extension_version=?,required=? WHERE extension_name=?",
+            rusqlite::params![version, required, EXTENSION],
+        )
+        .unwrap();
+        drop(sql);
+        assert!(load(&broken).is_err());
+        let broken_sha = sha(&broken);
+        let remove = json!({"operation":"remove","definition_id":"1"});
+        assert!(!edit(&broken, &rejected, &broken_sha, &remove)
+            .status
+            .success());
+        assert!(!rejected.exists());
+        assert_eq!(sha(&broken), broken_sha);
+    }
+    // SHA-256 is corruption detection, not authentication: changing a valid
+    // nonzero ID and recomputing the checksum creates another valid definition.
+    let mut valid = body.to_vec();
+    valid[12..20].copy_from_slice(&254u64.to_le_bytes());
+    fs::copy(&selected, &broken).unwrap();
+    let sql = Connection::open(&broken).unwrap();
+    sql.execute(
+        "UPDATE extensions SET payload=? WHERE extension_name=?",
+        rusqlite::params![signed(valid), EXTENSION],
+    )
+    .unwrap();
+    drop(sql);
+    check(&broken, &[(254, &["b", "c"])]);
     assert_eq!(sha(&selected), selected_sha);
+    assert_eq!(sha(&original), original_sha);
 }

@@ -22,3 +22,8 @@
 | T13 | New-only Worker save and source digest guard; existing file preservation tests |
 
 Remaining: exact-head CI, actual platform receipts, targeted uncovered cases, final independent review, documentation reconciliation, protected merge and actual Main push validation. Do not promote this ledger to PASS until executed evidence is available. No new release or physical SI claim.
+
+## Observed first candidate results
+
+- Exact HEAD `9ff3a1ec3c320407a0f63e51ce2ecfb5f1b9e14e`: 10/16 workflows PASS; actual Qt F042 PASS on Windows x64/ARM64, macOS ARM64 and Linux offscreen ([Qt runtime](https://github.com/july-rust/BoardSI/actions/runs/48721584420)). All three model tests and two of three Worker integration tests passed in the observed Debug runs on all four targets. Third Worker test failed because the test changed the nonzero definition ID 1 into another valid nonzero ID 254 and recomputed SHA-256, then incorrectly expected rejection. Historical failures retained. Rustfmt diffs separately caused formatting failures. [Numerical core](https://github.com/july-rust/BoardSI/actions/runs/48721584444); [Codex exact-head review](https://github.com/july-rust/BoardSI/pull/720#issuecomment-7611151458) reported zero findings.
+- Follow-up applies the logged rustfmt changes and replaces the ambiguous mutation with explicit zero-ID rejection, unsigned checksum damage, malformed lengths/count/type, forged row identity, truncated/trailing data, over-budget and unsupported flag/version checks; adds a positive valid re-signed ID case. No validation rule weakened. Actual CI and independent review of the new exact HEAD are required.

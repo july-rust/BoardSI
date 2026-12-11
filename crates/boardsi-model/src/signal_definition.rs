@@ -273,7 +273,8 @@ mod tests {
         let mut refs = std::mem::take(&mut board.reference_assignments);
         refs.remove(&board, &a).unwrap();
         board.reference_assignments = refs;
-        board.signal_definitions = SignalDefinitions::from_records(&board, [single(1, &a)]).unwrap();
+        board.signal_definitions =
+            SignalDefinitions::from_records(&board, [single(1, &a)]).unwrap();
         let mut refs = std::mem::take(&mut board.reference_assignments);
         assert_eq!(
             refs.assign(&board, reference),

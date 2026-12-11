@@ -659,11 +659,22 @@ fn f040_multilayer_repeated_worker_roundtrip_with_rich_geometry() {
         )
         .unwrap();
         check_oracle(&swapped, &expected, &thicknesses);
-        for category in ["nets", "traces", "arcs", "areas", "pads", "vias", "reference-nets"] {
+        for category in [
+            "nets",
+            "traces",
+            "arcs",
+            "areas",
+            "pads",
+            "vias",
+            "reference-nets",
+        ] {
             assert_eq!(inspect(&current, category), inspect(&swapped, category));
         }
         let geometry = "SELECT * FROM geometry ORDER BY 1";
-        assert_eq!(stored_rows(&current, geometry), stored_rows(&swapped, geometry));
+        assert_eq!(
+            stored_rows(&current, geometry),
+            stored_rows(&swapped, geometry)
+        );
         for (path, sha) in &history {
             assert_eq!(digest(path), *sha);
         }
