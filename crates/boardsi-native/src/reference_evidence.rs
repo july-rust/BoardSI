@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 pub(crate) const NAME: &str = "org.boardsi.user.reference-net-assignment";
 pub(crate) const VERSION: i64 = 1;
 const MAGIC: &[u8; 8] = b"BREF0001";
-const MAX_BYTES: usize = 4 * 1024 * 1024;
+pub(crate) const MAX_BYTES: usize = 4 * 1024 * 1024;
 const MAX_RECORDS: usize = 4096;
 
 fn append(out: &mut Vec<u8>, bytes: &[u8]) -> Result<()> {
@@ -56,10 +56,7 @@ fn identity(id: &ObjectId) -> Result<Vec<u8>> {
     Ok(out)
 }
 
-pub(crate) fn encode(
-    board: &BoardModel,
-    ids: &BTreeMap<ObjectId, i64>,
-) -> Result<Vec<u8>> {
+pub(crate) fn encode(board: &BoardModel, ids: &BTreeMap<ObjectId, i64>) -> Result<Vec<u8>> {
     let count = board.reference_assignments.iter().count();
     if count == 0 || count > MAX_RECORDS {
         return Err(invalid("F041 assignment count"));
@@ -89,7 +86,9 @@ fn take<'a>(rest: &mut &'a [u8], len: usize) -> Result<&'a [u8]> {
 
 fn read_number(rest: &mut &[u8]) -> Result<usize> {
     Ok(u32::from_le_bytes(
-        take(rest, 4)?.try_into().map_err(|_| invalid("F041 length"))?,
+        take(rest, 4)?
+            .try_into()
+            .map_err(|_| invalid("F041 length"))?,
     ) as usize)
 }
 
@@ -125,13 +124,18 @@ pub(crate) fn decode(
     let mut records = Vec::with_capacity(count);
     for _ in 0..count {
         let row = i64::from_le_bytes(
-            take(&mut rest, 8)?.try_into().map_err(|_| invalid("F041 row key"))?,
+            take(&mut rest, 8)?
+                .try_into()
+                .map_err(|_| invalid("F041 row key"))?,
         );
         let id = shared::lookup(objects, row)?;
         if read_field(&mut rest)? != identity(&id)?.as_slice() {
             return Err(invalid("F041 full identity mismatch"));
         }
-        if records.last().is_some_and(|previous: &ReferenceAssignment| previous.net_id >= id) {
+        if records
+            .last()
+            .is_some_and(|previous: &ReferenceAssignment| previous.net_id >= id)
+        {
             return Err(invalid("F041 noncanonical assignment order"));
         }
         records.push(ReferenceAssignment {
