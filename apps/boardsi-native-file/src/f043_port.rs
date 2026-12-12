@@ -556,6 +556,18 @@ mod tests {
         save(&source, &super::super::f043_fixture::single_fixture()).unwrap();
         let source_digest = super::super::file_sha256(&source).unwrap();
 
+        let occupied = dir.join("single-existing-destination.bsi");
+        fs::write(&occupied, b"preserve-existing-destination").unwrap();
+        let occupied_before = fs::read(&occupied).unwrap();
+        assert!(invoke(&source, &occupied, &single_request()).is_err());
+        assert_eq!(fs::read(&occupied).unwrap(), occupied_before);
+
+        let invalid_zref = dir.join("single-invalid-zref.bsi");
+        let invalid_request = single_request().replace("\\"zref_ohms\\":\\"50\\"", "\\"zref_ohms\\":\\"0\\"");
+        assert!(invoke(&source, &invalid_zref, &invalid_request).is_err());
+        assert!(!invalid_zref.exists());
+        assert_eq!(super::super::file_sha256(&source).unwrap(), source_digest);
+
         let receipt = invoke(&source, &added, &single_request()).unwrap();
         assert_eq!(receipt["port_configuration_operation"], "add");
         assert_eq!(receipt["port_configuration_id"], "2");
