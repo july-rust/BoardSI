@@ -220,7 +220,12 @@ static bool runF036MaterialQualification(const QString &nativeBinary,
     seed.setProcessEnvironment(env);
     seed.start(nativeBinary,{"f036-seed",file});
     if(!seed.waitForStarted(15000) || !seed.waitForFinished(60000) ||
-       seed.exitStatus()!=QProcess::NormalExit || seed.exitCode()!=0)return false;
+       seed.exitStatus()!=QProcess::NormalExit || seed.exitCode()!=0) {
+        qCritical()<<"F043 FAIL seed"<<seed.errorString()<<seed.exitStatus()<<seed.exitCode()
+                   <<"file"<<file<<"stdout"<<seed.readAllStandardOutput()<<"stderr"<<seed.readAllStandardError();
+        return false;
+    }
+    qInfo()<<"F043 seed PASS"<<file<<QFileInfo::exists(file);
     const auto digestOf=[](const QString &path){
         QFile f(path);
         if(!f.open(QIODevice::ReadOnly))return QByteArray();
@@ -944,6 +949,8 @@ static bool runF042SignalQualification(const QString &nativeBinary,
 static bool runF043PortQualification(const QString &nativeBinary,
                                       const QTemporaryDir &dir,
                                       QJsonObject &evidence) {
+    qInfo()<<"F043 START"<< "tempdir"<<dir.path()<<"valid"<<dir.isValid()<<"native"<<nativeBinary;
+    if(!dir.isValid()){qCritical()<<"F043 FAIL invalid temporary directory";return false;}
     PreviewWindow window(QString(),QString(),QString(),QString(),nativeBinary);
     window.resize(1024,768);window.show();
     auto *panel=window.nativePanel();
@@ -972,7 +979,9 @@ static bool runF043PortQualification(const QString &nativeBinary,
         return hash.addData(&f)?hash.result():QByteArray();
     };
     const auto before=digestOf(file);
-    if(before.size()!=32 || !window.openNativeCandidate(file))return false;
+    qInfo()<<"F043 source digest"<<before.size()<<file;
+    if(before.size()!=32){qCritical()<<"F043 FAIL source digest"<<file;return false;}
+    if(!window.openNativeCandidate(file)){qCritical()<<"F043 FAIL open Native source"<<file;return false;}
     const auto until=[&](const std::function<bool()> &condition) {
         if(condition())return true;
         QEventLoop loop;QTimer timer;QElapsedTimer clock;clock.start();timer.setInterval(5);
@@ -984,31 +993,45 @@ static bool runF043PortQualification(const QString &nativeBinary,
     const auto finish=[&] {
         return until([&]{return !panel->busy();}) && panel->status().startsWith("COMPLETED");
     };
-    if(!finish())return false;
+    if(!finish()){qCritical()<<"F043 FAIL initial Native load"<<panel->status();return false;}
+    qInfo()<<"F043 Native source load PASS";
     const auto selectCategory=[&](const QString &name,int count,int index) {
         if(!toggle->isChecked())toggle->click();
         const int selected=category->findData(name);
-        if(selected<0)return false;
+        if(selected<0){qCritical()<<"F043 FAIL category missing"<<name;return false;}
         category->setCurrentIndex(selected);query->click();
         if(!until([&]{return query->isEnabled() && fields->topLevelItemCount()==count &&
-                              status->text().startsWith("Native snapshot /");}))return false;
+                              status->text().startsWith("Native snapshot /");})){
+            qCritical()<<"F043 FAIL category query"<<name<<"expected"<<count
+                       <<"actual"<<fields->topLevelItemCount()<<"status"<<status->text()
+                       <<"queryEnabled"<<query->isEnabled();
+            return false;
+        }
         if(index>=0)fields->setCurrentItem(fields->topLevelItem(index));
         return true;
     };
     QMap<QString,int> contacts;
     if(!selectCategory("connectivity-nodes",8,-1))return false;
+    qInfo()<<"F043 connectivity node page PASS"<<fields->topLevelItemCount();
     for(int i=0;i<fields->topLevelItemCount();++i) {
         fields->setCurrentItem(fields->topLevelItem(i));
         const auto row=inspector->selectedConnectivityNodeRow();
-        if(row.isEmpty())return false;
+        if(row.isEmpty()){qCritical()<<"F043 FAIL selected connectivity node row"<<i;return false;}
         const auto name=row.value("meta").toObject().value("id").toObject()
             .value("source_object").toString();
         const int index=row.value("reference").toObject().value("index").toInt(-1);
-        if(name.isEmpty() || index<0 || contacts.contains(name))return false;
+        if(name.isEmpty() || index<0 || contacts.contains(name)){
+            qCritical()<<"F043 FAIL contact identity"<<i<<name<<index<<row;
+            return false;
+        }
         contacts.insert(name,index);
     }
     for(const auto &name:{"p-near","n-near","p-far","n-far","se-near","se-far","gnd-near","gnd-far"})
-        if(!contacts.contains(QString::fromLatin1(name)))return false;
+        if(!contacts.contains(QString::fromLatin1(name))){
+            qCritical()<<"F043 FAIL missing fixture contact"<<name<<contacts;
+            return false;
+        }
+    qInfo()<<"F043 contact identity map PASS"<<contacts;
 
     const auto selectSignal=[&](const QString &id,const QString &type) {
         if(!selectCategory("signal-definitions",2,-1))return false;
@@ -1018,12 +1041,13 @@ static bool runF043PortQualification(const QString &nativeBinary,
             if(row.value("definition_id").toString()==id &&
                row.value("type").toString()==type)return true;
         }
+        qCritical()<<"F043 FAIL signal definition not found"<<id<<type;
         return false;
     };
     const auto create=[&](const QString &signalId,const QString &signalType,const QString &configId,
                           const QStringList &signalNames,const QStringList &referenceNames,
                           const QStringList &directions,const QString &target) {
-        if(!selectSignal(signalId,signalType))return false;
+        if(!selectSignal(signalId,signalType)){qCritical()<<"F043 FAIL select signal"<<signalId<<signalType;return false;}
         panel->setPortTargetForTest(target);
         bool compact=false;
         QTimer::singleShot(0,panel,[&]{
@@ -1062,7 +1086,12 @@ static bool runF043PortQualification(const QString &nativeBinary,
             else dialog->reject();
         });
         edit->click();
-        return compact && finish() && panel->loadedPath()==target;
+        const bool completed=compact && finish() && panel->loadedPath()==target;
+        if(!completed)qCritical()<<"F043 FAIL create port configuration"<<configId
+                                 <<"compact"<<compact<<"status"<<panel->status()
+                                 <<"loaded"<<panel->loadedPath()<<"target"<<target;
+        else qInfo()<<"F043 create port configuration PASS"<<configId<<signalType;
+        return completed;
     };
     const auto inspectConfig=[&](const QString &path,int count,int index) {
         if(!window.openNativeCandidate(path) || !finish() ||
