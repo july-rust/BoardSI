@@ -194,6 +194,30 @@ mod tests {
         let mut board=super::super::f043_fixture::fixture();
         let refs_before=board.reference_assignments.clone();
         let signals_before=board.signal_definitions.clone();
+        let single_net=match &board.signal_definitions.iter().find(|d|d.id==2).unwrap().nets {
+            boardsi_model::SignalNets::Single(net)=>net.clone(),
+            _=>panic!("F043 fixture single signal definition"),
+        };
+        let reference_net=board.reference_assignments.iter().next().unwrap().net_id.clone();
+        let contact=|name:&str| board.connectivity.nodes.iter()
+            .find(|node|node.meta.id.source_object==name).unwrap().meta.id.clone();
+        let plane=boardsi_model::PortTerminalPlane{normal_x:1,normal_y:0};
+        let port=|number,endpoint,direction,signal_contact,reference_contact| boardsi_model::PhysicalPort {
+            number,endpoint,signal_role:boardsi_model::PortSignalRole::Single,direction,
+            termination:boardsi_model::PortTermination::Matched,signal_net:single_net.clone(),
+            reference_net:reference_net.clone(),signal_contact,reference_contact,
+            zref_ohms:Rational::integer(50),terminal_plane:plane,
+        };
+        let configuration=boardsi_model::PortConfiguration {
+            id:1,signal_definition_id:2,kind:boardsi_model::PortConfigurationType::SingleEnded,
+            ports:vec![
+                port(1,boardsi_model::PortEndpoint::Near,boardsi_model::PortDirection::Source,contact("se-near"),contact("gnd-near")),
+                port(2,boardsi_model::PortEndpoint::Far,boardsi_model::PortDirection::Load,contact("se-far"),contact("gnd-far")),
+            ],document:"F043 preserved by F044".into(),revision:"A".into(),
+            status:boardsi_model::PortConfigurationStatus::ConfiguredUnvalidated,
+        };
+        let ports_before=boardsi_model::PortConfigurations::from_records(&board,[configuration]).unwrap();
+        board.port_configurations=ports_before.clone();
         save(&source,&board).unwrap();
         let source_digest=super::super::file_sha256(&source).unwrap();
         let linear_request=request("Linear","0","Hz","30","GHz",31,true);
@@ -207,6 +231,7 @@ mod tests {
         assert_eq!(profile.point_count,31); assert!(profile.include_dc);
         assert_eq!(loaded.model().reference_assignments,refs_before);
         assert_eq!(loaded.model().signal_definitions,signals_before);
+        assert_eq!(loaded.model().port_configurations,ports_before);
         assert_eq!(super::super::file_sha256(&source).unwrap(),source_digest);
         let log_request=request("Logarithmic","1.25","MHz","30","GHz",61,true);
         invoke(&linear,&log,&log_request).unwrap();
