@@ -1092,7 +1092,8 @@ static bool runF043PortQualification(const QString &nativeBinary,
        digestOf(file)!=before)return false;
 
     // An invalid Reference Contact must fail closed and preserve the accepted source.
-    if(!selectCategory("port-configurations",2,1))return false;
+    const auto singleSha=digestOf(single);
+    if(singleSha.size()!=32 || !selectCategory("port-configurations",2,1))return false;
     panel->setPortTargetForTest(rejected);
     QTimer::singleShot(0,panel,[&]{
         auto *dialog=panel->findChild<QDialog *>("f043PortDialog");
@@ -1105,8 +1106,8 @@ static bool runF043PortQualification(const QString &nativeBinary,
     });
     edit->click();
     if(!until([&]{return !panel->busy() && panel->status().startsWith("FAILED");}) ||
-       QFileInfo::exists(rejected) || digestOf(single)!=digestOf(single) ||
-       digestOf(file)!=before)return false;
+       QFileInfo::exists(rejected) || digestOf(single)!=singleSha ||
+       digestOf(file)!=before || !window.openNativeCandidate(single) || !finish())return false;
 
     // Remove the Differential configuration while preserving the Single-Ended one.
     if(!selectCategory("port-configurations",2,0))return false;
