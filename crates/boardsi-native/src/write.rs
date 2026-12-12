@@ -455,7 +455,7 @@ pub(crate) fn write_board(tx: &Transaction<'_>, board: &BoardModel, uuid: &str) 
     if !board.port_configurations.is_empty() {
         use crate::port_evidence::{encode, NAME, VERSION};
         let payload = encode(board, &ids)?;
-        user_extension_bytes = crate::port_evidence::checked_total_user_extension_bytes(
+        crate::port_evidence::checked_total_user_extension_bytes(
             user_extension_bytes,
             payload.len(),
         )?;

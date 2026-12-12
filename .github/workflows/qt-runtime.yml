@@ -183,6 +183,7 @@ jobs:
       - name: F043 required Rust model, Native and Worker qualification
         shell: bash
         run: |
+          rustup component add --toolchain "$RUSTUP_TOOLCHAIN" rustfmt
           cargo fmt --all -- --check
           cargo test --locked -p boardsi-model -- --nocapture
           cargo test --locked -p boardsi-native -- --nocapture
