@@ -319,7 +319,12 @@ static bool runF037ThicknessQualification(const QString &nativeBinary,
     seed.setProcessEnvironment(env);
     seed.start(nativeBinary,{"f036-seed",file});
     if(!seed.waitForStarted(15000) || !seed.waitForFinished(60000) ||
-       seed.exitStatus()!=QProcess::NormalExit || seed.exitCode()!=0)return false;
+       seed.exitStatus()!=QProcess::NormalExit || seed.exitCode()!=0) {
+        qCritical()<<"F043 FAIL seed"<<seed.errorString()<<seed.exitStatus()<<seed.exitCode()
+                   <<"file"<<file<<"stdout"<<seed.readAllStandardOutput()<<"stderr"<<seed.readAllStandardError();
+        return false;
+    }
+    qInfo()<<"F043 seed PASS"<<file<<QFileInfo::exists(file);
     const auto digestOf=[](const QString &path){
         QFile f(path);
         if(!f.open(QIODevice::ReadOnly))return QByteArray();
