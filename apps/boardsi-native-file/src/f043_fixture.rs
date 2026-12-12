@@ -88,6 +88,22 @@ pub(super) fn fixture() -> BoardModel {
             width_m: Rational::new(1, 100_000).unwrap(),
         });
     }
+    board.traces.push(Trace {
+        meta: meta(ObjectKind::Trace, "trace-unassigned"),
+        layer: copper.id.clone(),
+        net: None,
+        centreline: vec![
+            Point {
+                frame: frame.id.clone(),
+                ticks: [0, 150],
+            },
+            Point {
+                frame: frame.id.clone(),
+                ticks: [1000, 150],
+            },
+        ],
+        width_m: Rational::new(1, 100_000).unwrap(),
+    });
     for (name, conductor, site) in [
         ("p-near", "trace-p", ContactSite::TraceVertex(0)),
         ("n-near", "trace-n", ContactSite::TraceVertex(0)),
@@ -97,6 +113,7 @@ pub(super) fn fixture() -> BoardModel {
         ("se-far", "trace-se", ContactSite::TraceVertex(1)),
         ("gnd-near", "trace-gnd", ContactSite::TraceVertex(0)),
         ("gnd-far", "trace-gnd", ContactSite::TraceVertex(1)),
+        ("floating-contact", "trace-unassigned", ContactSite::TraceVertex(0)),
     ] {
         board.connectivity.nodes.push(ConnectivityNode {
             meta: meta(ObjectKind::Node, name),
