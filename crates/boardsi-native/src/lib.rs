@@ -3,6 +3,7 @@ mod bsig;
 mod encoding;
 mod gerber_evidence;
 mod migration;
+mod port_evidence;
 mod read;
 mod recovery;
 mod reference_evidence;
@@ -127,6 +128,7 @@ fn same_semantics(a: &boardsi_model::BoardModel, b: &boardsi_model::BoardModel) 
         && sorted_equal(&a.nets, &b.nets, |x| &x.meta.id)
         && a.reference_assignments == b.reference_assignments
         && a.signal_definitions == b.signal_definitions
+        && a.port_configurations == b.port_configurations
         && sorted_equal(&a.components, &b.components, |x| &x.meta.id)
         && sorted_equal(&a.pins, &b.pins, |x| &x.meta.id)
         && sorted_equal(&a.traces, &b.traces, |x| &x.meta.id)
