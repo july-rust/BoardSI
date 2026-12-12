@@ -1,6 +1,6 @@
-# F042 Native Signal Definition — candidate qualification
+# F042 Native Signal Definition — final qualification
 
-**TARGETED CODE CANDIDATE QUALIFIED; FINAL EXACT-HEAD PROTECTED INTEGRATION PENDING.** F041 accepted Main `d8b34b535bbab01c18f29ae4f0b19bae0f36d6c8`, [final receipt](https://github.com/july-rust/BoardSI/pull/719#issuecomment-7610749213). F038/F039 original exhaustive scope remains PARTIAL.
+**DEFINED SCOPE COMPLETE — protected integration and Main push qualification recorded below.** F041 accepted Main `d8b34b535bbab01c18f29ae4f0b19bae0f36d6c8`, [final receipt](https://github.com/july-rust/BoardSI/pull/719#issuecomment-7610749213). F038/F039 original exhaustive scope remains PARTIAL.
 
 ## Candidate contract
 
@@ -21,7 +21,7 @@
 | T11–T12 | Actual Qt F011 harness: current rows, capture, dialog cancellation/ABA, Single to Differential edit, P/N swap, duplicate rejection, reopen and remove |
 | T13 | New-only Worker save and source digest guard; existing file preservation tests |
 
-Final acceptance requires exact-head CI and independent review, protected merge and actual Main push validation. No new release or physical SI claim. F042 uses existing guarded publication and persistent session lifecycle; independent old F041 executable replay and F042-specific fault injection at every inherited I/O race boundary are not separately demonstrated by the targeted tests. Do not interpret the implemented-scope evidence as exhaustive physical or lifecycle qualification.
+Defined-scope acceptance requires no further F042 source change. F042 uses existing guarded publication and persistent session lifecycle; independent old F041 executable replay and F042-specific fault injection at every inherited I/O race boundary were not separately demonstrated. Do not interpret this implemented-scope evidence as exhaustive physical or lifecycle qualification.
 
 ## Observed first candidate results
 
@@ -30,4 +30,26 @@ Final acceptance requires exact-head CI and independent review, protected merge 
 
 ## Second candidate evidence and final integration
 
-- Exact code HEAD `6856536dd478bb035b277c5fd8974e3779f7346c`: [Numerical core](https://github.com/july-rust/BoardSI/actions/runs/48726241603) 5/5, [F004 Compatibility](https://github.com/july-rust/BoardSI/actions/runs/48726241544) 5/5, [Qt runtime](https://github.com/july-rust/BoardSI/actions/runs/48726241622) 5/5. Actual logs confirm all three F042 integration tests and F040 rich Stackup preservation on four targets; native Debug and Release repeat all three F042 model tests, three Worker tests and F040 preservation on Windows x64, Windows ARM64, macOS ARM64. Actual Qt F042 PASS on all four targets (Linux offscreen provisional). Exact-head [Codex](https://github.com/july-rust/BoardSI/pull/720#issuecomment-7611866292) zero findings. Overall 15/16: [M0 F6 restricted Qt](https://github.com/july-rust/BoardSI/actions/runs/48726241617/job/149784358510) failed before building because rustup Clippy installation conflicted with `bin/cargo-clippy`; missing downstream evidence was consequential. No waiver. Final documentation-only follow-up reconciles README, checklist and validation index together; final full PR HEAD and Main receipts must be recorded in PR #720. No change to product source or tests in this follow-up.
+- Exact code HEAD `6856536dd478bb035b277c5fd8974e3779f7346c`: [Numerical core](https://github.com/july-rust/BoardSI/actions/runs/48726241603) 5/5, [F004 Compatibility](https://github.com/july-rust/BoardSI/actions/runs/48726241544) 5/5, [Qt runtime](https://github.com/july-rust/BoardSI/actions/runs/48726241622) 5/5. Actual logs confirm all three F042 integration tests and F040 rich Stackup preservation on four targets; native Debug and Release repeat all three F042 model tests, three Worker tests and F040 preservation on Windows x64, Windows ARM64, macOS ARM64. Actual Qt F042 PASS on all four targets (Linux offscreen provisional). Exact-head [Codex](https://github.com/july-rust/BoardSI/pull/720#issuecomment-7611866292) zero findings. Overall 15/16: [M0 F6 restricted Qt](https://github.com/july-rust/BoardSI/actions/runs/48726241617/job/149784358510) failed before building because rustup Clippy installation conflicted with `bin/cargo-clippy`; missing downstream evidence was consequential. No waiver. Final PR and Main receipts are recorded in the section below. Documentation synchronization is handled by the follow-up documentation-only PR; no product source or tests are changed there.
+
+
+## Final protected integration and Main push result — 2026-12-12 KST
+
+**F042 defined-scope status: COMPLETE.** No outstanding F042 implementation or acceptance gate remains within the declared scope.
+
+- Final PR HEAD: `6a3a20a60a4b7a6068203785244e4c8bf66c843b`.
+- Exact-head Codex review: zero findings.
+- PR #720 workflows: **16/16 PASS**.
+- PR #720: protected squash merge completed 2026-12-11 23:46:05 UTC; Main commit `314fcc022e893f4031506516a7cfc7bf1bdf8e7f`.
+- Main push workflows: **11/12 PASS**. The only failure is the separate A_021 native PADS POUROUT V9 source-parity regression in the Windows ARM64 Qt Runtime job; it is not an F042 test failure and is not waived.
+- The Windows ARM64 Qt Runtime log explicitly records F042 actual Native Qt signal definition, P/N swap, fail-closed and reopen **PASS**. F042-specific Qt checks passed on Windows x64, Windows ARM64, macOS ARM64 and Linux offscreen (provisional).
+- A_021 Windows ARM64 evidence: fixture import, source properties, layer/net filter restore and RHI source geometry checks failed; malformed V9 rejection and Clear reset passed. The same A_021 regression passed on Windows x64 and macOS ARM64.
+- No production release, physical port configuration, electrical continuity, reference-return path or physical SI qualification is claimed.
+
+### Final evidence
+
+- [PR #720 final receipt](https://github.com/july-rust/BoardSI/pull/720)
+- [Main merge commit](https://github.com/july-rust/BoardSI/commit/314fcc022e893f4031506516a7cfc7bf1bdf8e7f)
+- [Main Qt Runtime — 11/12 aggregate result](https://github.com/july-rust/BoardSI/actions/runs/48900571287)
+- [Main Numerical Core](https://github.com/july-rust/BoardSI/actions/runs/48900571180)
+- [Main F004 Compatibility](https://github.com/july-rust/BoardSI/actions/runs/48900571217)
