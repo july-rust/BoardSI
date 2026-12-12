@@ -459,14 +459,13 @@ fn validate_record(
         }
         validate_plane(board, port, signal_node, reference_node)?;
     }
-    if record.kind == PortConfigurationType::Differential {
-        if record.ports[0].terminal_plane != record.ports[1].terminal_plane
+    if record.kind == PortConfigurationType::Differential
+        && (record.ports[0].terminal_plane != record.ports[1].terminal_plane
             || record.ports[2].terminal_plane != record.ports[3].terminal_plane
             || record.ports[0].direction != record.ports[1].direction
-            || record.ports[2].direction != record.ports[3].direction
-        {
-            return Err(PortConfigurationError::InvalidPortOrder);
-        }
+            || record.ports[2].direction != record.ports[3].direction)
+    {
+        return Err(PortConfigurationError::InvalidPortOrder);
     }
     Ok(())
 }
