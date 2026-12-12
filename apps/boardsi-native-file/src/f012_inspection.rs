@@ -568,17 +568,28 @@ pub(super) fn query_loaded(
                 let mut ports = Vec::with_capacity(record.ports.len());
                 for port in &record.ports {
                     let signal_index = match positions {
-                        Some(map) => map
-                            .get(&port.signal_contact)
-                            .and_then(|(category, index)| (*category == "connectivity-nodes").then_some(*index)),
-                        None => b.connectivity.nodes.iter().position(|node| node.meta.id == port.signal_contact),
+                        Some(map) => map.get(&port.signal_contact).and_then(|(category, index)| {
+                            (*category == "connectivity-nodes").then_some(*index)
+                        }),
+                        None => b
+                            .connectivity
+                            .nodes
+                            .iter()
+                            .position(|node| node.meta.id == port.signal_contact),
                     }
                     .ok_or("BSI_F043_SIGNAL_CONTACT")?;
                     let reference_index = match positions {
-                        Some(map) => map
-                            .get(&port.reference_contact)
-                            .and_then(|(category, index)| (*category == "connectivity-nodes").then_some(*index)),
-                        None => b.connectivity.nodes.iter().position(|node| node.meta.id == port.reference_contact),
+                        Some(map) => {
+                            map.get(&port.reference_contact)
+                                .and_then(|(category, index)| {
+                                    (*category == "connectivity-nodes").then_some(*index)
+                                })
+                        }
+                        None => b
+                            .connectivity
+                            .nodes
+                            .iter()
+                            .position(|node| node.meta.id == port.reference_contact),
                     }
                     .ok_or("BSI_F043_REFERENCE_CONTACT")?;
                     let signal_net_index = match positions {
@@ -592,10 +603,17 @@ pub(super) fn query_loaded(
                         Some(map) => map
                             .get(&port.reference_net)
                             .and_then(|(category, index)| (*category == "nets").then_some(*index)),
-                        None => b.nets.iter().position(|net| net.meta.id == port.reference_net),
+                        None => b
+                            .nets
+                            .iter()
+                            .position(|net| net.meta.id == port.reference_net),
                     }
                     .ok_or("BSI_F043_REFERENCE_NET")?;
-                    let signal_node = b.connectivity.nodes.get(signal_index).ok_or("BSI_F043_SIGNAL_CONTACT")?;
+                    let signal_node = b
+                        .connectivity
+                        .nodes
+                        .get(signal_index)
+                        .ok_or("BSI_F043_SIGNAL_CONTACT")?;
                     let reference_node = b.connectivity.nodes.get(reference_index).ok_or("BSI_F043_REFERENCE_CONTACT")?;
                     let signal_net = b.nets.get(signal_net_index).ok_or("BSI_F043_SIGNAL_NET")?;
                     let reference_net = b.nets.get(reference_net_index).ok_or("BSI_F043_REFERENCE_NET")?;
