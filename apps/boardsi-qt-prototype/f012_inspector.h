@@ -586,6 +586,19 @@ class F012Inspector final : public QWidget {
                     names.append(entry.toObject().value("name").toString());
                 item->setText(1,row.value("type").toString()+" / "+names.join(" / "));
             }
+            if(category_=="connectivity-nodes") {
+                publishedMemberRefs_.append(row.value("reference").toObject());
+                item->setData(0,Qt::UserRole+2,QVariant::fromValue(row));
+                item->setText(0,QString("Contact #%1").arg(row.value("reference").toObject().value("index").toInt(-1)));
+                item->setText(1,row.value("conductor").toObject().value("source_object").toString()
+                    +" / "+row.value("site").toString());
+            }
+            if(category_=="port-configurations") {
+                publishedMemberRefs_.append(row);
+                item->setData(0,Qt::UserRole+2,QVariant::fromValue(row));
+                item->setText(0,QString("Port Configuration #%1").arg(row.value("configuration_id").toString()));
+                item->setText(1,row.value("type").toString()+" / "+row.value("status").toString());
+            }
             if(row.value("reference").isObject())
                 item->setData(0,Qt::UserRole,QVariant::fromValue(row.value("reference").toObject()));
             if(category_=="materials" || category_=="layers")
@@ -1110,7 +1123,7 @@ class F012Inspector final : public QWidget {
                    (type!="Single" && type!="Differential") ||
                    nets.size()!=(type=="Single"?1:2) ||
                    row.value("definition_status")!="VALID" ||
-                   row.value("port_configuration")!="NOT_CONFIGURED" ||
+                   (row.value("port_configuration")!="NOT_CONFIGURED" && row.value("port_configuration")!="CONFIGURED_UNVALIDATED") ||
                    row.value("physical_si")!="NOT_RUN") {
                     failSession("FAILED / invalid Signal Definition page");return;
                 }
@@ -1129,6 +1142,122 @@ class F012Inspector final : public QWidget {
                         failSession("FAILED / invalid Signal Definition Net");return;
                     }
                     identities.append(identity);
+                }
+            }
+        }
+        if(category_=="connectivity-nodes") {
+            QList<QJsonObject> identities;
+            QList<int> indices;
+            int rowIndex=0;
+            for(const auto &value:rows.toArray()) {
+                const auto row=value.toObject(),meta=row.value("meta").toObject(),
+                    nodeId=meta.value("id").toObject(),ref=row.value("reference").toObject(),
+                    conductorId=row.value("conductor").toObject(),
+                    layerId=row.value("layer").toObject(),
+                    net=row.value("net").toObject(),netRef=net.value("reference").toObject(),
+                    netId=netRef.value("id").toObject();
+                const bool assignedNet=netRef.value("category")=="nets" && netId.value("kind")=="Net";
+                const bool unassignedNet=net.value("name")=="UNASSIGNED" && net.value("reference").isNull();
+                const int index=ref.value("index").toInt(-1);
+                if(!value.isObject() || !meta.value("id").isObject() || nodeId.value("kind")!="Node" ||
+                   ref.value("category")!="connectivity-nodes" || index!=offset_+rowIndex ||
+                   ref.value("id")!=nodeId ||
+                   (conductorId.value("kind")!="Trace" && conductorId.value("kind")!="Arc" &&
+                    conductorId.value("kind")!="Area" && conductorId.value("kind")!="Pad" &&
+                    conductorId.value("kind")!="Via") ||
+                   layerId.value("kind")!="Layer" || row.value("site").toString().isEmpty() ||
+                   !net.value("name").isString() || (!assignedNet && !unassignedNet) ||
+                   row.value("physical_contact")!="NOT_VERIFIED" ||
+                   nodeId.value("source_index").toInt(-1)<0 ||
+                   nodeId.value("source_object").toString().isEmpty() ||
+                   identities.contains(nodeId) || indices.contains(index)) {
+                    failSession("FAILED / invalid Connectivity Node page");return;
+                }
+                identities.append(nodeId);indices.append(index);++rowIndex;
+            }
+        }
+        if(category_=="port-configurations") {
+            const auto positiveI128=[](const QString &raw) {
+                static const QString maximum=QStringLiteral("170141183460469231731687303715884105727");
+                if(raw.isEmpty() || raw=="0" ||
+                   (raw.size()>1 && raw.at(0)==QLatin1Char('0')))return false;
+                for(const QChar digit:raw) {
+                    if(digit.unicode()<'0' || digit.unicode()>'9')return false;
+                }
+                return raw.size()<maximum.size() ||
+                    (raw.size()==maximum.size() && raw<=maximum);
+            };
+            qulonglong previous=0;
+            for(const auto &value:rows.toArray()) {
+                const auto row=value.toObject();
+                bool idOk=false,signalOk=false;
+                const auto raw=row.value("configuration_id").toString();
+                const auto rawSignal=row.value("signal_definition_id").toString();
+                const auto id=raw.toULongLong(&idOk),signalId=rawSignal.toULongLong(&signalOk);
+                const auto type=row.value("type").toString();
+                const auto ports=row.value("ports").toArray();
+                const int expected=type=="SingleEnded"?2:type=="Differential"?4:0;
+                if(!value.isObject() || !idOk || id==0 || id<=previous ||
+                   QString::number(id)!=raw || !signalOk || signalId==0 ||
+                   QString::number(signalId)!=rawSignal || expected==0 || ports.size()!=expected ||
+                   row.value("status")!="CONFIGURED_UNVALIDATED" ||
+                   row.value("document").toString().trimmed().isEmpty() ||
+                   row.value("revision").toString().trimmed().isEmpty() ||
+                   row.value("physical_si")!="NOT_RUN") {
+                    failSession("FAILED / invalid Port Configuration page");return;
+                }
+                previous=id;
+                QList<QJsonObject> signalContacts;
+                for(int i=0;i<ports.size();++i) {
+                    const auto port=ports.at(i).toObject();
+                    const auto signalNet=port.value("signal_net").toObject(),
+                        referenceNet=port.value("reference_net").toObject(),
+                        signalRef=signalNet.value("reference").toObject(),
+                        referenceRef=referenceNet.value("reference").toObject(),
+                        signalContact=port.value("signal_contact").toObject(),
+                        referenceContact=port.value("reference_contact").toObject();
+                    const auto signalIdObject=signalRef.value("id").toObject(),
+                        referenceIdObject=referenceRef.value("id").toObject();
+                    const auto plane=port.value("terminal_plane_normal").toArray();
+                    const auto zref=port.value("zref_ohms").toObject();
+                    const QString endpoint=(type=="SingleEnded"?(i==0?"Near":"Far"):(i<2?"Near":"Far"));
+                    const QString role=(type=="SingleEnded"?"Single":(i%2==0?"Positive":"Negative"));
+                    const QString numerator=zref.value("numerator").toString();
+                    const QString denominator=zref.value("denominator").toString();
+                    bool normalXOk=false,normalYOk=false;
+                    const auto normalX=plane.size()==2?plane.at(0).toString().toLongLong(&normalXOk):0;
+                    const auto normalY=plane.size()==2?plane.at(1).toString().toLongLong(&normalYOk):0;
+                    if(!port.value("number").isDouble() || port.value("number").toInt(-1)!=i+1 ||
+                       port.value("endpoint")!=endpoint || port.value("signal_role")!=role ||
+                       (port.value("direction")!="Source" && port.value("direction")!="Load") ||
+                       (port.value("termination")!="Unspecified" && port.value("termination")!="Open" &&
+                        port.value("termination")!="Matched") ||
+                       signalRef.value("category")!="nets" || referenceRef.value("category")!="nets" ||
+                       signalIdObject.value("kind")!="Net" || referenceIdObject.value("kind")!="Net" ||
+                       signalIdObject==referenceIdObject ||
+                       signalContact.value("category")!="connectivity-nodes" ||
+                       referenceContact.value("category")!="connectivity-nodes" ||
+                       signalContact.value("id").toObject().value("kind")!="Node" ||
+                       referenceContact.value("id").toObject().value("kind")!="Node" ||
+                       signalContact==referenceContact || signalContacts.contains(signalContact) ||
+                       !positiveI128(numerator) || !positiveI128(denominator) ||
+                       plane.size()!=2 || !normalXOk || !normalYOk ||
+                       QString::number(normalX)!=plane.at(0).toString() ||
+                       QString::number(normalY)!=plane.at(1).toString() ||
+                       (normalX==0 && normalY==0)) {
+                        failSession("FAILED / invalid physical Port row");return;
+                    }
+                    signalContacts.append(signalContact);
+                }
+                if(type=="Differential") {
+                    const auto p=ports.at(0).toObject(),n=ports.at(1).toObject(),
+                        farP=ports.at(2).toObject(),farN=ports.at(3).toObject();
+                    if(p.value("direction")!=n.value("direction") ||
+                       farP.value("direction")!=farN.value("direction") ||
+                       p.value("terminal_plane_normal")!=n.value("terminal_plane_normal") ||
+                       farP.value("terminal_plane_normal")!=farN.value("terminal_plane_normal")) {
+                        failSession("FAILED / invalid Differential Port ordering");return;
+                    }
                 }
             }
         }
@@ -1452,7 +1581,7 @@ public:
                                       "drill-history:","padstack-history:","component-history:","pin-history:","outline-history:",
                                       "area-segments:","outline-segments:","area-cutouts:","outline-cutouts:",
                                       "area-cutout-segments::","outline-cutout-segments::","custom-pad-segments::",
-                                      "net-members:","layer-members:","net-search","reference-nets","signal-definitions"};
+                                      "net-members:","layer-members:","net-search","reference-nets","signal-definitions","connectivity-nodes","port-configurations"};
         for(const auto &category:categories)categoryBox_->addItem(category,category);
         query_=new QPushButton("Inspect / First page",this);
         query_->setObjectName("f012InspectionQuery");
@@ -1851,6 +1980,40 @@ public:
         const auto row=item->data(0,Qt::UserRole+2).value<QJsonObject>();
         return row==publishedMemberRefs_.at(index).toObject()?row:QJsonObject();
     }
+    QJsonObject selectedConnectivityNodeRow() const {
+        if(!ready_ || changed_ || suspended_ || stopping_ || completing_ || publishing_ ||
+           path_.isEmpty() || !worker_ || worker_->state()!=QProcess::Running ||
+           !pendingSelection_.isEmpty() || !pendingSearchText_.isEmpty() ||
+           !selection_.isEmpty() || category_!="connectivity-nodes" ||
+           publishedCategory_!=category_ || categoryBox_->currentData()!=category_)return {};
+        auto *item=fields_->currentItem();
+        if(!item)return {};
+        const int index=fields_->indexOfTopLevelItem(item);
+        if(index<0 || index>=publishedMemberRefs_.size())return {};
+        const auto row=item->data(0,Qt::UserRole+2).value<QJsonObject>();
+        const auto ref=row.value("reference").toObject();
+        return ref==publishedMemberRefs_.at(index).toObject() &&
+            ref==item->data(0,Qt::UserRole).value<QJsonObject>() &&
+            ref.value("category")=="connectivity-nodes" &&
+            ref.value("id").toObject().value("kind")=="Node" ? row : QJsonObject();
+    }
+    QJsonObject selectedPortConfigurationRow() const {
+        if(!ready_ || changed_ || suspended_ || stopping_ || completing_ || publishing_ ||
+           path_.isEmpty() || !worker_ || worker_->state()!=QProcess::Running ||
+           !pendingSelection_.isEmpty() || !pendingSearchText_.isEmpty() ||
+           !selection_.isEmpty() || category_!="port-configurations" ||
+           publishedCategory_!=category_ || categoryBox_->currentData()!=category_)return {};
+        auto *item=fields_->currentItem();
+        if(!item)return {};
+        const int index=fields_->indexOfTopLevelItem(item);
+        if(index<0 || index>=publishedMemberRefs_.size())return {};
+        const auto row=item->data(0,Qt::UserRole+2).value<QJsonObject>();
+        return row==publishedMemberRefs_.at(index).toObject()?row:QJsonObject();
+    }
+    QString portSelectionToken() const {
+        return document_+":"+session_+":"+generation_+":"+QString::number(referenceSelectionRevision_);
+    }
+
     // Only an accepted, current Material page can authorize an edit.
     QString materialSelectionToken() const {
         return document_+":"+session_+":"+generation_;

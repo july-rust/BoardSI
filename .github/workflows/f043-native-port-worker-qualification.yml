@@ -1,0 +1,59 @@
+name: F043 Native Port Worker Qualification
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "apps/boardsi-native-file/**"
+      - "crates/boardsi-model/**"
+      - "crates/boardsi-native/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - ".github/workflows/f043-native-port-worker-qualification.yml"
+  push:
+    branches: [main]
+    paths:
+      - "apps/boardsi-native-file/**"
+      - "crates/boardsi-model/**"
+      - "crates/boardsi-native/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - ".github/workflows/f043-native-port-worker-qualification.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: f043-native-port-worker-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  native-worker-tests:
+    name: Native Worker / ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, windows-2022, windows-11-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - name: Checkout exact PR revision
+        uses: actions/checkout@v4
+
+      - name: Install repository Rust toolchain
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.75.0
+          components: rustfmt, clippy
+
+      - name: Cache Cargo dependencies
+        uses: Swatinem/rust-cache@v2
+
+      - name: Verify formatting
+        run: cargo fmt --all -- --check
+
+      - name: Run F043 Canonical Port Model unit tests
+        run: cargo test -p boardsi-model --locked -- --nocapture
+
+      - name: Run F043 Native Worker unit tests
+        run: cargo test -p boardsi-native-file --locked -- --nocapture

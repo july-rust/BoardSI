@@ -114,6 +114,7 @@ impl<'a> ObjectIndex<'a> {
         add!("vias", board.vias);
         add!("drills", board.drills);
         add!("outlines", board.outlines);
+        add!("connectivity-nodes", board.connectivity.nodes);
         let mut nets = BTreeMap::new();
         let mut layers = BTreeMap::new();
         let mut memberships = 0usize;
@@ -411,6 +412,7 @@ impl<'a> ObjectIndex<'a> {
             Some("Via") => ObjectKind::Via,
             Some("Drill") => ObjectKind::Drill,
             Some("Outline") => ObjectKind::Outline,
+            Some("Node") => ObjectKind::Node,
             _ => return Err("BSI_F013_ID_KIND".into()),
         };
         let id = ObjectId::new(
@@ -1015,5 +1017,22 @@ mod tests {
         assert_eq!(read_frame(&mut two, || {}).unwrap(), Some(json!({})));
         assert_eq!(read_frame(&mut two, || {}).unwrap(), Some(json!({})));
         assert!(read_frame(&mut two, || {}).unwrap().is_none());
+    }
+}
+
+#[cfg(test)]
+mod f043_node_lookup_tests {
+    use super::ObjectIndex;
+
+    #[test]
+    fn connectivity_node_identity_resolves_to_its_native_inspection_position() {
+        let board = super::super::f043_fixture::fixture();
+        let index = ObjectIndex::build(&board).unwrap();
+        let node = &board.connectivity.nodes[0];
+        let identity = super::super::f012_inspection::id(&board, &node.meta.id);
+        let resolved = index.lookup(&identity).unwrap();
+        assert_eq!(resolved["category"], "connectivity-nodes");
+        assert_eq!(resolved["index"], 0);
+        assert_eq!(resolved["id"], identity);
     }
 }

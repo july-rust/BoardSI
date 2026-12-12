@@ -7,6 +7,9 @@
 #include <QFileDialog>
 #include <QFormLayout>
 #include <QLineEdit>
+#include <QTableWidget>
+#include <QHeaderView>
+#include <QMessageBox>
 #include <QComboBox>
 #include <QGraphicsItem>
 #include <QHash>
@@ -454,12 +457,14 @@ class F0031NativePanel final : public QWidget {
     QPushButton *referenceEdit_=nullptr;
     QString expectedReferenceOperation_;
     QPushButton *signalCapture_=nullptr,*signalEdit_=nullptr,*signalClear_=nullptr;
+    QPushButton *portEdit_=nullptr,*portRemove_=nullptr;
+    QString expectedPortOperation_,expectedPortId_;
     QLabel *signalCaptureStatus_=nullptr;
     QJsonObject signalCapturedNet_,signalCapturedDefinition_;
     QString signalStageToken_,expectedSignalOperation_,expectedSignalId_;
 
 #ifdef BOARDSI_RUNTIME_TEST
-    QString materialTargetForTest_, thicknessTargetForTest_, reflowTargetForTest_, referenceTargetForTest_, signalTargetForTest_;
+    QString materialTargetForTest_, thicknessTargetForTest_, reflowTargetForTest_, referenceTargetForTest_, signalTargetForTest_, portTargetForTest_;
 #endif
     QMetaObject::Connection inspectorPicking_;
     bool navigatingNetLayer_=false;
@@ -495,6 +500,8 @@ class F0031NativePanel final : public QWidget {
         if(referenceEdit_)referenceEdit_->setEnabled(!running_ && !readOnly_ && !loaded_.isEmpty());
         for(auto *button:{signalCapture_,signalEdit_,signalClear_})
             if(button)button->setEnabled(!running_ && !readOnly_ && !loaded_.isEmpty());
+        if(portEdit_)portEdit_->setEnabled(!running_ && !readOnly_ && !loaded_.isEmpty());
+        if(portRemove_)portRemove_->setEnabled(!running_ && !readOnly_ && !loaded_.isEmpty());
         if(inspector_) {
             const bool resumed=inspectorSuspended_ && !running_;
             inspectorSuspended_=running_;
@@ -1033,12 +1040,23 @@ class F0031NativePanel final : public QWidget {
         if(operation_=="save-signal-definition" &&
            (receipt.value("signal_operation")!=expectedSignalOperation_ ||
             receipt.value("signal_definition_id")!=expectedSignalId_ ||
-            receipt.value("port_configuration")!="NOT_CONFIGURED" ||
+            (receipt.value("port_configuration")!="NOT_CONFIGURED" && receipt.value("port_configuration")!="CONFIGURED_UNVALIDATED") ||
             !receipt.value("signal_definition_count").isDouble() ||
             receipt.value("signal_definition_count").toInt(-1)<0 ||
             receipt.value("signal_definition_count").toInt(-1)>4096 ||
             receipt.value("signal_definition_count").toDouble()!=receipt.value("signal_definition_count").toInt(-1))) {
             state("FAILED / Signal Definition save receipt mismatch");return;
+        }
+        if(operation_=="save-port-configuration" &&
+           (receipt.value("port_configuration_operation")!=expectedPortOperation_ ||
+            receipt.value("port_configuration_id")!=expectedPortId_ ||
+            receipt.value("port_configuration_status")!=(expectedPortOperation_=="remove"?"REMOVED":"CONFIGURED_UNVALIDATED") ||
+            receipt.value("physical_si")!="NOT_RUN" ||
+            !receipt.value("port_configuration_count").isDouble() ||
+            receipt.value("port_configuration_count").toInt(-1)<0 ||
+            receipt.value("port_configuration_count").toInt(-1)>4096 ||
+            receipt.value("port_configuration_count").toDouble()!=receipt.value("port_configuration_count").toInt(-1))) {
+            state("FAILED / Port Configuration save receipt mismatch");return;
         }
         if(operation_=="save-reference-net" &&
            (receipt.value("reference_operation")!=expectedReferenceOperation_ ||
@@ -1406,6 +1424,16 @@ public:
         connect(signalCapture_,&QPushButton::clicked,this,[this]{captureSignalSelection();});
         connect(signalEdit_,&QPushButton::clicked,this,[this]{editSignalDefinition();});
         connect(signalClear_,&QPushButton::clicked,this,[this]{clearSignalCapture();});
+        auto *portBar=new QHBoxLayout;
+        portEdit_=new QPushButton("Manual Port Configuration (Save As)",this);
+        portEdit_->setObjectName("f043PortEdit");
+        portRemove_=new QPushButton("Remove Port Configuration (Save As)",this);
+        portRemove_->setObjectName("f043PortRemove");
+        portEdit_->setEnabled(false);portRemove_->setEnabled(false);
+        portBar->addWidget(portEdit_);portBar->addWidget(portRemove_);
+        layout->addLayout(portBar);
+        connect(portEdit_,&QPushButton::clicked,this,[this]{editPortConfiguration();});
+        connect(portRemove_,&QPushButton::clicked,this,[this]{removePortConfiguration();});
         connect(inspectToggle_,&QPushButton::toggled,inspector_,&QWidget::setVisible);
         connect(inspectToggle_,&QPushButton::toggled,this,[this](bool visible){
             if(!visible)inspector_->cancelSelection();
@@ -1459,6 +1487,7 @@ public:
     void setReflowTargetForTest(const QString &path) {reflowTargetForTest_=path;}
     void setReferenceTargetForTest(const QString &path) {referenceTargetForTest_=path;}
     void setSignalTargetForTest(const QString &path) {signalTargetForTest_=path;}
+    void setPortTargetForTest(const QString &path) {portTargetForTest_=path;}
     void holdRenderForTest(bool hold) {if(!running_)holdRenderForTest_=hold;}
     qsizetype stagedCountForTest() const {return stagedScene_?renderIndex_:0;}
     qsizetype highlightStagedCountForTest() const {return highlightStaged_.size();}
@@ -1671,6 +1700,216 @@ public:
         }
         expectedSignalOperation_=action;expectedSignalId_=id->text();
         begin("save-signal-definition",target,{"save-signal-definition",loaded_,target,acceptedDigest_,
+            QString::fromUtf8(QJsonDocument(request).toJson(QJsonDocument::Compact))});
+    }
+    void editPortConfiguration() {
+        if(running_ || readOnly_ || loaded_.isEmpty())return;
+        const auto existing=inspector_->selectedPortConfigurationRow();
+        const auto signal=inspector_->selectedSignalDefinitionRow();
+        const bool editing=!existing.isEmpty();
+        if(!editing && signal.isEmpty()) {
+            state("Select a current Signal Definition row, or an existing Port Configuration row");
+            return;
+        }
+        const QString path=loaded_,digest=acceptedDigest_;
+        const QString token=inspector_->portSelectionToken();
+        const auto stillCurrent=[&] {
+            return !running_ && !readOnly_ && loaded_==path && acceptedDigest_==digest &&
+                inspector_->portSelectionToken()==token &&
+                inspector_->selectedPortConfigurationRow()==existing &&
+                inspector_->selectedSignalDefinitionRow()==signal;
+        };
+        const QString signalId=editing?existing.value("signal_definition_id").toString():
+            signal.value("definition_id").toString();
+        const QString type=editing?existing.value("type").toString():
+            (signal.value("type").toString()=="Single"?"SingleEnded":"Differential");
+        if(signalId.isEmpty() || (type!="SingleEnded" && type!="Differential")) {
+            state("FAILED / invalid Signal Definition selection");return;
+        }
+        const int count=type=="SingleEnded"?2:4;
+        QDialog dialog(this);
+        dialog.setObjectName("f043PortDialog");
+        dialog.setWindowTitle(editing?"Edit Manual Port Configuration / Save As":
+                                       "Create Manual Port Configuration / Save As");
+        dialog.setMinimumWidth(860);
+        auto *form=new QFormLayout(&dialog);
+        auto *id=new QLineEdit(&dialog);id->setObjectName("f043PortId");id->setMaxLength(20);
+        if(editing)id->setText(existing.value("configuration_id").toString());
+        id->setReadOnly(editing);
+        form->addRow("Configuration ID",id);
+        auto *definition=new QLabel(signalId,&dialog);
+        definition->setObjectName("f043SignalDefinitionId");
+        form->addRow("Signal Definition ID",definition);
+        auto *kind=new QLabel(type,&dialog);
+        form->addRow("Port type",kind);
+        auto *document=new QLineEdit(&dialog);document->setObjectName("f043PortDocument");
+        auto *revision=new QLineEdit(&dialog);revision->setObjectName("f043PortRevision");
+        if(editing) {
+            document->setText(existing.value("document").toString());
+            revision->setText(existing.value("revision").toString());
+        }
+        form->addRow("Document / provenance",document);
+        form->addRow("Revision",revision);
+        auto *table=new QTableWidget(count,8,&dialog);
+        table->setObjectName("f043PortTable");
+        table->setHorizontalHeaderLabels({"Port","Signal Node Index","Reference Node Index",
+                                          "Zref (ohm)","Normal X","Normal Y","Direction","Termination"});
+        table->verticalHeader()->setVisible(false);
+        table->horizontalHeader()->setSectionResizeMode(QHeaderView::ResizeToContents);
+        table->horizontalHeader()->setStretchLastSection(true);
+        const auto existingPorts=editing?existing.value("ports").toArray():QJsonArray{};
+        auto rationalText=[](const QJsonObject &value) {
+            const QString numerator=value.value("numerator").toString();
+            const QString denominator=value.value("denominator").toString();
+            return denominator=="1"?numerator:numerator+"/"+denominator;
+        };
+        for(int i=0;i<count;++i) {
+            auto *number=new QTableWidgetItem(QString::number(i+1));
+            number->setFlags(Qt::ItemIsEnabled|Qt::ItemIsSelectable);
+            table->setItem(i,0,number);
+            const auto old=i<existingPorts.size()?existingPorts.at(i).toObject():QJsonObject{};
+            const auto signalRef=old.value("signal_contact").toObject();
+            const auto referenceRef=old.value("reference_contact").toObject();
+            const auto plane=old.value("terminal_plane_normal").toArray();
+            auto addEdit=[&](int column,const QString &objectName,const QString &value) {
+                auto *edit=new QLineEdit(&dialog);edit->setObjectName(objectName);edit->setText(value);
+                table->setCellWidget(i,column,edit);
+            };
+            addEdit(1,QString("f043SignalContact_%1").arg(i+1),
+                    signalRef.isEmpty()?QString():QString::number(signalRef.value("index").toInt(-1)));
+            addEdit(2,QString("f043ReferenceContact_%1").arg(i+1),
+                    referenceRef.isEmpty()?QString():QString::number(referenceRef.value("index").toInt(-1)));
+            addEdit(3,QString("f043Zref_%1").arg(i+1),
+                    rationalText(old.value("zref_ohms").toObject()));
+            addEdit(4,QString("f043NormalX_%1").arg(i+1),
+                    plane.size()==2?plane.at(0).toString():QString());
+            addEdit(5,QString("f043NormalY_%1").arg(i+1),
+                    plane.size()==2?plane.at(1).toString():QString());
+            auto *direction=new QComboBox(&dialog);direction->setObjectName(QString("f043Direction_%1").arg(i+1));
+            direction->addItem("Select...", "");
+            direction->addItem("Source", "Source");direction->addItem("Load", "Load");
+            const int directionIndex=direction->findData(old.value("direction").toString());
+            if(directionIndex>=0)direction->setCurrentIndex(directionIndex);
+            table->setCellWidget(i,6,direction);
+            auto *termination=new QComboBox(&dialog);termination->setObjectName(QString("f043Termination_%1").arg(i+1));
+            termination->addItem("Unspecified", "Unspecified");
+            termination->addItem("Open", "Open");termination->addItem("Matched", "Matched");
+            const int terminationIndex=termination->findData(old.value("termination").toString());
+            if(terminationIndex>=0)termination->setCurrentIndex(terminationIndex);
+            table->setCellWidget(i,7,termination);
+            table->setRowHeight(i,32);
+        }
+        table->setMinimumHeight(count*34+34);
+        form->addRow(table);
+        auto *note=new QLabel(
+            "Contact indexes are read from Native Inspector → connectivity-nodes. "
+            "Each Reference Contact must belong to an F041-assigned Reference Net. "
+            "Normal X/Y define the exact vertical terminal-plane normal in board XY. "
+            "Zref is entered explicitly. Saved state remains CONFIGURED_UNVALIDATED; physical SI is NOT_RUN.",
+            &dialog);
+        note->setWordWrap(true);form->addRow(note);
+        auto *buttons=new QDialogButtonBox(QDialogButtonBox::Ok|QDialogButtonBox::Cancel,&dialog);
+        connect(buttons,&QDialogButtonBox::accepted,&dialog,&QDialog::accept);
+        connect(buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
+        form->addRow(buttons);
+        dialog.resize(1000,440);
+        if(dialog.exec()!=QDialog::Accepted || !stillCurrent())return;
+        if(editing && id->text().trimmed()!=existing.value("configuration_id").toString()) {
+            state("FAILED / Configuration ID is immutable during edit");return;
+        }
+        bool idOk=false;const auto configNumber=id->text().toULongLong(&idOk);
+        if(!idOk || configNumber==0 || QString::number(configNumber)!=id->text()) {
+            state("FAILED / invalid Port Configuration ID");return;
+        }
+        if(document->text().trimmed().isEmpty() || revision->text().trimmed().isEmpty()) {
+            state("FAILED / document and revision provenance are required");return;
+        }
+        QJsonArray ports;
+        for(int i=0;i<count;++i) {
+            auto *signalIndex=qobject_cast<QLineEdit *>(table->cellWidget(i,1));
+            auto *referenceIndex=qobject_cast<QLineEdit *>(table->cellWidget(i,2));
+            auto *zref=qobject_cast<QLineEdit *>(table->cellWidget(i,3));
+            auto *normalX=qobject_cast<QLineEdit *>(table->cellWidget(i,4));
+            auto *normalY=qobject_cast<QLineEdit *>(table->cellWidget(i,5));
+            auto *direction=qobject_cast<QComboBox *>(table->cellWidget(i,6));
+            auto *termination=qobject_cast<QComboBox *>(table->cellWidget(i,7));
+            bool signalOk=false,referenceOk=false,xOk=false,yOk=false;
+            const auto signalValue=signalIndex?signalIndex->text().toUInt(&signalOk):0;
+            const auto referenceValue=referenceIndex?referenceIndex->text().toUInt(&referenceOk):0;
+            const auto x=normalX?normalX->text().toLongLong(&xOk):0;
+            const auto y=normalY?normalY->text().toLongLong(&yOk):0;
+            if(!signalOk || !referenceOk || !xOk || !yOk ||
+               QString::number(signalValue)!=signalIndex->text() ||
+               QString::number(referenceValue)!=referenceIndex->text() ||
+               QString::number(x)!=normalX->text() || QString::number(y)!=normalY->text() ||
+               !zref || zref->text().trimmed().isEmpty() ||
+               !direction || direction->currentData().toString().isEmpty() || !termination) {
+                state(QString("FAILED / incomplete Port %1 fields").arg(i+1));return;
+            }
+            ports.append(QJsonObject{
+                {"number",i+1},{"signal_contact_index",static_cast<qint64>(signalValue)},
+                {"reference_contact_index",static_cast<qint64>(referenceValue)},
+                {"zref_ohms",zref->text().trimmed()},
+                {"normal_x",QString::number(x)},{"normal_y",QString::number(y)},
+                {"direction",direction->currentData().toString()},
+                {"termination",termination->currentData().toString()}
+            });
+        }
+        const QString operation=editing?"edit":"add";
+        const QJsonObject request{
+            {"operation",operation},{"configuration_id",id->text()},
+            {"signal_definition_id",signalId},{"type",type},
+            {"document",document->text().trimmed()},{"revision",revision->text().trimmed()},
+            {"ports",ports}
+        };
+        QString target;
+#ifdef BOARDSI_RUNTIME_TEST
+        if(!portTargetForTest_.isEmpty()) {
+            target=portTargetForTest_;portTargetForTest_.clear();
+        } else
+#endif
+        target=QFileDialog::getSaveFileName(this,"Save Port Configuration as new Native file",QString(),"BoardSI (*.bsi)");
+        if(target.isEmpty() || !stillCurrent())return;
+        if(!target.endsWith(".bsi"))target+=".bsi";
+        if(QFileInfo::exists(target)) {
+            state("FAILED / F043 destination must be a new .bsi file");return;
+        }
+        expectedPortOperation_=operation;expectedPortId_=id->text();
+        begin("save-port-configuration",target,{"save-port-configuration",loaded_,target,acceptedDigest_,
+            QString::fromUtf8(QJsonDocument(request).toJson(QJsonDocument::Compact))});
+    }
+    void removePortConfiguration() {
+        if(running_ || readOnly_ || loaded_.isEmpty())return;
+        const auto row=inspector_->selectedPortConfigurationRow();
+        if(row.isEmpty()) {
+            state("Select a current Port Configuration row in the Native Inspector");return;
+        }
+        const QString path=loaded_,digest=acceptedDigest_;
+        const QString token=inspector_->portSelectionToken();
+        const QString id=row.value("configuration_id").toString();
+        const auto stillCurrent=[&] {
+            return !running_ && !readOnly_ && loaded_==path && acceptedDigest_==digest &&
+                inspector_->portSelectionToken()==token &&
+                inspector_->selectedPortConfigurationRow()==row;
+        };
+        if(QMessageBox::question(this,"Remove Port Configuration",
+             "Remove Port Configuration #"+id+" and save a new Native file?")!=QMessageBox::Yes ||
+           !stillCurrent())return;
+        QString target;
+#ifdef BOARDSI_RUNTIME_TEST
+        if(!portTargetForTest_.isEmpty()) {
+            target=portTargetForTest_;portTargetForTest_.clear();
+        } else
+#endif
+        target=QFileDialog::getSaveFileName(this,"Save Port Configuration removal as new Native file",QString(),"BoardSI (*.bsi)");
+        if(target.isEmpty() || !stillCurrent())return;
+        if(!target.endsWith(".bsi"))target+=".bsi";
+        if(QFileInfo::exists(target)) {
+            state("FAILED / F043 destination must be a new .bsi file");return;
+        }
+        const QJsonObject request{{"operation","remove"},{"configuration_id",id}};
+        expectedPortOperation_="remove";expectedPortId_=id;
+        begin("save-port-configuration",target,{"save-port-configuration",loaded_,target,acceptedDigest_,
             QString::fromUtf8(QJsonDocument(request).toJson(QJsonDocument::Compact))});
     }
     void editReferenceNet() {

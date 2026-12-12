@@ -19,6 +19,7 @@ pub enum ReferenceAssignmentError {
     DuplicateAssignment,
     Capacity,
     SignalConflict,
+    PortConflict,
 }
 
 /// All entries are explicit user selections. A Net's imported role is never changed.
@@ -155,6 +156,9 @@ impl ReferenceAssignments {
         let inventory = net_inventory(board)?;
         self.check_existing(&inventory)?;
         check_id(&inventory, id)?;
+        if board.port_configurations.references_reference_net(id) {
+            return Err(ReferenceAssignmentError::PortConflict);
+        }
         Ok(self.records.remove(id).is_some())
     }
 }

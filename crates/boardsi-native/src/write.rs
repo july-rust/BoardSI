@@ -427,9 +427,14 @@ pub(crate) fn write_board(tx: &Transaction<'_>, board: &BoardModel, uuid: &str) 
     )?;
     let sources = sources(tx, board)?;
     let ids = objects(tx, board, &sources)?;
+    let mut user_extension_bytes = 0usize;
     if !board.reference_assignments.is_empty() {
         use crate::reference_evidence::{encode, NAME, VERSION};
         let payload = encode(board, &ids)?;
+        user_extension_bytes = crate::port_evidence::checked_total_user_extension_bytes(
+            user_extension_bytes,
+            payload.len(),
+        )?;
         tx.execute(
             "INSERT INTO extensions(extension_name,extension_version,required,payload) VALUES(?,?,1,?)",
             params![NAME, VERSION, payload],
@@ -438,6 +443,22 @@ pub(crate) fn write_board(tx: &Transaction<'_>, board: &BoardModel, uuid: &str) 
     if !board.signal_definitions.is_empty() {
         use crate::signal_evidence::{encode, NAME, VERSION};
         let payload = encode(board, &ids)?;
+        user_extension_bytes = crate::port_evidence::checked_total_user_extension_bytes(
+            user_extension_bytes,
+            payload.len(),
+        )?;
+        tx.execute(
+            "INSERT INTO extensions(extension_name,extension_version,required,payload) VALUES(?,?,1,?)",
+            params![NAME, VERSION, payload],
+        )?;
+    }
+    if !board.port_configurations.is_empty() {
+        use crate::port_evidence::{encode, NAME, VERSION};
+        let payload = encode(board, &ids)?;
+        crate::port_evidence::checked_total_user_extension_bytes(
+            user_extension_bytes,
+            payload.len(),
+        )?;
         tx.execute(
             "INSERT INTO extensions(extension_name,extension_version,required,payload) VALUES(?,?,1,?)",
             params![NAME, VERSION, payload],

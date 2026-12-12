@@ -2,7 +2,7 @@
 
 > **보관 원칙:** 검증 기록은 역사적 사실을 증명하는 원장입니다. 이 목록에 문서가 존재한다는 사실은 해당 단계의 정식 제품 인수를 뜻하지 않습니다. 각 문서에 기록된 PASS/FAIL과 당시 SHA/실험 조건이 우선하며, **현재 상태의 유일한 정본은 [개발 체크리스트](../development-checklist.md)**입니다.
 >
-> **색인 범위:** 2026-11-07 KST 기준 기존 검증 Markdown 원장, [Validation 개요](README.md) 제외. 현재 파일 목록을 작성한 것이며 외부 웹 링크·내부 앵커까지 모든 접속을 보증한 것이 아닙니다.
+> **색인 범위:** 2026-12-12 KST 기준 기존 검증 Markdown 원장, [Validation 개요](README.md) 제외. 현재 파일 목록을 작성한 것이며 외부 웹 링크·내부 앵커까지 모든 접속을 보증한 것이 아닙니다.
 
 ## F_034 Windows x64 Native IPC Attribution
 
@@ -23,6 +23,12 @@
 ## F_038 Native Stackup Z Reflow
 
 - [Exact downstream Z reconstruction, preview and guarded new-only Save As](f038-native-stackup-z-reflow-qualification.md) — **implemented scope qualified / original scope PARTIAL**
+
+## F_041–F_043 Native Reference, Signal and Port Configuration · 2026-12-12 KST
+
+- [F_041 Native Reference Net Assignment](f041-native-reference-net-assignment.md) — defined scope complete; PR #719.
+- [F_042 Native Signal Definition](f042-native-signal-definition-qualification.md) — defined scope complete; PR #720. Initial Windows ARM64 failure retained; targeted retry passed.
+- [F_043 Manual Single-Ended / Differential Port Configuration](f043-native-port-configuration-qualification.md) — **DEFINED-SCOPE QUALIFIED**; PR #722, implementation HEAD `1898904`, PR CI 17/17, Worker 3/3 native platforms, actual Qt 3/3 native platforms, exact-HEAD Codex review with no major findings. Physical contact and physical SI remain unqualified.
 
 ## F_003 Native BSI Writer/Reader · 2026-11-15 KST
 

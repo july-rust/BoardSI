@@ -39,6 +39,7 @@ pub enum SignalDefinitionError {
     UnknownNet,
     DuplicateNet,
     ReferenceConflict,
+    PortConflict,
     Capacity,
 }
 
@@ -132,8 +133,16 @@ impl SignalDefinitions {
         board: &BoardModel,
         record: SignalDefinition,
     ) -> Result<(), SignalDefinitionError> {
-        if !self.records.contains_key(&record.id) {
-            return Err(SignalDefinitionError::UnknownDefinition);
+        let previous = self
+            .records
+            .get(&record.id)
+            .ok_or(SignalDefinitionError::UnknownDefinition)?;
+        if previous != &record
+            && board
+                .port_configurations
+                .references_signal_definition(record.id)
+        {
+            return Err(SignalDefinitionError::PortConflict);
         }
         let id = record.id;
         *self = Self::from_records(
@@ -149,6 +158,9 @@ impl SignalDefinitions {
     pub fn remove(&mut self, board: &BoardModel, id: u64) -> Result<(), SignalDefinitionError> {
         if !self.records.contains_key(&id) {
             return Err(SignalDefinitionError::UnknownDefinition);
+        }
+        if board.port_configurations.references_signal_definition(id) {
+            return Err(SignalDefinitionError::PortConflict);
         }
         *self = Self::from_records(board, self.iter().filter(|old| old.id != id).cloned())?;
         Ok(())
