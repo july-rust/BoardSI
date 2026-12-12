@@ -798,4 +798,42 @@ mod tests {
         );
     }
 
+    #[test]
+    fn referenced_signal_and_reference_records_cannot_be_removed_or_replaced() {
+        let mut board = fixture();
+        let record = single_record(&board);
+        board.port_configurations = PortConfigurations::from_records(&board, [record]).unwrap();
+        let reference = board
+            .nets
+            .iter()
+            .find(|net| net.name == "GND")
+            .unwrap()
+            .meta
+            .id
+            .clone();
+
+        let mut assignments = std::mem::take(&mut board.reference_assignments);
+        assert_eq!(
+            assignments.remove(&board, &reference),
+            Err(crate::ReferenceAssignmentError::PortConflict)
+        );
+        assert_eq!(assignments.iter().count(), 1);
+
+        let mut definitions = std::mem::take(&mut board.signal_definitions);
+        assert_eq!(
+            definitions.remove(&board, 1),
+            Err(crate::SignalDefinitionError::PortConflict)
+        );
+        assert_eq!(
+            definitions.replace(
+                &board,
+                crate::SignalDefinition {
+                    id: 1,
+                    nets: SignalNets::Single(reference),
+                }
+            ),
+            Err(crate::SignalDefinitionError::PortConflict)
+        );
+        assert_eq!(definitions.iter().count(), 1);
+    }
 }
