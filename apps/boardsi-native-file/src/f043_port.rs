@@ -368,6 +368,40 @@ mod tests {
         .to_string()
     }
 
+    fn single_request() -> String {
+        json!({
+            "operation": "add",
+            "configuration_id": "2",
+            "signal_definition_id": "1",
+            "type": "SingleEnded",
+            "document": "F043 Single-Ended Native qualification",
+            "revision": "A",
+            "ports": [
+                {
+                    "number": 1,
+                    "signal_contact_index": 0,
+                    "reference_contact_index": 4,
+                    "zref_ohms": "50",
+                    "normal_x": "1",
+                    "normal_y": "0",
+                    "direction": "Source",
+                    "termination": "Unspecified"
+                },
+                {
+                    "number": 2,
+                    "signal_contact_index": 2,
+                    "reference_contact_index": 5,
+                    "zref_ohms": "50",
+                    "normal_x": "1",
+                    "normal_y": "0",
+                    "direction": "Load",
+                    "termination": "Unspecified"
+                }
+            ]
+        })
+        .to_string()
+    }
+
     fn invoke(
         source: &std::path::Path,
         target: &std::path::Path,
@@ -466,6 +500,54 @@ mod tests {
         assert!(board.port_configurations.is_empty());
         assert_eq!(board.signal_definitions.iter().count(), 1);
         assert_eq!(board.reference_assignments.iter().count(), 1);
+        assert_eq!(super::super::file_sha256(&source).unwrap(), source_digest);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn single_ended_two_port_worker_round_trip_and_corrupt_payload_fail_closed() {
+        let dir = directory();
+        let source = dir.join("single-source.bsi");
+        let added = dir.join("single-added.bsi");
+        let corrupt = dir.join("single-corrupt.bsi");
+        save(&source, &super::super::f043_fixture::single_fixture()).unwrap();
+        let source_digest = super::super::file_sha256(&source).unwrap();
+
+        let receipt = invoke(&source, &added, &single_request()).unwrap();
+        assert_eq!(receipt["port_configuration_operation"], "add");
+        assert_eq!(receipt["port_configuration_id"], "2");
+        assert_eq!(receipt["port_configuration_status"], "CONFIGURED_UNVALIDATED");
+        assert_eq!(receipt["physical_si"], "NOT_RUN");
+
+        let (board, _) = load(&added)
+            .unwrap()
+            .into_editable_with_drill_evidence()
+            .unwrap();
+        let record = board.port_configurations.iter().next().unwrap();
+        assert_eq!(record.kind, boardsi_model::PortConfigurationType::SingleEnded);
+        assert_eq!(record.ports.len(), 2);
+        assert_eq!(record.ports[0].endpoint, boardsi_model::PortEndpoint::Near);
+        assert_eq!(record.ports[1].endpoint, boardsi_model::PortEndpoint::Far);
+        assert_eq!(record.ports[0].zref_ohms, Rational::integer(50));
+        assert_eq!(super::super::file_sha256(&source).unwrap(), source_digest);
+
+        fs::copy(&added, &corrupt).unwrap();
+        let db = Connection::open(&corrupt).unwrap();
+        let mut payload: Vec<u8> = db
+            .query_row(
+                "SELECT payload FROM extensions WHERE extension_name=?1",
+                ["org.boardsi.user.port-configuration"],
+                |row| row.get(0),
+            )
+            .unwrap();
+        payload[12] ^= 0x01;
+        db.execute(
+            "UPDATE extensions SET payload=?1 WHERE extension_name=?2",
+            rusqlite::params![payload, "org.boardsi.user.port-configuration"],
+        )
+        .unwrap();
+        drop(db);
+        assert!(load(&corrupt).is_err());
         assert_eq!(super::super::file_sha256(&source).unwrap(), source_digest);
         fs::remove_dir_all(dir).unwrap();
     }
