@@ -973,6 +973,7 @@ static bool runF043PortQualification(const QString &nativeBinary,
         differentialEdited=dir.filePath("f043-differential-edited.bsi"),
         staleEdit=dir.filePath("f043-stale-edit-must-not-exist.bsi"),
         wrongIdEdit=dir.filePath("f043-wrong-id-edit-must-not-exist.bsi"),
+        wrongIdOverwrite=dir.filePath("f043-wrong-id-overwrite-must-not-exist.bsi"),
         single=dir.filePath("f043-single.bsi"), removedDifferential=dir.filePath("f043-removed-differential.bsi"),
         removedSingle=dir.filePath("f043-removed-single.bsi"), rejected=dir.filePath("f043-rejected.bsi"),
         rejectedUnassigned=dir.filePath("f043-rejected-unassigned-contact.bsi");
@@ -1223,7 +1224,29 @@ static bool runF043PortQualification(const QString &nativeBinary,
 
     // An invalid Reference Contact must fail closed and preserve the accepted source.
     const auto singleSha=digestOf(single);
-    if(singleSha.size()!=32 || !selectCategory("port-configurations",2,1))return false;
+    if(singleSha.size()!=32)return false;
+
+    // Changing Differential ID 1 to the already-existing Single-Ended ID 2
+    // must not overwrite the other configuration.
+    if(!selectCategory("port-configurations",2,0))return false;
+    panel->setPortTargetForTest(wrongIdOverwrite);
+    bool overwriteIdReadOnly=false;
+    QTimer::singleShot(0,panel,[&]{
+        auto *dialog=panel->findChild<QDialog *>("f043PortDialog");
+        auto *id=dialog?dialog->findChild<QLineEdit *>("f043PortId"):nullptr;
+        if(!dialog || !id){if(dialog)dialog->reject();return;}
+        overwriteIdReadOnly=id->isReadOnly();
+        id->setText("2");
+        dialog->accept();
+    });
+    edit->click();
+    if(!overwriteIdReadOnly || QFileInfo::exists(wrongIdOverwrite) ||
+       digestOf(single)!=singleSha) {
+        qCritical()<<"F043 FAIL edit ID overwrite guard"<<overwriteIdReadOnly;
+        return false;
+    }
+
+    if(!selectCategory("port-configurations",2,1))return false;
     panel->setPortTargetForTest(rejected);
     QTimer::singleShot(0,panel,[&]{
         auto *dialog=panel->findChild<QDialog *>("f043PortDialog");
@@ -1293,6 +1316,7 @@ static bool runF043PortQualification(const QString &nativeBinary,
     if(!until([&]{return inspector->inspectionIdleForTest();}))return false;
     evidence={{"single_ended_two_port",true},{"differential_four_port_pn_order",true},
         {"wide_i128_zref_round_trip",true},{"immutable_configuration_id",true},
+        {"configuration_id_collision_overwrite_rejected",true},
         {"unassigned_contact_visible_but_not_port_eligible",true},{"qt_edit_round_trip",true},
         {"stale_selection_edit_rejected",true},{"invalid_reference_contact_fail_closed",true},
         {"remove_and_source_free_reopen",true},{"source_unchanged",true},
