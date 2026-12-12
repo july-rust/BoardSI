@@ -13,6 +13,18 @@ fn decimal(value: &str) -> Result<Rational, String> {
     if value.is_empty() || value.len() > 64 || value.starts_with('-') || value.starts_with('+') {
         return Err(fail("BSI_F043_ZREF"));
     }
+    if let Some((numerator, denominator)) = value.split_once('/') {
+        if denominator.is_empty()
+            || numerator.is_empty()
+            || !numerator.bytes().all(|b| b.is_ascii_digit())
+            || !denominator.bytes().all(|b| b.is_ascii_digit())
+        {
+            return Err(fail("BSI_F043_ZREF"));
+        }
+        let numerator = numerator.parse::<i128>().map_err(|_| fail("BSI_F043_ZREF"))?;
+        let denominator = denominator.parse::<i128>().map_err(|_| fail("BSI_F043_ZREF"))?;
+        return Rational::new(numerator, denominator).map_err(|_| fail("BSI_F043_ZREF"));
+    }
     let (whole, fraction) = value.split_once('.').unwrap_or((value, ""));
     if whole.is_empty()
         || !whole.bytes().all(|b| b.is_ascii_digit())
@@ -282,6 +294,7 @@ pub(super) fn run(args: &[OsString]) -> Result<Value, String> {
     .map_err(native_error)?;
     let mut result = receipt("save-port-configuration", &target, false)?;
     result["port_configuration_operation"] = json!(operation);
+    result["port_configuration_id"] = json!(configuration_id.to_string());
     result["port_configuration_status"] = json!(
         if operation == "remove" {
             "REMOVED"
