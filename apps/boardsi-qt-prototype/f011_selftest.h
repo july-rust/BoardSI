@@ -972,8 +972,10 @@ static bool runF043PortQualification(const QString &nativeBinary,
     const auto file=dir.filePath("f043-original.bsi"), differential=dir.filePath("f043-differential.bsi"),
         differentialEdited=dir.filePath("f043-differential-edited.bsi"),
         staleEdit=dir.filePath("f043-stale-edit-must-not-exist.bsi"),
+        wrongIdEdit=dir.filePath("f043-wrong-id-edit-must-not-exist.bsi"),
         single=dir.filePath("f043-single.bsi"), removedDifferential=dir.filePath("f043-removed-differential.bsi"),
-        removedSingle=dir.filePath("f043-removed-single.bsi"), rejected=dir.filePath("f043-rejected.bsi");
+        removedSingle=dir.filePath("f043-removed-single.bsi"), rejected=dir.filePath("f043-rejected.bsi"),
+        rejectedUnassigned=dir.filePath("f043-rejected-unassigned-contact.bsi");
     QProcess seed;
     auto env=QProcessEnvironment::systemEnvironment();env.remove("BOARDSI_ARTWORK_REQUEST");
     seed.setProcessEnvironment(env);
@@ -1018,7 +1020,8 @@ static bool runF043PortQualification(const QString &nativeBinary,
         return true;
     };
     QMap<QString,int> contacts;
-    if(!selectCategory("connectivity-nodes",8,-1))return false;
+    bool unassignedContactSeen=false;
+    if(!selectCategory("connectivity-nodes",9,-1))return false;
     qInfo()<<"F043 connectivity node page PASS"<<fields->topLevelItemCount();
     for(int i=0;i<fields->topLevelItemCount();++i) {
         fields->setCurrentItem(fields->topLevelItem(i));
@@ -1031,7 +1034,15 @@ static bool runF043PortQualification(const QString &nativeBinary,
             qCritical()<<"F043 FAIL contact identity"<<i<<name<<index<<row;
             return false;
         }
+        if(name=="floating-contact") {
+            const auto net=row.value("net").toObject();
+            unassignedContactSeen=net.value("name")=="UNASSIGNED" && net.value("reference").isNull();
+        }
         contacts.insert(name,index);
+    }
+    if(contacts.size()!=9 || !unassignedContactSeen) {
+        qCritical()<<"F043 FAIL unassigned contact inspection"<<contacts<<unassignedContactSeen;
+        return false;
     }
     for(const auto &name:{"p-near","n-near","p-far","n-far","se-near","se-far","gnd-near","gnd-far"})
         if(!contacts.contains(QString::fromLatin1(name))){
@@ -1140,9 +1151,30 @@ static bool runF043PortQualification(const QString &nativeBinary,
         return false;
     }
 
-    // Exercise the actual Qt Edit path and verify exact Zref persistence.
+    // Configuration identity is immutable during Edit, even if a caller
+    // programmatically changes the read-only field before accepting the dialog.
+    if(!selectCategory("port-configurations",1,0))return false;
+    panel->setPortTargetForTest(wrongIdEdit);
+    bool immutableId=false;
+    QTimer::singleShot(0,panel,[&]{
+        auto *dialog=panel->findChild<QDialog *>("f043PortDialog");
+        auto *id=dialog?dialog->findChild<QLineEdit *>("f043PortId"):nullptr;
+        if(!dialog || !id){if(dialog)dialog->reject();return;}
+        immutableId=id->isReadOnly();
+        id->setText("2");
+        dialog->accept();
+    });
+    edit->click();
+    if(!immutableId || QFileInfo::exists(wrongIdEdit) ||
+       digestOf(differential)!=differentialSha) {
+        qCritical()<<"F043 FAIL immutable configuration ID guard"<<immutableId;
+        return false;
+    }
+
+    // Exercise the actual Qt Edit path and verify exact wide-i128 Zref persistence.
     if(!selectCategory("port-configurations",1,0))return false;
     panel->setPortTargetForTest(differentialEdited);
+    const QString wideZref="50000000000000000001/1000000000000000000";
     bool compactEdit=false;
     QTimer::singleShot(0,panel,[&]{
         auto *dialog=panel->findChild<QDialog *>("f043PortDialog");
@@ -1153,7 +1185,7 @@ static bool runF043PortQualification(const QString &nativeBinary,
         for(int row=0;row<table->rowCount();++row) {
             auto *zref=qobject_cast<QLineEdit *>(table->cellWidget(row,3));
             if(!zref){dialog->reject();return;}
-            zref->setText("75");
+            zref->setText(wideZref);
         }
         compactEdit=dialog->width()<=1024 && dialog->height()<=768 &&
             dialog->rect().contains(buttons->geometry()) && buttons->isVisible();
@@ -1168,7 +1200,8 @@ static bool runF043PortQualification(const QString &nativeBinary,
     const auto editedDiff=inspectConfig(differentialEdited,1,0);
     const auto editedDiffPorts=editedDiff.value("ports").toArray();
     if(editedDiff.value("configuration_id")!="1" || editedDiffPorts.size()!=4 ||
-       editedDiffPorts.at(0).toObject().value("zref_ohms").toObject().value("numerator")!="75" ||
+       editedDiffPorts.at(0).toObject().value("zref_ohms").toObject().value("numerator")!="50000000000000000001" ||
+       editedDiffPorts.at(0).toObject().value("zref_ohms").toObject().value("denominator")!="1000000000000000000" ||
        digestOf(file)!=before)return false;
     qInfo()<<"F043 Qt differential edit PASS";
 
@@ -1177,7 +1210,8 @@ static bool runF043PortQualification(const QString &nativeBinary,
     const auto retainedDiff=inspectConfig(single,2,0);
     const auto retainedDiffPorts=retainedDiff.value("ports").toArray();
     if(retainedDiff.value("configuration_id")!="1" || retainedDiffPorts.size()!=4 ||
-       retainedDiffPorts.at(0).toObject().value("zref_ohms").toObject().value("numerator")!="75")
+       retainedDiffPorts.at(0).toObject().value("zref_ohms").toObject().value("numerator")!="50000000000000000001" ||
+       retainedDiffPorts.at(0).toObject().value("zref_ohms").toObject().value("denominator")!="1000000000000000000")
         return false;
     const auto singleRow=inspectConfig(single,2,1);
     const auto singlePorts=singleRow.value("ports").toArray();
@@ -1203,6 +1237,24 @@ static bool runF043PortQualification(const QString &nativeBinary,
     edit->click();
     if(!until([&]{return !panel->busy() && panel->status().startsWith("FAILED");}) ||
        QFileInfo::exists(rejected) || digestOf(single)!=singleSha ||
+       digestOf(file)!=before || !window.openNativeCandidate(single) || !finish())return false;
+
+    // An explicitly unassigned contact remains visible in inspection but is
+    // rejected when used as a physical Reference Contact.
+    if(!selectCategory("port-configurations",2,1))return false;
+    panel->setPortTargetForTest(rejectedUnassigned);
+    QTimer::singleShot(0,panel,[&]{
+        auto *dialog=panel->findChild<QDialog *>("f043PortDialog");
+        if(!dialog)return;
+        auto *reference=dialog->findChild<QLineEdit *>("f043ReferenceContact_1");
+        auto *buttons=dialog->findChild<QDialogButtonBox *>();
+        if(!reference || !buttons){dialog->reject();return;}
+        reference->setText(QString::number(contacts.value("floating-contact")));
+        buttons->button(QDialogButtonBox::Ok)->click();
+    });
+    edit->click();
+    if(!until([&]{return !panel->busy() && panel->status().startsWith("FAILED");}) ||
+       QFileInfo::exists(rejectedUnassigned) || digestOf(single)!=singleSha ||
        digestOf(file)!=before || !window.openNativeCandidate(single) || !finish())return false;
 
     // Remove the Differential configuration while preserving the Single-Ended one.
@@ -1240,7 +1292,8 @@ static bool runF043PortQualification(const QString &nativeBinary,
     panel->forget();
     if(!until([&]{return inspector->inspectionIdleForTest();}))return false;
     evidence={{"single_ended_two_port",true},{"differential_four_port_pn_order",true},
-        {"zref_and_terminal_plane",true},{"qt_edit_round_trip",true},
+        {"wide_i128_zref_round_trip",true},{"immutable_configuration_id",true},
+        {"unassigned_contact_visible_but_not_port_eligible",true},{"qt_edit_round_trip",true},
         {"stale_selection_edit_rejected",true},{"invalid_reference_contact_fail_closed",true},
         {"remove_and_source_free_reopen",true},{"source_unchanged",true},
         {"physical_si","NOT_RUN"},{"physical_contact","NOT_VERIFIED"}};
