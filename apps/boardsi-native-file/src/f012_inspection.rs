@@ -614,9 +614,16 @@ pub(super) fn query_loaded(
                         .nodes
                         .get(signal_index)
                         .ok_or("BSI_F043_SIGNAL_CONTACT")?;
-                    let reference_node = b.connectivity.nodes.get(reference_index).ok_or("BSI_F043_REFERENCE_CONTACT")?;
+                    let reference_node = b
+                        .connectivity
+                        .nodes
+                        .get(reference_index)
+                        .ok_or("BSI_F043_REFERENCE_CONTACT")?;
                     let signal_net = b.nets.get(signal_net_index).ok_or("BSI_F043_SIGNAL_NET")?;
-                    let reference_net = b.nets.get(reference_net_index).ok_or("BSI_F043_REFERENCE_NET")?;
+                    let reference_net = b
+                        .nets
+                        .get(reference_net_index)
+                        .ok_or("BSI_F043_REFERENCE_NET")?;
                     if signal_node.meta.id != port.signal_contact
                         || reference_node.meta.id != port.reference_contact
                         || signal_net.meta.id != port.signal_net
