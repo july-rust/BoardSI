@@ -1156,6 +1156,8 @@ class F012Inspector final : public QWidget {
                     layerId=row.value("layer").toObject(),
                     net=row.value("net").toObject(),netRef=net.value("reference").toObject(),
                     netId=netRef.value("id").toObject();
+                const bool assignedNet=netRef.value("category")=="nets" && netId.value("kind")=="Net";
+                const bool unassignedNet=net.value("name")=="UNASSIGNED" && net.value("reference").isNull();
                 const int index=ref.value("index").toInt(-1);
                 if(!value.isObject() || !meta.value("id").isObject() || nodeId.value("kind")!="Node" ||
                    ref.value("category")!="connectivity-nodes" || index!=offset_+rowIndex ||
@@ -1164,7 +1166,7 @@ class F012Inspector final : public QWidget {
                     conductorId.value("kind")!="Area" && conductorId.value("kind")!="Pad" &&
                     conductorId.value("kind")!="Via") ||
                    layerId.value("kind")!="Layer" || row.value("site").toString().isEmpty() ||
-                   netRef.value("category")!="nets" || netId.value("kind")!="Net" ||
+                   !net.value("name").isString() || (!assignedNet && !unassignedNet) ||
                    row.value("physical_contact")!="NOT_VERIFIED" ||
                    nodeId.value("source_index").toInt(-1)<0 ||
                    nodeId.value("source_object").toString().isEmpty() ||
@@ -1175,6 +1177,16 @@ class F012Inspector final : public QWidget {
             }
         }
         if(category_=="port-configurations") {
+            const auto positiveI128=[](const QString &raw) {
+                static const QString maximum=QStringLiteral("170141183460469231731687303715884105727");
+                if(raw.isEmpty() || raw=="0" ||
+                   (raw.size()>1 && raw.at(0)==QLatin1Char('0')))return false;
+                for(const QChar digit:raw) {
+                    if(digit.unicode()<'0' || digit.unicode()>'9')return false;
+                }
+                return raw.size()<maximum.size() ||
+                    (raw.size()==maximum.size() && raw<=maximum);
+            };
             qulonglong previous=0;
             for(const auto &value:rows.toArray()) {
                 const auto row=value.toObject();
@@ -1210,9 +1222,8 @@ class F012Inspector final : public QWidget {
                     const auto zref=port.value("zref_ohms").toObject();
                     const QString endpoint=(type=="SingleEnded"?(i==0?"Near":"Far"):(i<2?"Near":"Far"));
                     const QString role=(type=="SingleEnded"?"Single":(i%2==0?"Positive":"Negative"));
-                    bool nOk=false,dOk=false;
-                    const auto numerator=zref.value("numerator").toString().toLongLong(&nOk);
-                    const auto denominator=zref.value("denominator").toString().toLongLong(&dOk);
+                    const QString numerator=zref.value("numerator").toString();
+                    const QString denominator=zref.value("denominator").toString();
                     bool normalXOk=false,normalYOk=false;
                     const auto normalX=plane.size()==2?plane.at(0).toString().toLongLong(&normalXOk):0;
                     const auto normalY=plane.size()==2?plane.at(1).toString().toLongLong(&normalYOk):0;
@@ -1229,7 +1240,7 @@ class F012Inspector final : public QWidget {
                        signalContact.value("id").toObject().value("kind")!="Node" ||
                        referenceContact.value("id").toObject().value("kind")!="Node" ||
                        signalContact==referenceContact || signalContacts.contains(signalContact) ||
-                       !nOk || !dOk || numerator<=0 || denominator<=0 ||
+                       !positiveI128(numerator) || !positiveI128(denominator) ||
                        plane.size()!=2 || !normalXOk || !normalYOk ||
                        QString::number(normalX)!=plane.at(0).toString() ||
                        QString::number(normalY)!=plane.at(1).toString() ||
