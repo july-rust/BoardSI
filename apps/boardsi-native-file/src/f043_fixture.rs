@@ -125,3 +125,24 @@ pub(super) fn fixture() -> BoardModel {
     board.reference_assignments = references;
     board
 }
+
+pub(super) fn single_fixture() -> BoardModel {
+    let mut board = fixture();
+    let signal = board
+        .nets
+        .iter()
+        .find(|net| net.name == "DATA_P")
+        .expect("fixture positive net")
+        .meta
+        .id
+        .clone();
+    board.signal_definitions = SignalDefinitions::from_records(
+        &board,
+        [SignalDefinition {
+            id: 1,
+            nets: SignalNets::Single(signal),
+        }],
+    )
+    .expect("single-ended fixture definition");
+    board
+}
