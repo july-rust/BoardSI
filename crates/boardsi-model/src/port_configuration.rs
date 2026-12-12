@@ -135,6 +135,16 @@ impl PortConfigurations {
             .any(|port| &port.reference_net == id)
     }
 
+    /// Resolve the exact Net owned by a stored contact node without inferring by name.
+    pub fn contact_net(
+        board: &BoardModel,
+        contact: &ObjectId,
+    ) -> Result<ObjectId, PortConfigurationError> {
+        let node = contact_node(board, contact)?;
+        let (net, _) = contact_net_and_point(board, node)?;
+        Ok(net.clone())
+    }
+
     pub fn from_records(
         board: &BoardModel,
         records: impl IntoIterator<Item = PortConfiguration>,
