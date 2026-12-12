@@ -114,6 +114,7 @@ impl<'a> ObjectIndex<'a> {
         add!("vias", board.vias);
         add!("drills", board.drills);
         add!("outlines", board.outlines);
+        add!("connectivity-nodes", board.connectivity.nodes);
         let mut nets = BTreeMap::new();
         let mut layers = BTreeMap::new();
         let mut memberships = 0usize;
