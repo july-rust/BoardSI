@@ -619,13 +619,13 @@ mod tests {
 
         let invalid_negative_zref = dir.join("single-invalid-negative-zref.bsi");
         let negative_request =
-            single_request.replace("\\"zref_ohms\\":\\"50\\"", "\\"zref_ohms\\":\\"-50\\"");
+            single_request.replace("\"zref_ohms\":\"50\"", "\"zref_ohms\":\"-50\"");
         assert!(invoke(&source, &invalid_negative_zref, &negative_request).is_err());
         assert!(!invalid_negative_zref.exists());
 
         let invalid_plane = dir.join("single-invalid-terminal-plane.bsi");
         let invalid_plane_request =
-            single_request.replace("\\"normal_y\\":\\"0\\"", "\\"normal_y\\":\\"1\\"");
+            single_request.replace("\"normal_y\":\"0\"", "\"normal_y\":\"1\"");
         assert!(invoke(&source, &invalid_plane, &invalid_plane_request).is_err());
         assert!(!invalid_plane.exists());
 
@@ -780,7 +780,11 @@ mod tests {
             .unwrap();
         let body = request(&board, "add", "50");
         let digest = super::super::file_sha256(&source).unwrap();
-        let stale_digest = format!("{}{}", if digest.starts_with('0') { "1" } else { "0" }, &digest[1..]);
+        let stale_digest = format!(
+            "{}{}",
+            if digest.starts_with('0') { "1" } else { "0" },
+            &digest[1..]
+        );
         assert!(invoke_with_digest(&source, &stale_target, &stale_digest, &body).is_err());
         assert!(!stale_target.exists());
         assert_eq!(super::super::file_sha256(&source).unwrap(), digest);
@@ -790,6 +794,7 @@ mod tests {
         let mut no_reference_board = super::super::f043_fixture::fixture();
         no_reference_board.reference_assignments = Default::default();
         save(&no_reference_source, &no_reference_board).unwrap();
+        let no_reference_digest = super::super::file_sha256(&no_reference_source).unwrap();
         let (no_reference_board, _) = load(&no_reference_source)
             .unwrap()
             .into_editable_with_drill_evidence()
@@ -803,7 +808,7 @@ mod tests {
         assert!(!no_reference_target.exists());
         assert_eq!(
             super::super::file_sha256(&no_reference_source).unwrap(),
-            super::super::file_sha256(&no_reference_source).unwrap()
+            no_reference_digest
         );
         fs::remove_dir_all(dir).unwrap();
     }

@@ -1019,3 +1019,20 @@ mod tests {
         assert!(read_frame(&mut two, || {}).unwrap().is_none());
     }
 }
+
+#[cfg(test)]
+mod f043_node_lookup_tests {
+    use super::ObjectIndex;
+
+    #[test]
+    fn connectivity_node_identity_resolves_to_its_native_inspection_position() {
+        let board = super::super::f043_fixture::fixture();
+        let index = ObjectIndex::build(&board).unwrap();
+        let node = &board.connectivity.nodes[0];
+        let identity = super::super::f012_inspection::id(&board, &node.meta.id);
+        let resolved = index.lookup(&identity).unwrap();
+        assert_eq!(resolved["category"], "connectivity-nodes");
+        assert_eq!(resolved["index"], 0);
+        assert_eq!(resolved["id"], identity);
+    }
+}

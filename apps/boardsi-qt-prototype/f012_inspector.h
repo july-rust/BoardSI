@@ -590,7 +590,7 @@ class F012Inspector final : public QWidget {
                 publishedMemberRefs_.append(row.value("reference").toObject());
                 item->setData(0,Qt::UserRole+2,QVariant::fromValue(row));
                 item->setText(0,QString("Contact #%1").arg(row.value("reference").toObject().value("index").toInt(-1)));
-                item->setText(1,row.value("conductor").toObject().value("id").toObject().value("source_object").toString()
+                item->setText(1,row.value("conductor").toObject().value("source_object").toString()
                     +" / "+row.value("site").toString());
             }
             if(category_=="port-configurations") {
