@@ -1152,8 +1152,8 @@ class F012Inspector final : public QWidget {
             for(const auto &value:rows.toArray()) {
                 const auto row=value.toObject(),meta=row.value("meta").toObject(),
                     nodeId=meta.value("id").toObject(),ref=row.value("reference").toObject(),
-                    conductor=row.value("conductor").toObject(),conductorId=conductor.value("id").toObject(),
-                    layer=row.value("layer").toObject(),layerId=layer.value("id").toObject(),
+                    conductorId=row.value("conductor").toObject(),
+                    layerId=row.value("layer").toObject(),
                     net=row.value("net").toObject(),netRef=net.value("reference").toObject(),
                     netId=netRef.value("id").toObject();
                 const int index=ref.value("index").toInt(-1);
@@ -1169,10 +1169,6 @@ class F012Inspector final : public QWidget {
                    nodeId.value("source_index").toInt(-1)<0 ||
                    nodeId.value("source_object").toString().isEmpty() ||
                    identities.contains(nodeId) || indices.contains(index)) {
-                    qCritical()<<"F043 invalid Connectivity Node row"<<rowIndex
-                        <<"nodeId"<<nodeId<<"reference"<<ref<<"conductorId"<<conductorId
-                        <<"layerId"<<layerId<<"site"<<row.value("site")
-                        <<"netReference"<<netRef<<"physicalContact"<<row.value("physical_contact");
                     failSession("FAILED / invalid Connectivity Node page");return;
                 }
                 identities.append(nodeId);indices.append(index);++rowIndex;

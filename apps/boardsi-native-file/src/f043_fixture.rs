@@ -137,6 +137,7 @@ pub(super) fn fixture() -> BoardModel {
     board
 }
 
+#[cfg(test)]
 pub(super) fn single_fixture() -> BoardModel {
     let mut board = fixture();
     let signal = board

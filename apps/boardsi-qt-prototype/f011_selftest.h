@@ -970,6 +970,8 @@ static bool runF043PortQualification(const QString &nativeBinary,
     if(!toggle || !category || !query || !status || !fields || !edit || !remove || !inspector)return false;
 
     const auto file=dir.filePath("f043-original.bsi"), differential=dir.filePath("f043-differential.bsi"),
+        differentialEdited=dir.filePath("f043-differential-edited.bsi"),
+        staleEdit=dir.filePath("f043-stale-edit-must-not-exist.bsi"),
         single=dir.filePath("f043-single.bsi"), removedDifferential=dir.filePath("f043-removed-differential.bsi"),
         removedSingle=dir.filePath("f043-removed-single.bsi"), rejected=dir.filePath("f043-rejected.bsi");
     QProcess seed;
@@ -1118,8 +1120,65 @@ static bool runF043PortQualification(const QString &nativeBinary,
        diffPorts.at(0).toObject().value("zref_ohms").toObject().value("numerator")!="50" ||
        digestOf(file)!=before)return false;
 
+    // An edit dialog opened from a now-invalidated Inspector selection must
+    // not dispatch a Worker request or create a Save As destination.
+    const auto differentialSha=digestOf(differential);
+    if(differentialSha.size()!=32 || !selectCategory("port-configurations",1,0))return false;
+    panel->setPortTargetForTest(staleEdit);
+    bool staleDialogOpened=false;
+    QTimer::singleShot(0,panel,[&]{
+        auto *dialog=panel->findChild<QDialog *>("f043PortDialog");
+        if(!dialog)return;
+        staleDialogOpened=true;
+        inspector->cancelSelection();
+        dialog->accept();
+    });
+    edit->click();
+    if(!staleDialogOpened || QFileInfo::exists(staleEdit) ||
+       digestOf(differential)!=differentialSha) {
+        qCritical()<<"F043 FAIL stale selection edit was not rejected";
+        return false;
+    }
+
+    // Exercise the actual Qt Edit path and verify exact Zref persistence.
+    if(!selectCategory("port-configurations",1,0))return false;
+    panel->setPortTargetForTest(differentialEdited);
+    bool compactEdit=false;
+    QTimer::singleShot(0,panel,[&]{
+        auto *dialog=panel->findChild<QDialog *>("f043PortDialog");
+        if(!dialog)return;
+        auto *table=dialog->findChild<QTableWidget *>("f043PortTable");
+        auto *buttons=dialog->findChild<QDialogButtonBox *>();
+        if(!table || !buttons || table->rowCount()!=4){dialog->reject();return;}
+        for(int row=0;row<table->rowCount();++row) {
+            auto *zref=qobject_cast<QLineEdit *>(table->cellWidget(row,3));
+            if(!zref){dialog->reject();return;}
+            zref->setText("75");
+        }
+        compactEdit=dialog->width()<=1024 && dialog->height()<=768 &&
+            dialog->rect().contains(buttons->geometry()) && buttons->isVisible();
+        if(compactEdit)buttons->button(QDialogButtonBox::Ok)->click();
+        else dialog->reject();
+    });
+    edit->click();
+    if(!compactEdit || !finish() || panel->loadedPath()!=differentialEdited) {
+        qCritical()<<"F043 FAIL Qt edit round trip"<<compactEdit<<panel->status();
+        return false;
+    }
+    const auto editedDiff=inspectConfig(differentialEdited,1,0);
+    const auto editedDiffPorts=editedDiff.value("ports").toArray();
+    if(editedDiff.value("configuration_id")!="1" || editedDiffPorts.size()!=4 ||
+       editedDiffPorts.at(0).toObject().value("zref_ohms").toObject().value("numerator")!="75" ||
+       digestOf(file)!=before)return false;
+    qInfo()<<"F043 Qt differential edit PASS";
+
     if(!create("2","Single","2",{"se-near","se-far"},{"gnd-near","gnd-far"},
                {"Source","Load"},single))return false;
+    const auto retainedDiff=inspectConfig(single,2,0);
+    const auto retainedDiffPorts=retainedDiff.value("ports").toArray();
+    if(retainedDiff.value("configuration_id")!="1" || retainedDiffPorts.size()!=4 ||
+       retainedDiffPorts.at(0).toObject().value("zref_ohms").toObject().value("numerator")!="75")
+        return false;
     const auto singleRow=inspectConfig(single,2,1);
     const auto singlePorts=singleRow.value("ports").toArray();
     if(singleRow.value("configuration_id")!="2" || singleRow.value("type")!="SingleEnded" ||
@@ -1181,7 +1240,8 @@ static bool runF043PortQualification(const QString &nativeBinary,
     panel->forget();
     if(!until([&]{return inspector->inspectionIdleForTest();}))return false;
     evidence={{"single_ended_two_port",true},{"differential_four_port_pn_order",true},
-        {"zref_and_terminal_plane",true},{"invalid_reference_contact_fail_closed",true},
+        {"zref_and_terminal_plane",true},{"qt_edit_round_trip",true},
+        {"stale_selection_edit_rejected",true},{"invalid_reference_contact_fail_closed",true},
         {"remove_and_source_free_reopen",true},{"source_unchanged",true},
         {"physical_si","NOT_RUN"},{"physical_contact","NOT_VERIFIED"}};
     qInfo()<<"F043 actual Native Qt Single-Ended/Differential Port create/remove/fail-closed/reopen PASS";

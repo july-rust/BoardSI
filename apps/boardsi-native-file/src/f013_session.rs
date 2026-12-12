@@ -412,6 +412,7 @@ impl<'a> ObjectIndex<'a> {
             Some("Via") => ObjectKind::Via,
             Some("Drill") => ObjectKind::Drill,
             Some("Outline") => ObjectKind::Outline,
+            Some("Node") => ObjectKind::Node,
             _ => return Err("BSI_F013_ID_KIND".into()),
         };
         let id = ObjectId::new(

@@ -411,12 +411,12 @@ mod tests {
         .to_string()
     }
 
-    fn invoke(
+    fn invoke_with_digest(
         source: &std::path::Path,
         target: &std::path::Path,
+        digest: &str,
         body: &str,
     ) -> Result<Value, String> {
-        let digest = super::super::file_sha256(source)?;
         let args = vec![
             OsString::from("save-port-configuration"),
             source.as_os_str().to_owned(),
@@ -425,6 +425,15 @@ mod tests {
             OsString::from(body),
         ];
         run(&args)
+    }
+
+    fn invoke(
+        source: &std::path::Path,
+        target: &std::path::Path,
+        body: &str,
+    ) -> Result<Value, String> {
+        let digest = super::super::file_sha256(source)?;
+        invoke_with_digest(source, target, &digest, body)
     }
 
     #[test]
@@ -441,6 +450,9 @@ mod tests {
             .unwrap()
             .into_editable_with_drill_evidence()
             .unwrap();
+        let stackup_before = diagnostic_board.stackup.layers.clone();
+        let traces_before = diagnostic_board.traces.clone();
+        let nodes_before = diagnostic_board.connectivity.nodes.clone();
         for node in &diagnostic_board.connectivity.nodes {
             let resolved = PortConfigurations::contact_net(&diagnostic_board, &node.meta.id);
             assert!(
@@ -500,11 +512,21 @@ mod tests {
         assert_eq!(receipt["physical_si"], "NOT_RUN");
         assert_eq!(super::super::file_sha256(&source).unwrap(), source_digest);
 
+        let duplicate = dir.join("duplicate-configuration-id.bsi");
+        assert!(invoke(&added, &duplicate, &request(&diagnostic_board, "add", "50")).is_err());
+        assert!(!duplicate.exists());
+        assert_eq!(super::super::file_sha256(&source).unwrap(), source_digest);
+
         let (board, _) = load(&added)
             .unwrap()
             .into_editable_with_drill_evidence()
             .unwrap();
         let record = board.port_configurations.iter().next().unwrap();
+        assert_eq!(board.stackup.layers, stackup_before);
+        assert_eq!(board.traces, traces_before);
+        assert_eq!(board.connectivity.nodes, nodes_before);
+        assert_eq!(board.signal_definitions.iter().count(), 2);
+        assert_eq!(board.reference_assignments.iter().count(), 1);
         assert_eq!(
             record.kind,
             boardsi_model::PortConfigurationType::Differential
@@ -594,6 +616,29 @@ mod tests {
         let invalid_request = single_request.replace("\"zref_ohms\":\"50\"", "\"zref_ohms\":\"0\"");
         assert!(invoke(&source, &invalid_zref, &invalid_request).is_err());
         assert!(!invalid_zref.exists());
+
+        let invalid_negative_zref = dir.join("single-invalid-negative-zref.bsi");
+        let negative_request =
+            single_request.replace("\\"zref_ohms\\":\\"50\\"", "\\"zref_ohms\\":\\"-50\\"");
+        assert!(invoke(&source, &invalid_negative_zref, &negative_request).is_err());
+        assert!(!invalid_negative_zref.exists());
+
+        let invalid_plane = dir.join("single-invalid-terminal-plane.bsi");
+        let invalid_plane_request =
+            single_request.replace("\\"normal_y\\":\\"0\\"", "\\"normal_y\\":\\"1\\"");
+        assert!(invoke(&source, &invalid_plane, &invalid_plane_request).is_err());
+        assert!(!invalid_plane.exists());
+
+        let duplicate_contact = dir.join("single-duplicate-contact.bsi");
+        let mut duplicate_request: Value = serde_json::from_str(&single_request).unwrap();
+        let first_contact = duplicate_request["ports"][0]["signal_contact_index"].clone();
+        duplicate_request["ports"][1]["signal_contact_index"] = first_contact;
+        assert!(invoke(&source, &duplicate_contact, &duplicate_request.to_string()).is_err());
+        assert!(!duplicate_contact.exists());
+
+        assert!(invoke(&source, &source, &single_request).is_err());
+        assert_eq!(super::super::file_sha256(&source).unwrap(), source_digest);
+
         assert_eq!(super::super::file_sha256(&source).unwrap(), source_digest);
 
         let receipt = invoke(&source, &added, &single_request).unwrap();
@@ -637,6 +682,69 @@ mod tests {
         .unwrap();
         drop(db);
         assert!(load(&corrupt).is_err());
+
+        // Re-sign a modified full ObjectId field: the checksum is valid, but
+        // the Native row identity must still match the complete stored identity.
+        let identity_corrupt = dir.join("single-corrupt-object-identity.bsi");
+        fs::copy(&added, &identity_corrupt).unwrap();
+        let db = Connection::open(&identity_corrupt).unwrap();
+        let mut payload: Vec<u8> = db
+            .query_row(
+                "SELECT payload FROM extensions WHERE extension_name=?1",
+                ["org.boardsi.user.port-configuration"],
+                |row| row.get(0),
+            )
+            .unwrap();
+        let mut offset = 8 + 4 + 8 + 8 + 1 + 1;
+        let document_len =
+            u32::from_le_bytes(payload[offset..offset + 4].try_into().unwrap()) as usize;
+        offset += 4 + document_len;
+        let revision_len =
+            u32::from_le_bytes(payload[offset..offset + 4].try_into().unwrap()) as usize;
+        offset += 4 + revision_len;
+        let port_count =
+            u32::from_le_bytes(payload[offset..offset + 4].try_into().unwrap()) as usize;
+        assert_eq!(port_count, 2);
+        offset += 4 + 5 + 8;
+        let identity_len =
+            u32::from_le_bytes(payload[offset..offset + 4].try_into().unwrap()) as usize;
+        assert!(identity_len > 0);
+        offset += 4;
+        payload[offset] ^= 0x01;
+        let split = payload.len() - 32;
+        let checksum = Sha256::digest(&payload[..split]);
+        payload[split..].copy_from_slice(checksum.as_slice());
+        db.execute(
+            "UPDATE extensions SET payload=?1 WHERE extension_name=?2",
+            rusqlite::params![payload, "org.boardsi.user.port-configuration"],
+        )
+        .unwrap();
+        drop(db);
+        assert!(load(&identity_corrupt).is_err());
+
+        let unsupported = dir.join("single-unsupported-extension-version.bsi");
+        fs::copy(&added, &unsupported).unwrap();
+        let db = Connection::open(&unsupported).unwrap();
+        db.execute(
+            "UPDATE extensions SET extension_version=2 WHERE extension_name=?1",
+            ["org.boardsi.user.port-configuration"],
+        )
+        .unwrap();
+        drop(db);
+        assert!(load(&unsupported).is_err());
+
+        let oversized = dir.join("single-oversized-extension.bsi");
+        fs::copy(&added, &oversized).unwrap();
+        let db = Connection::open(&oversized).unwrap();
+        let oversized_payload = vec![0u8; 4 * 1024 * 1024 + 1];
+        db.execute(
+            "UPDATE extensions SET payload=?1 WHERE extension_name=?2",
+            rusqlite::params![oversized_payload, "org.boardsi.user.port-configuration"],
+        )
+        .unwrap();
+        drop(db);
+        assert!(load(&oversized).is_err());
+
         assert_eq!(super::super::file_sha256(&source).unwrap(), source_digest);
         fs::remove_dir_all(dir).unwrap();
     }
@@ -657,6 +765,46 @@ mod tests {
         assert!(invoke(&source, &target, &value.to_string()).is_err());
         assert!(!target.exists());
         assert_eq!(super::super::file_sha256(&source).unwrap(), before);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn stale_snapshot_and_missing_reference_assignment_fail_closed() {
+        let dir = directory();
+        let source = dir.join("stale-source.bsi");
+        let stale_target = dir.join("stale-target.bsi");
+        save(&source, &super::super::f043_fixture::fixture()).unwrap();
+        let (board, _) = load(&source)
+            .unwrap()
+            .into_editable_with_drill_evidence()
+            .unwrap();
+        let body = request(&board, "add", "50");
+        let digest = super::super::file_sha256(&source).unwrap();
+        let stale_digest = format!("{}{}", if digest.starts_with('0') { "1" } else { "0" }, &digest[1..]);
+        assert!(invoke_with_digest(&source, &stale_target, &stale_digest, &body).is_err());
+        assert!(!stale_target.exists());
+        assert_eq!(super::super::file_sha256(&source).unwrap(), digest);
+
+        let no_reference_source = dir.join("no-reference-source.bsi");
+        let no_reference_target = dir.join("no-reference-target.bsi");
+        let mut no_reference_board = super::super::f043_fixture::fixture();
+        no_reference_board.reference_assignments = Default::default();
+        save(&no_reference_source, &no_reference_board).unwrap();
+        let (no_reference_board, _) = load(&no_reference_source)
+            .unwrap()
+            .into_editable_with_drill_evidence()
+            .unwrap();
+        assert!(invoke(
+            &no_reference_source,
+            &no_reference_target,
+            &request(&no_reference_board, "add", "50")
+        )
+        .is_err());
+        assert!(!no_reference_target.exists());
+        assert_eq!(
+            super::super::file_sha256(&no_reference_source).unwrap(),
+            super::super::file_sha256(&no_reference_source).unwrap()
+        );
         fs::remove_dir_all(dir).unwrap();
     }
 }

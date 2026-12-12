@@ -723,4 +723,79 @@ mod tests {
         assert!(configs.references_reference_net(&reference));
         assert!(!configs.references_reference_net(&signal));
     }
+    #[test]
+    fn reference_contact_impedance_and_terminal_plane_invariants_fail_closed() {
+        let board = fixture();
+        let record = single_record(&board);
+
+        let mut missing_reference = board.clone();
+        missing_reference.reference_assignments = Default::default();
+        assert_eq!(
+            PortConfigurations::from_records(&missing_reference, [record.clone()]),
+            Err(PortConfigurationError::MissingReferenceAssignment)
+        );
+
+        let mut duplicate_contact = record.clone();
+        duplicate_contact.ports[1].signal_contact =
+            duplicate_contact.ports[0].signal_contact.clone();
+        assert_eq!(
+            PortConfigurations::from_records(&board, [duplicate_contact]),
+            Err(PortConfigurationError::DuplicateSignalContact)
+        );
+
+        let mut contact_collision = record.clone();
+        contact_collision.ports[0].reference_contact =
+            contact_collision.ports[0].signal_contact.clone();
+        assert_eq!(
+            PortConfigurations::from_records(&board, [contact_collision]),
+            Err(PortConfigurationError::ContactCollision)
+        );
+
+        let mut zero_impedance = record.clone();
+        zero_impedance.ports[0].zref_ohms = Rational::integer(0);
+        assert_eq!(
+            PortConfigurations::from_records(&board, [zero_impedance]),
+            Err(PortConfigurationError::InvalidImpedance)
+        );
+
+        let mut negative_impedance = record.clone();
+        negative_impedance.ports[0].zref_ohms = Rational::integer(-50);
+        assert_eq!(
+            PortConfigurations::from_records(&board, [negative_impedance]),
+            Err(PortConfigurationError::InvalidImpedance)
+        );
+
+        let mut non_perpendicular_plane = record;
+        non_perpendicular_plane.ports[0].terminal_plane = PortTerminalPlane {
+            normal_x: 0,
+            normal_y: 1,
+        };
+        assert_eq!(
+            PortConfigurations::from_records(&board, [non_perpendicular_plane]),
+            Err(PortConfigurationError::InvalidTerminalPlane)
+        );
+    }
+
+    #[test]
+    fn duplicate_configuration_ids_and_capacity_fail_closed() {
+        let board = fixture();
+        let record = single_record(&board);
+        assert_eq!(
+            PortConfigurations::from_records(&board, [record.clone(), record.clone()]),
+            Err(PortConfigurationError::DuplicateId)
+        );
+
+        let records = (1..=MAX_PORT_CONFIGURATIONS + 1)
+            .map(|id| {
+                let mut record = record.clone();
+                record.id = id as u64;
+                record
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(
+            PortConfigurations::from_records(&board, records),
+            Err(PortConfigurationError::Capacity)
+        );
+    }
+
 }
