@@ -306,3 +306,143 @@ pub(super) fn run(args: &[OsString]) -> Result<Value, String> {
     result["physical_si"] = json!("NOT_RUN");
     Ok(result)
 }
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use boardsi_native::{load, save};
+    use rusqlite::Connection;
+    use serde_json::json;
+    use sha2::{Digest, Sha256};
+    use std::{fs, time::{SystemTime, UNIX_EPOCH}};
+
+    fn directory() -> std::path::PathBuf {
+        let nonce = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+        let path = std::env::temp_dir().join(format!("boardsi-f043-{}-{nonce}", std::process::id()));
+        fs::create_dir_all(&path).unwrap();
+        path
+    }
+
+    fn request(operation: &str, zref: &str) -> String {
+        let ports = [
+            (1, 0, 4, "Source"),
+            (2, 1, 4, "Source"),
+            (3, 2, 5, "Load"),
+            (4, 3, 5, "Load"),
+        ]
+        .into_iter()
+        .map(|(number, signal, reference, direction)| {
+            json!({
+                "number": number,
+                "signal_contact_index": signal,
+                "reference_contact_index": reference,
+                "zref_ohms": zref,
+                "normal_x": "1",
+                "normal_y": "0",
+                "direction": direction,
+                "termination": "Unspecified"
+            })
+        })
+        .collect::<Vec<_>>();
+        json!({
+            "operation": operation,
+            "configuration_id": "1",
+            "signal_definition_id": "1",
+            "type": "Differential",
+            "document": "F043 Native qualification",
+            "revision": "A",
+            "ports": ports
+        })
+        .to_string()
+    }
+
+    fn invoke(source: &std::path::Path, target: &std::path::Path, body: &str) -> Result<Value, String> {
+        let digest = super::super::file_sha256(source)?;
+        let args = vec![
+            OsString::from("save-port-configuration"),
+            source.as_os_str().to_owned(),
+            target.as_os_str().to_owned(),
+            OsString::from(digest),
+            OsString::from(body),
+        ];
+        run(&args)
+    }
+
+    #[test]
+    fn differential_four_port_worker_round_trip_and_independent_sqlite_oracle() {
+        let dir = directory();
+        let source = dir.join("source.bsi");
+        let added = dir.join("added.bsi");
+        let edited = dir.join("edited.bsi");
+        let removed = dir.join("removed.bsi");
+        save(&source, &super::super::f043_fixture::fixture()).unwrap();
+        let source_digest = super::super::file_sha256(&source).unwrap();
+
+        let receipt = invoke(&source, &added, &request("add", "50")).unwrap();
+        assert_eq!(receipt["port_configuration_operation"], "add");
+        assert_eq!(receipt["port_configuration_id"], "1");
+        assert_eq!(receipt["port_configuration_status"], "CONFIGURED_UNVALIDATED");
+        assert_eq!(receipt["physical_si"], "NOT_RUN");
+        assert_eq!(super::super::file_sha256(&source).unwrap(), source_digest);
+
+        let (board, _) = load(&added).unwrap().into_editable_with_drill_evidence().unwrap();
+        let record = board.port_configurations.iter().next().unwrap();
+        assert_eq!(record.kind, boardsi_model::PortConfigurationType::Differential);
+        assert_eq!(record.ports.len(), 4);
+        assert_eq!(record.ports[0].signal_role, boardsi_model::PortSignalRole::Positive);
+        assert_eq!(record.ports[1].signal_role, boardsi_model::PortSignalRole::Negative);
+        assert_eq!(record.ports[2].endpoint, boardsi_model::PortEndpoint::Far);
+        assert_eq!(record.ports[0].zref_ohms, Rational::integer(50));
+
+        let db = Connection::open(&added).unwrap();
+        let (version, required, payload): (i64, i64, Vec<u8>) = db
+            .query_row(
+                "SELECT extension_version,required,payload FROM extensions WHERE extension_name=?1",
+                [crate::port_evidence::NAME],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
+            .unwrap();
+        assert_eq!(version, 1);
+        assert_eq!(required, 1);
+        assert!(payload.starts_with(b"BPORT001"));
+        assert_eq!(u32::from_le_bytes(payload[8..12].try_into().unwrap()), 1);
+        let split = payload.len() - 32;
+        assert_eq!(Sha256::digest(&payload[..split]).as_slice(), &payload[split..]);
+        drop(db);
+
+        invoke(&added, &edited, &request("edit", "75")).unwrap();
+        let (board, _) = load(&edited).unwrap().into_editable_with_drill_evidence().unwrap();
+        assert_eq!(
+            board.port_configurations.iter().next().unwrap().ports[0].zref_ohms,
+            Rational::integer(75)
+        );
+        assert_eq!(board.signal_definitions.iter().count(), 1);
+        assert_eq!(board.reference_assignments.iter().count(), 1);
+
+        let remove = json!({"operation":"remove","configuration_id":"1"}).to_string();
+        let receipt = invoke(&edited, &removed, &remove).unwrap();
+        assert_eq!(receipt["port_configuration_status"], "REMOVED");
+        let (board, _) = load(&removed).unwrap().into_editable_with_drill_evidence().unwrap();
+        assert!(board.port_configurations.is_empty());
+        assert_eq!(board.signal_definitions.iter().count(), 1);
+        assert_eq!(board.reference_assignments.iter().count(), 1);
+        assert_eq!(super::super::file_sha256(&source).unwrap(), source_digest);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn invalid_contact_is_rejected_without_creating_or_changing_files() {
+        let dir = directory();
+        let source = dir.join("source.bsi");
+        let target = dir.join("must-not-exist.bsi");
+        save(&source, &super::super::f043_fixture::fixture()).unwrap();
+        let before = super::super::file_sha256(&source).unwrap();
+        let mut value: Value = serde_json::from_str(&request("add", "50")).unwrap();
+        value["ports"][0]["signal_contact_index"] = json!(9999);
+        assert!(invoke(&source, &target, &value.to_string()).is_err());
+        assert!(!target.exists());
+        assert_eq!(super::super::file_sha256(&source).unwrap(), before);
+        fs::remove_dir_all(dir).unwrap();
+    }
+}
