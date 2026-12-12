@@ -303,7 +303,6 @@ pub(crate) fn decode(
         .map_err(|_| invalid("F043 invalid port configuration"))
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;
