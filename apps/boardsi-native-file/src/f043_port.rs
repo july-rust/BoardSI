@@ -337,10 +337,10 @@ mod tests {
 
     fn request(operation: &str, zref: &str) -> String {
         let ports = [
-            (1, 0, 4, "Source"),
-            (2, 1, 4, "Source"),
-            (3, 2, 5, "Load"),
-            (4, 3, 5, "Load"),
+            (1, 5, 1, "Source"),
+            (2, 3, 1, "Source"),
+            (3, 4, 0, "Load"),
+            (4, 2, 0, "Load"),
         ]
         .into_iter()
         .map(|(number, signal, reference, direction)| {
@@ -379,8 +379,8 @@ mod tests {
             "ports": [
                 {
                     "number": 1,
-                    "signal_contact_index": 0,
-                    "reference_contact_index": 4,
+                    "signal_contact_index": 5,
+                    "reference_contact_index": 1,
                     "zref_ohms": "50",
                     "normal_x": "1",
                     "normal_y": "0",
@@ -389,8 +389,8 @@ mod tests {
                 },
                 {
                     "number": 2,
-                    "signal_contact_index": 2,
-                    "reference_contact_index": 5,
+                    "signal_contact_index": 4,
+                    "reference_contact_index": 0,
                     "zref_ohms": "50",
                     "normal_x": "1",
                     "normal_y": "0",
