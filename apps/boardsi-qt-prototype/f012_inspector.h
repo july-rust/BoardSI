@@ -1169,6 +1169,10 @@ class F012Inspector final : public QWidget {
                    nodeId.value("source_index").toInt(-1)<0 ||
                    nodeId.value("source_object").toString().isEmpty() ||
                    identities.contains(nodeId) || indices.contains(index)) {
+                    qCritical()<<"F043 invalid Connectivity Node row"<<rowIndex
+                        <<"nodeId"<<nodeId<<"reference"<<ref<<"conductorId"<<conductorId
+                        <<"layerId"<<layerId<<"site"<<row.value("site")
+                        <<"netReference"<<netRef<<"physicalContact"<<row.value("physical_contact");
                     failSession("FAILED / invalid Connectivity Node page");return;
                 }
                 identities.append(nodeId);indices.append(index);++rowIndex;
