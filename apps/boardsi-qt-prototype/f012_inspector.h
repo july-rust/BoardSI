@@ -1212,6 +1212,9 @@ class F012Inspector final : public QWidget {
                     bool nOk=false,dOk=false;
                     const auto numerator=zref.value("numerator").toString().toLongLong(&nOk);
                     const auto denominator=zref.value("denominator").toString().toLongLong(&dOk);
+                    bool normalXOk=false,normalYOk=false;
+                    const auto normalX=plane.size()==2?plane.at(0).toString().toLongLong(&normalXOk):0;
+                    const auto normalY=plane.size()==2?plane.at(1).toString().toLongLong(&normalYOk):0;
                     if(!port.value("number").isDouble() || port.value("number").toInt(-1)!=i+1 ||
                        port.value("endpoint")!=endpoint || port.value("signal_role")!=role ||
                        (port.value("direction")!="Source" && port.value("direction")!="Load") ||
@@ -1226,9 +1229,10 @@ class F012Inspector final : public QWidget {
                        referenceContact.value("id").toObject().value("kind")!="Node" ||
                        signalContact==referenceContact || signalContacts.contains(signalContact) ||
                        !nOk || !dOk || numerator<=0 || denominator<=0 ||
-                       plane.size()!=2 || !plane.at(0).isDouble() || !plane.at(1).isDouble() ||
-                       (!std::isfinite(plane.at(0).toDouble()) || !std::isfinite(plane.at(1).toDouble())) ||
-                       (plane.at(0).toDouble()==0.0 && plane.at(1).toDouble()==0.0)) {
+                       plane.size()!=2 || !normalXOk || !normalYOk ||
+                       QString::number(normalX)!=plane.at(0).toString() ||
+                       QString::number(normalY)!=plane.at(1).toString() ||
+                       (normalX==0 && normalY==0)) {
                         failSession("FAILED / invalid physical Port row");return;
                     }
                     signalContacts.append(signalContact);
