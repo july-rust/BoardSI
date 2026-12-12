@@ -1735,6 +1735,7 @@ public:
         auto *form=new QFormLayout(&dialog);
         auto *id=new QLineEdit(&dialog);id->setObjectName("f043PortId");id->setMaxLength(20);
         if(editing)id->setText(existing.value("configuration_id").toString());
+        id->setReadOnly(editing);
         form->addRow("Configuration ID",id);
         auto *definition=new QLabel(signalId,&dialog);
         definition->setObjectName("f043SignalDefinitionId");
@@ -1813,6 +1814,9 @@ public:
         form->addRow(buttons);
         dialog.resize(1000,440);
         if(dialog.exec()!=QDialog::Accepted || !stillCurrent())return;
+        if(editing && id->text().trimmed()!=existing.value("configuration_id").toString()) {
+            state("FAILED / Configuration ID is immutable during edit");return;
+        }
         bool idOk=false;const auto configNumber=id->text().toULongLong(&idOk);
         if(!idOk || configNumber==0 || QString::number(configNumber)!=id->text()) {
             state("FAILED / invalid Port Configuration ID");return;
