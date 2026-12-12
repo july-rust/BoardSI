@@ -1160,9 +1160,9 @@ class F012Inspector final : public QWidget {
                 if(!value.isObject() || !meta.value("id").isObject() || nodeId.value("kind")!="Node" ||
                    ref.value("category")!="connectivity-nodes" || index!=offset_+rowIndex ||
                    ref.value("id")!=nodeId ||
-                   conductorId.value("kind")!="Trace" && conductorId.value("kind")!="Arc" &&
-                       conductorId.value("kind")!="Area" && conductorId.value("kind")!="Pad" &&
-                       conductorId.value("kind")!="Via" ||
+                   (conductorId.value("kind")!="Trace" && conductorId.value("kind")!="Arc" &&
+                    conductorId.value("kind")!="Area" && conductorId.value("kind")!="Pad" &&
+                    conductorId.value("kind")!="Via") ||
                    layerId.value("kind")!="Layer" || row.value("site").toString().isEmpty() ||
                    netRef.value("category")!="nets" || netId.value("kind")!="Net" ||
                    row.value("physical_contact")!="NOT_VERIFIED" ||
@@ -1182,7 +1182,8 @@ class F012Inspector final : public QWidget {
                 const auto raw=row.value("configuration_id").toString();
                 const auto rawSignal=row.value("signal_definition_id").toString();
                 const auto id=raw.toULongLong(&idOk),signalId=rawSignal.toULongLong(&signalOk);
-                const auto type=row.value("type").toString(),ports=row.value("ports").toArray();
+                const auto type=row.value("type").toString();
+                const auto ports=row.value("ports").toArray();
                 const int expected=type=="SingleEnded"?2:type=="Differential"?4:0;
                 if(!value.isObject() || !idOk || id==0 || id<=previous ||
                    QString::number(id)!=raw || !signalOk || signalId==0 ||
