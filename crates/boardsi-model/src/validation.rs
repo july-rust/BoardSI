@@ -418,6 +418,14 @@ impl BoardModel {
                 "invalid user signal definition",
             );
         }
+        if self.port_configurations.validate(self).is_err() {
+            report.add(
+                Severity::Error,
+                ModelError::InvalidReference,
+                None,
+                "invalid user port configuration",
+            );
+        }
         let mut source_ids = BTreeSet::new();
         for source in &self.sources {
             if !source_ids.insert(&source.id) {
