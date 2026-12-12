@@ -212,7 +212,7 @@ fn bounded_page<T>(
     Ok((values.len(), rows))
 }
 
-fn contact_positions<'a>(board: &'a BoardModel) -> Result<ObjectPositions<'a>, String> {
+fn contact_positions(board: &BoardModel) -> Result<ObjectPositions<'_>, String> {
     let mut positions = BTreeMap::new();
     macro_rules! add {
         ($category:literal, $items:expr) => {
