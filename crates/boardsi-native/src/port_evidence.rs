@@ -11,10 +11,10 @@ use std::collections::BTreeMap;
 pub(crate) const NAME: &str = "org.boardsi.user.port-configuration";
 pub(crate) const VERSION: i64 = 1;
 pub(crate) const MAX_BYTES: usize = 4 * 1024 * 1024;
-pub(crate) const MAX_TOTAL_USER_EXTENSION_BYTES: usize = 12 * 1024 * 1024;
+pub(crate) const MAX_TOTAL_USER_EXTENSION_BYTES: usize = 16 * 1024 * 1024;
 const MAGIC: &[u8; 8] = b"BPORT001";
 
-/// Add one Native user-extension payload while enforcing the shared F041/F042/F043 budget.
+/// Add one Native user-extension payload while enforcing the shared F041/F042/F043/F044 budget.
 pub(crate) fn checked_total_user_extension_bytes(current: usize, addition: usize) -> Result<usize> {
     let total = current
         .checked_add(addition)

@@ -3,6 +3,7 @@ mod area_contact;
 mod area_contact_circle;
 mod coordinates;
 mod fabrication;
+mod frequency_sweep;
 mod identity;
 mod port_configuration;
 mod reference_assignment;
@@ -13,6 +14,7 @@ mod validation;
 pub use area_contact::*;
 pub use coordinates::*;
 pub use fabrication::*;
+pub use frequency_sweep::*;
 pub use identity::*;
 pub use port_configuration::*;
 pub use reference_assignment::*;
@@ -34,6 +36,7 @@ pub enum ModelError {
     InvalidGeometry,
     InvalidStackup,
     InvalidMaterial,
+    InvalidFrequencySweep,
     InvalidConnection,
     InvalidProvenance,
     MissingRequired,
@@ -352,6 +355,8 @@ pub struct BoardModel {
     pub signal_definitions: SignalDefinitions,
     /// Explicit physical port mappings; CONFIGURED_UNVALIDATED is not solver readiness.
     pub port_configurations: PortConfigurations,
+    /// User-selected fixed frequency profile; this is not a solver result.
+    pub frequency_sweep: Option<FrequencySweepConfiguration>,
     pub components: Vec<Component>,
     pub pins: Vec<Pin>,
     pub traces: Vec<Trace>,
@@ -379,6 +384,7 @@ impl BoardModel {
             reference_assignments: ReferenceAssignments::default(),
             signal_definitions: SignalDefinitions::default(),
             port_configurations: PortConfigurations::default(),
+            frequency_sweep: None,
             components: Vec::new(),
             pins: Vec::new(),
             traces: Vec::new(),

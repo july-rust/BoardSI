@@ -1024,6 +1024,7 @@ pub(crate) fn read_board(conn: &Connection) -> Result<LoadedBoard> {
     let mut reference_payload: Option<Vec<u8>> = None;
     let mut signal_payload: Option<Vec<u8>> = None;
     let mut port_payload: Option<Vec<u8>> = None;
+    let mut frequency_payload: Option<Vec<u8>> = None;
     let mut user_extension_bytes = 0usize;
     {
         let mut stmt = conn.prepare("SELECT required FROM features")?;
@@ -1099,6 +1100,21 @@ pub(crate) fn read_board(conn: &Connection) -> Result<LoadedBoard> {
                 if port_payload.replace(row.get(3)?).is_some() {
                     return Err(invalid("duplicate F043 extension"));
                 }
+            } else if name == crate::frequency_evidence::NAME {
+                if version != crate::frequency_evidence::VERSION || required != 1 {
+                    return Err(NativeError::UnsupportedRequired);
+                }
+                let size: i64 = row.get(4)?;
+                if size < 0 || size > crate::frequency_evidence::MAX_BYTES as i64 {
+                    return Err(invalid("F044 payload size"));
+                }
+                user_extension_bytes = crate::port_evidence::checked_total_user_extension_bytes(
+                    user_extension_bytes,
+                    size as usize,
+                )?;
+                if frequency_payload.replace(row.get(3)?).is_some() {
+                    return Err(invalid("duplicate F044 extension"));
+                }
             } else if required == 1 {
                 return Err(NativeError::UnsupportedRequired);
             } else {
@@ -1138,6 +1154,9 @@ pub(crate) fn read_board(conn: &Connection) -> Result<LoadedBoard> {
     }
     if let Some(payload) = port_payload.as_deref() {
         model.port_configurations = crate::port_evidence::decode(payload, &model, &objects)?;
+    }
+    if let Some(payload) = frequency_payload.as_deref() {
+        model.frequency_sweep = Some(crate::frequency_evidence::decode(payload)?);
     }
     if !crate::storage_valid(&model) {
         return Err(invalid("canonical model invalid"));
