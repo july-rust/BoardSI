@@ -16,6 +16,8 @@ mod f039_fixture;
 mod f041_reference;
 mod f042_signal;
 mod f043_port;
+#[cfg(any(test, feature = "f0031-qualification"))]
+mod f043_fixture;
 
 use boardsi_native::{
     canonical_semantics_equal, load, migrate_to_current, recover_owned_staging, save, save_guarded,
@@ -531,6 +533,12 @@ fn run() -> Result<Value, String> {
         let path = arg_path(&args, 1)?;
         save(&path, &f039_fixture::fixture()).map_err(native_error)?;
         return receipt("f039-seed", &path, false);
+    }
+    #[cfg(feature = "f0031-qualification")]
+    if args.len() == 2 && arg_text(&args, 0)? == "f043-seed" {
+        let path = arg_path(&args, 1)?;
+        save(&path, &f043_fixture::fixture()).map_err(native_error)?;
+        return receipt("f043-seed", &path, false);
     }
     // F015 synthetic duplicate-name and multi-primitive oracle. No CAD
     // dialect or on-disk format extension; only qualification builds expose it.
