@@ -399,7 +399,7 @@ mod tests {
         let (version, required, payload): (i64, i64, Vec<u8>) = db
             .query_row(
                 "SELECT extension_version,required,payload FROM extensions WHERE extension_name=?1",
-                [crate::port_evidence::NAME],
+                ["org.boardsi.user.port-configuration"],
                 |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
             )
             .unwrap();
