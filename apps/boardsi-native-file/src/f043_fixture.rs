@@ -113,7 +113,11 @@ pub(super) fn fixture() -> BoardModel {
         ("se-far", "trace-se", ContactSite::TraceVertex(1)),
         ("gnd-near", "trace-gnd", ContactSite::TraceVertex(0)),
         ("gnd-far", "trace-gnd", ContactSite::TraceVertex(1)),
-        ("floating-contact", "trace-unassigned", ContactSite::TraceVertex(0)),
+        (
+            "floating-contact",
+            "trace-unassigned",
+            ContactSite::TraceVertex(0),
+        ),
     ] {
         board.connectivity.nodes.push(ConnectivityNode {
             meta: meta(ObjectKind::Node, name),
