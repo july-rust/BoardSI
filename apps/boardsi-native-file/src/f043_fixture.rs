@@ -73,8 +73,14 @@ pub(super) fn fixture() -> BoardModel {
             layer: copper.id.clone(),
             net: Some(net),
             centreline: vec![
-                Point { frame: frame.id.clone(), ticks: [0, y] },
-                Point { frame: frame.id.clone(), ticks: [1000, y] },
+                Point {
+                    frame: frame.id.clone(),
+                    ticks: [0, y],
+                },
+                Point {
+                    frame: frame.id.clone(),
+                    ticks: [1000, y],
+                },
             ],
             width_m: Rational::new(1, 100_000).unwrap(),
         });
@@ -105,7 +111,8 @@ pub(super) fn fixture() -> BoardModel {
         }],
     )
     .unwrap();
-    board.reference_assignments
+    let mut references = std::mem::take(&mut board.reference_assignments);
+    references
         .assign(
             &board,
             ReferenceAssignment {
@@ -115,5 +122,6 @@ pub(super) fn fixture() -> BoardModel {
             },
         )
         .unwrap();
+    board.reference_assignments = references;
     board
 }
