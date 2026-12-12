@@ -563,7 +563,7 @@ mod tests {
         assert_eq!(fs::read(&occupied).unwrap(), occupied_before);
 
         let invalid_zref = dir.join("single-invalid-zref.bsi");
-        let invalid_request = single_request().replace("\\"zref_ohms\\":\\"50\\"", "\\"zref_ohms\\":\\"0\\"");
+        let invalid_request = single_request().replace("\"zref_ohms\":\"50\"", "\"zref_ohms\":\"0\"");
         assert!(invoke(&source, &invalid_zref, &invalid_request).is_err());
         assert!(!invalid_zref.exists());
         assert_eq!(super::super::file_sha256(&source).unwrap(), source_digest);
