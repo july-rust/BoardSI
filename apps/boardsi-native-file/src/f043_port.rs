@@ -335,19 +335,28 @@ mod tests {
         path
     }
 
-    fn request(operation: &str, zref: &str) -> String {
+    fn contact_index(board: &boardsi_model::BoardModel, source_object: &str) -> usize {
+        board
+            .connectivity
+            .nodes
+            .iter()
+            .position(|node| node.meta.id.source_object == source_object)
+            .unwrap()
+    }
+
+    fn request(board: &boardsi_model::BoardModel, operation: &str, zref: &str) -> String {
         let ports = [
-            (1, 5, 1, "Source"),
-            (2, 3, 1, "Source"),
-            (3, 4, 0, "Load"),
-            (4, 2, 0, "Load"),
+            (1, "p-near", "gnd-near", "Source"),
+            (2, "n-near", "gnd-near", "Source"),
+            (3, "p-far", "gnd-far", "Load"),
+            (4, "n-far", "gnd-far", "Load"),
         ]
         .into_iter()
         .map(|(number, signal, reference, direction)| {
             json!({
                 "number": number,
-                "signal_contact_index": signal,
-                "reference_contact_index": reference,
+                "signal_contact_index": contact_index(board, signal),
+                "reference_contact_index": contact_index(board, reference),
                 "zref_ohms": zref,
                 "normal_x": "1",
                 "normal_y": "0",
@@ -368,7 +377,7 @@ mod tests {
         .to_string()
     }
 
-    fn single_request() -> String {
+    fn single_request(board: &boardsi_model::BoardModel) -> String {
         json!({
             "operation": "add",
             "configuration_id": "2",
@@ -379,8 +388,8 @@ mod tests {
             "ports": [
                 {
                     "number": 1,
-                    "signal_contact_index": 5,
-                    "reference_contact_index": 1,
+                    "signal_contact_index": contact_index(board, "p-near"),
+                    "reference_contact_index": contact_index(board, "gnd-near"),
                     "zref_ohms": "50",
                     "normal_x": "1",
                     "normal_y": "0",
@@ -389,8 +398,8 @@ mod tests {
                 },
                 {
                     "number": 2,
-                    "signal_contact_index": 4,
-                    "reference_contact_index": 0,
+                    "signal_contact_index": contact_index(board, "p-far"),
+                    "reference_contact_index": contact_index(board, "gnd-far"),
                     "zref_ohms": "50",
                     "normal_x": "1",
                     "normal_y": "0",
@@ -428,11 +437,12 @@ mod tests {
         save(&source, &super::super::f043_fixture::fixture()).unwrap();
         let source_digest = super::super::file_sha256(&source).unwrap();
 
-        let diagnostic: Value = serde_json::from_str(&request("add", "50")).unwrap();
         let (diagnostic_board, _) = load(&source)
             .unwrap()
             .into_editable_with_drill_evidence()
             .unwrap();
+        let diagnostic: Value =
+            serde_json::from_str(&request(&diagnostic_board, "add", "50")).unwrap();
         let definition = diagnostic_board
             .signal_definitions
             .iter()
@@ -471,7 +481,7 @@ mod tests {
             "F043 model validation error: {diagnostic_result:?}"
         );
 
-        let receipt = invoke(&source, &added, &request("add", "50")).unwrap();
+        let receipt = invoke(&source, &added, &request(&diagnostic_board, "add", "50")).unwrap();
         assert_eq!(receipt["port_configuration_operation"], "add");
         assert_eq!(receipt["port_configuration_id"], "1");
         assert_eq!(
@@ -521,7 +531,11 @@ mod tests {
         );
         drop(db);
 
-        invoke(&added, &edited, &request("edit", "75")).unwrap();
+        let (edit_board, _) = load(&added)
+            .unwrap()
+            .into_editable_with_drill_evidence()
+            .unwrap();
+        invoke(&added, &edited, &request(&edit_board, "edit", "75")).unwrap();
         let (board, _) = load(&edited)
             .unwrap()
             .into_editable_with_drill_evidence()
@@ -530,7 +544,7 @@ mod tests {
             board.port_configurations.iter().next().unwrap().ports[0].zref_ohms,
             Rational::integer(75)
         );
-        assert_eq!(board.signal_definitions.iter().count(), 1);
+        assert_eq!(board.signal_definitions.iter().count(), 2);
         assert_eq!(board.reference_assignments.iter().count(), 1);
 
         let remove = json!({"operation":"remove","configuration_id":"1"}).to_string();
@@ -541,7 +555,7 @@ mod tests {
             .into_editable_with_drill_evidence()
             .unwrap();
         assert!(board.port_configurations.is_empty());
-        assert_eq!(board.signal_definitions.iter().count(), 1);
+        assert_eq!(board.signal_definitions.iter().count(), 2);
         assert_eq!(board.reference_assignments.iter().count(), 1);
         assert_eq!(super::super::file_sha256(&source).unwrap(), source_digest);
         fs::remove_dir_all(dir).unwrap();
@@ -555,20 +569,25 @@ mod tests {
         let corrupt = dir.join("single-corrupt.bsi");
         save(&source, &super::super::f043_fixture::single_fixture()).unwrap();
         let source_digest = super::super::file_sha256(&source).unwrap();
+        let (source_board, _) = load(&source)
+            .unwrap()
+            .into_editable_with_drill_evidence()
+            .unwrap();
+        let single_request = single_request(&source_board);
 
         let occupied = dir.join("single-existing-destination.bsi");
         fs::write(&occupied, b"preserve-existing-destination").unwrap();
         let occupied_before = fs::read(&occupied).unwrap();
-        assert!(invoke(&source, &occupied, &single_request()).is_err());
+        assert!(invoke(&source, &occupied, &single_request).is_err());
         assert_eq!(fs::read(&occupied).unwrap(), occupied_before);
 
         let invalid_zref = dir.join("single-invalid-zref.bsi");
-        let invalid_request = single_request().replace("\"zref_ohms\":\"50\"", "\"zref_ohms\":\"0\"");
+        let invalid_request = single_request.replace("\"zref_ohms\":\"50\"", "\"zref_ohms\":\"0\"");
         assert!(invoke(&source, &invalid_zref, &invalid_request).is_err());
         assert!(!invalid_zref.exists());
         assert_eq!(super::super::file_sha256(&source).unwrap(), source_digest);
 
-        let receipt = invoke(&source, &added, &single_request()).unwrap();
+        let receipt = invoke(&source, &added, &single_request).unwrap();
         assert_eq!(receipt["port_configuration_operation"], "add");
         assert_eq!(receipt["port_configuration_id"], "2");
         assert_eq!(
@@ -620,7 +639,11 @@ mod tests {
         let target = dir.join("must-not-exist.bsi");
         save(&source, &super::super::f043_fixture::fixture()).unwrap();
         let before = super::super::file_sha256(&source).unwrap();
-        let mut value: Value = serde_json::from_str(&request("add", "50")).unwrap();
+        let (board, _) = load(&source)
+            .unwrap()
+            .into_editable_with_drill_evidence()
+            .unwrap();
+        let mut value: Value = serde_json::from_str(&request(&board, "add", "50")).unwrap();
         value["ports"][0]["signal_contact_index"] = json!(9999);
         assert!(invoke(&source, &target, &value.to_string()).is_err());
         assert!(!target.exists());
