@@ -1780,9 +1780,9 @@ public:
             addEdit(3,QString("f043Zref_%1").arg(i+1),
                     rationalText(old.value("zref_ohms").toObject()));
             addEdit(4,QString("f043NormalX_%1").arg(i+1),
-                    plane.size()==2?QString::number(plane.at(0).toInt()):QString());
+                    plane.size()==2?plane.at(0).toString():QString());
             addEdit(5,QString("f043NormalY_%1").arg(i+1),
-                    plane.size()==2?QString::number(plane.at(1).toInt()):QString());
+                    plane.size()==2?plane.at(1).toString():QString());
             auto *direction=new QComboBox(&dialog);direction->setObjectName(QString("f043Direction_%1").arg(i+1));
             direction->addItem("Select...", "");
             direction->addItem("Source", "Source");direction->addItem("Load", "Load");
