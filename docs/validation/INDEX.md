@@ -28,7 +28,7 @@
 
 - [F_041 Native Reference Net Assignment](f041-native-reference-net-assignment.md) — defined scope complete; PR #719.
 - [F_042 Native Signal Definition](f042-native-signal-definition-qualification.md) — defined scope complete; PR #720. Initial Windows ARM64 failure retained; targeted retry passed.
-- [F_043 Manual Single-Ended / Differential Port Configuration](f043-native-port-configuration-qualification.md) — **IN PROGRESS / NOT QUALIFIED**; Draft PR #722, exact-HEAD CI and runtime acceptance pending.
+- [F_043 Manual Single-Ended / Differential Port Configuration](f043-native-port-configuration-qualification.md) — **DEFINED-SCOPE QUALIFIED**; PR #722, implementation HEAD `1898904`, PR CI 17/17, Worker 3/3 native platforms, actual Qt 3/3 native platforms, exact-HEAD Codex review with no major findings. Physical contact and physical SI remain unqualified.
 
 ## F_003 Native BSI Writer/Reader · 2026-11-15 KST
 

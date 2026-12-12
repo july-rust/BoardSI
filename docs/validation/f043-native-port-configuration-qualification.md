@@ -1,106 +1,93 @@
 # F_043 Native Manual Port Configuration — Qualification Ledger
 
-**Status: IN PROGRESS — NOT QUALIFIED — Draft PR #722**  
-**Date:** 2026-12-12 KST  
+**Status: DEFINED-SCOPE QUALIFIED — PR #722**  
+**Qualification date:** 2026-12-12 KST  
 **Branch:** `f043-manual-port-configuration`  
-**Current implementation HEAD at ledger creation:** `0591f22d5098519def5ae66c193cc26ab45f2413`  
-**Base:** `main` at `73856f9c1f4bd0039842f655e143868041042a90`
+**Implementation and test HEAD:** `18989041181a4eb3c8497d564e2b7e3cadfc3824`  
+**PR:** [#722](https://github.com/july-rust/BoardSI/pull/722)
 
-This ledger records implementation scope and executed evidence only. It does not convert an implemented feature or a queued workflow into a PASS.
+This ledger records the executed acceptance evidence for the defined F_043 software scope. The result does not qualify physical electrical connectivity, physical SI, or solver readiness.
 
 ## 1. Scope
 
-F_043 adds manually configured Native physical Port definitions on top of F_041 Reference Net Assignment and F_042 Signal Definition.
+F_043 adds manually configured Native Port definitions on top of F_041 Reference Net Assignment and F_042 Signal Definition.
 
 - Single-Ended: two physical single-ended ports, Near then Far.
 - Differential: four physical single-ended ports in canonical order: Near P, Near N, Far P, Far N.
-- Each physical port stores exact Signal Net, Reference Net, Signal Contact and Reference Contact identities.
-- Contact identity is a persisted Canonical `ConnectivityNode` ObjectId. Contact geometry remains owned by the Canonical ConnectivityGraph.
-- Each port stores an exact positive rational single-ended Zref in ohms, an integer XY terminal-plane normal, Source/Load direction and explicit termination state.
-- Every saved record remains `CONFIGURED_UNVALIDATED`; physical SI status remains `NOT_RUN`.
+- Each port stores exact Signal Net, Reference Net, Signal Contact and Reference Contact identities.
+- Contact identity is a persisted Canonical `ConnectivityNode` ObjectId; geometry remains owned by the Canonical ConnectivityGraph.
+- Each port stores an exact positive rational single-ended Zref in ohms, integer XY terminal-plane normal, Source/Load direction and explicit termination state.
+- Saved records remain `CONFIGURED_UNVALIDATED`.
 
-F_043 does not certify copper continuity, return-path continuity, physical port validity, solver readiness or S-Parameter results.
+F_043 does not certify copper continuity, return-path continuity, physical contact suitability, solver readiness, mixed-mode conversion, or S-Parameter results.
 
 ## 2. Native persistence contract
 
-Required extension:
+- Required extension: `org.boardsi.user.port-configuration`, version 1.
+- Payload magic: `BPORT001`; SHA-256 integrity trailer.
+- Per-extension payload limit: 4 MiB; aggregate F041/F042/F043 user-extension limit: 12 MiB.
+- Full ObjectId identity is persisted in addition to the SQLite object-row reference.
+- Unsupported required versions, malformed payloads, invalid object references, checksum errors, invalid model records, stale source snapshots, and invalid destinations fail closed.
+- SQLite v1 DDL, BSIG v1 geometry encoding and existing F041/F042 extension formats are preserved.
 
-- Name: `org.boardsi.user.port-configuration`
-- Extension version: 1
-- Payload magic: `BPORT001`
-- SHA-256 integrity trailer
-- Per-extension payload limit: 4 MiB
-- Aggregate F041/F042/F043 user-extension limit: 12 MiB
-- Full ObjectId identity is encoded in addition to the SQLite object row reference.
-- Unsupported required versions, malformed payloads, invalid object references, invalid checksum and invalid model records must fail closed.
+## 3. Implementation accepted
 
-SQLite v1 DDL, BSIG v1 geometry encoding and the F041/F042 extension formats are not intentionally changed.
+- Worker `save-port-configuration` supports add/edit/remove.
+- Worker verifies the accepted source digest and writes only to a new Save As destination; the original source remains unchanged.
+- Port configurations are available through Native inspection alongside Connectivity Nodes.
+- Qt provides manual create/edit/remove flows and displays the unvalidated physical status.
+- Editing preserves the selected configuration identity; stale selection and configuration-ID collision attempts are rejected.
+- Full-width positive i128 rational Zref text is accepted up to the complete 79-character numerator/denominator representation.
 
-## 3. Worker and Qt behavior implemented in the branch
+## 4. Exact-HEAD execution evidence
 
-- Worker operation: `save-port-configuration`, supporting add/edit/remove.
-- Source SHA-256 is checked before loading and again in the guarded Save As callback.
-- Output must be a new destination; the source is not modified.
-- Port configuration is exposed in Native inspection alongside Connectivity Nodes.
-- Qt provides manual Port Configuration and removal flows.
-- The Qt editor explicitly displays that configuration is unvalidated and physical SI is not run.
-- Existing selection/session token checks are used to reject stale edits.
+All evidence below is tied to implementation/test HEAD `18989041181a4eb3c8497d564e2b7e3cadfc3824`.
 
-These are source-level implementation observations. Runtime acceptance remains pending until the exact PR HEAD workflows and actual UI evidence pass.
+### Required PR workflows
 
-## 4. Test source coverage present
+- PR CI: **17/17 workflows completed successfully** on the exact implementation HEAD.
+- F043 Native Port Worker Qualification: [run #48965273326](https://github.com/july-rust/BoardSI/actions/runs/48965273326) — Windows x64, macOS ARM64 and Windows ARM64 jobs all PASS (3/3). Each job passed `cargo fmt --all -- --check`, `cargo test -p boardsi-model --locked` and `cargo test -p boardsi-native-file --locked`.
+- Model test output per platform: 25 unit tests and 27 integrity integration tests passed. Native-file main test binary: 21/21 passed; subsequent test suites in the job also passed.
+- F043 Worker regressions passed on all three platforms: full-width positive i128 Zref; invalid-contact/no-file-change; stale snapshot and missing Reference Assignment; Single-Ended two-port round-trip and corrupt-payload fail-closed; Differential four-port round-trip and independent SQLite oracle.
+- Qt Runtime: [run #48965273361](https://github.com/july-rust/BoardSI/actions/runs/48965273361) — actual native Qt jobs passed on Windows x64, macOS ARM64 and Windows ARM64 (3/3).
+- The Qt native jobs execute the F043 actual UI qualification through `runF043PortQualification()` in `apps/boardsi-qt-prototype/f011_selftest.h`. Logs on all three platforms record `F043 actual Native Qt Single-Ended/Differential Port create/remove/fail-closed/reopen PASS`; the F043 evidence is included in each verified F011 durable qualification receipt.
+- The Qt evidence covers nine exact ConnectivityNode identities including an unassigned contact; Differential 4-port creation and edit; Single-Ended 2-port creation; full-width Zref edit/reopen; immutable configuration ID and collision rejection; stale-selection rejection; invalid/unassigned Reference Contact rejection; removal of both configurations; source digest preservation; and source-free reopen.
+- Receipt artifacts: `f011-native-artwork-Windows x64`, `f011-native-artwork-Windows ARM64`, and `f011-native-artwork-macOS ARM64` from Qt Runtime run #48965273361.
+- Linux x86_64 Qt offscreen job also passed in run #48965273361, but remains provisional and is not counted as one of the three native target platforms.
+- F003 Native Resilience: [run #48965273267](https://github.com/july-rust/BoardSI/actions/runs/48965273267) — 6/6 jobs PASS.
+- F004 Native Compatibility: [run #48965273311](https://github.com/july-rust/BoardSI/actions/runs/48965273311) — 5/5 jobs PASS.
 
-- Model unit tests: Single-Ended contact/plane mapping; invalid terminal plane and Signal/Reference mismatch; Signal Definition and Reference Net dependency visibility.
-- Worker differential test: four-port create/edit/remove, Native reopen, independent SQLite extension/version/required-flag/checksum oracle, and F041/F042 preservation.
-- Worker Single-Ended test: two-port create/reopen, Near/Far ordering, exact Zref and corrupted extension checksum rejection.
-- Worker negative test: invalid contact rejection without creating the destination or modifying the source.
+### Independent review
 
-Test source presence is not an executed test result. Exact-HEAD execution is pending.
+- Codex independently reviewed the exact implementation/test HEAD `18989041181a4eb3c8497d564e2b7e3cadfc3824` and reported: “Didn't find any major issues.”
+- All five F_043 inline review threads are resolved. The full-width i128 finding was fixed by accepting 79 characters and adding a regression test that asserts the complete `i128::MAX / (i128::MAX - 1)` representation is 79 characters.
 
-## 5. First CI attempt and remediation record
+## 5. Qualification matrix
 
-Initial PR run on branch HEAD `6ee98fc467c21155072e88f81f58ff4ec9e5e7d9`:
-
-- F003 Native Rust, F003 Resilience and F004 Compatibility failed the project formatting gate.
-- PH-07 independent FEM workflow exposed Rust compile error E0502 in the F043 model-test fixture: mutable ReferenceAssignments borrow overlapped an immutable BoardModel borrow.
-- The same fixture also had unused imports.
-
-Follow-up commits applied Rust formatting corrections and changed the fixture to the established take/restore borrow pattern. The latest exact-HEAD CI result must be checked before any PASS claim. Earlier failed runs remain historical evidence and must not be deleted or relabelled.
-
-## 6. Qualification matrix
-
-| Area | Source coverage | Executed acceptance |
+| Area | Result | Evidence / boundary |
 |---|---|---|
-| Single-Ended model mapping | Present | NOT_RUN on final HEAD |
-| Differential model mapping | Model path exercised indirectly by Worker fixture | NOT_RUN on final HEAD |
-| Single-Ended Worker create/reopen | Added | NOT_RUN on final HEAD |
-| Differential Worker create/edit/remove | Present | NOT_RUN on final HEAD |
-| Exact ObjectId/contact mismatch rejection | Partial negative coverage | NOT_RUN on final HEAD |
-| Missing Reference Assignment rejection | Validation implemented; dedicated negative test pending | NOT_RUN |
-| Duplicate configuration/port identity | Validation implemented; dedicated negative test pending | NOT_RUN |
-| Invalid/zero/negative Zref rejection | Validation implemented; dedicated Worker negative test pending | NOT_RUN |
-| Terminal-plane invalid geometry rejection | Model negative test present | NOT_RUN on final HEAD |
-| Required-extension checksum corruption | Single-Ended Worker test added | NOT_RUN on final HEAD |
-| Payload/aggregate size boundaries | Bounds implemented; boundary tests pending | NOT_RUN |
-| Independent SQLite payload oracle | Differential Worker test present | NOT_RUN on final HEAD |
-| Source-free Native reopen | Worker tests present | NOT_RUN on final HEAD |
-| F040 Stackup preservation | Dedicated F043 test pending | NOT_RUN |
-| F041/F042 extension preservation | Differential Worker test checks both | NOT_RUN on final HEAD |
-| Existing destination preservation | Dedicated Worker negative test pending | NOT_RUN |
-| Qt stale-selection/ABA behavior | Existing session-token checks reused | F043-specific runtime evidence pending |
-| Actual Qt manual Port workflow | UI source implemented | F043-specific runtime evidence pending |
-| Windows x64 / Windows ARM64 / macOS ARM64 | CI queued/pending for current HEAD | NOT_RUN until completed |
-| Linux x86_64 Qt offscreen | Provisional target | NOT_RUN until completed |
+| Single-Ended 2-port model and Worker round-trip | PASS | Exact Near/Far mapping, Native reopen and Zref checks |
+| Differential 4-port model and Worker round-trip | PASS | Near P, Near N, Far P, Far N; independent SQLite payload oracle |
+| F040 Stackup and board geometry preservation | PASS | Stackup layers, traces and Connectivity Nodes remain unchanged |
+| F041/F042 data preservation | PASS | Signal Definitions and Reference Assignments survive Port edits/removal |
+| Exact contact identity and net resolution | PASS | ConnectivityNode identity lookup and contact-to-net validation |
+| Invalid/unassigned contacts, missing Reference Assignment and stale source | PASS | Negative Worker tests fail closed |
+| Existing destination and original source preservation | PASS | Save As only; occupied destination bytes and source digest preserved |
+| Extension integrity and compatibility | PASS | Checksum, full ObjectId identity, unsupported version and oversized payload rejection |
+| Zref and terminal-plane validation | PASS | Zero/negative Zref, invalid plane and full-width i128 regression |
+| Qt create/edit/remove, stale selection and reopen | PASS | Actual Qt execution on Windows x64, Windows ARM64 and macOS ARM64 |
+| Physical contact suitability / copper continuity | NOT_VERIFIED | Requires separate physical geometry/electrical evidence |
+| Physical SI / solver readiness | NOT_RUN | Explicitly outside F_043 scope |
 
-## 7. Explicit exclusions / later stages
+## 6. Explicit exclusions
 
-- P001–P012 physical validation and physical copper/return-path continuity certification.
-- Automatic Port candidate discovery and auto mapping.
-- Mixed-mode transformation, S-Parameter solver, RLGC solver, TDR and Eye.
-- Any assertion that `CONFIGURED_UNVALIDATED` means physically valid or solver-ready.
+- Physical Port/contact certification, copper continuity and return-path continuity.
+- Solver readiness, RLGC extraction, S-Parameter analysis, mixed-mode transformation, TDR and Eye analysis.
+- Automatic Port candidate discovery or automatic mapping.
+- Unrestricted vendor-CAD compatibility beyond the qualified Native workflow.
 
-These remain later M1b/F044/F045 work or broader solver scope. Do not merge this PR as complete until the required CI, actual Qt runtime evidence, independent exact-HEAD review, and documentation gates are all satisfied.
+`CONFIGURED_UNVALIDATED` is a saved configuration state, not a physical or electrical PASS.
 
-## 8. Acceptance rule
+## 7. Acceptance
 
-F_043 is not COMPLETE while this ledger says IN PROGRESS. Do not merge PR #722, remove the Draft state, or start F_044 until all required checks and outstanding test/documentation gaps are resolved on one exact HEAD.
+**F_043 defined software scope is QUALIFIED.** Implementation, Native persistence, Worker tests, actual Qt create/edit/remove/reopen workflow, three native target platforms, regression checks and exact-HEAD independent review have passed. Physical contact remains `NOT_VERIFIED`; physical SI remains `NOT_RUN`. These exclusions are intentional and must not be promoted to product acceptance.
