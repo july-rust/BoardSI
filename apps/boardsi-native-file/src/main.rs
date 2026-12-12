@@ -15,6 +15,7 @@ mod f038_reflow;
 mod f039_fixture;
 mod f041_reference;
 mod f042_signal;
+mod f043_port;
 
 use boardsi_native::{
     canonical_semantics_equal, load, migrate_to_current, recover_owned_staging, save, save_guarded,
@@ -1028,6 +1029,7 @@ fn run() -> Result<Value, String> {
         }
         "save-reference-net" if args.len() == 8 => f041_reference::run(&args),
         "save-signal-definition" if args.len() == 5 => f042_signal::run(&args),
+        "save-port-configuration" if args.len() == 5 => f043_port::run(&args),
         "save-material" if args.len() == 9 => f036_material::run(&args),
         "save-layer-thickness" if args.len() == 8 => f037_thickness::run(&args),
         "preview-layer-thickness-reflow" if args.len() == 7 => f038_reflow::preview(&args, false),
