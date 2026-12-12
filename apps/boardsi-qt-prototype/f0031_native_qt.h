@@ -7,6 +7,9 @@
 #include <QFileDialog>
 #include <QFormLayout>
 #include <QLineEdit>
+#include <QTableWidget>
+#include <QHeaderView>
+#include <QMessageBox>
 #include <QComboBox>
 #include <QGraphicsItem>
 #include <QHash>
@@ -454,12 +457,14 @@ class F0031NativePanel final : public QWidget {
     QPushButton *referenceEdit_=nullptr;
     QString expectedReferenceOperation_;
     QPushButton *signalCapture_=nullptr,*signalEdit_=nullptr,*signalClear_=nullptr;
+    QPushButton *portEdit_=nullptr,*portRemove_=nullptr;
+    QString expectedPortOperation_,expectedPortId_;
     QLabel *signalCaptureStatus_=nullptr;
     QJsonObject signalCapturedNet_,signalCapturedDefinition_;
     QString signalStageToken_,expectedSignalOperation_,expectedSignalId_;
 
 #ifdef BOARDSI_RUNTIME_TEST
-    QString materialTargetForTest_, thicknessTargetForTest_, reflowTargetForTest_, referenceTargetForTest_, signalTargetForTest_;
+    QString materialTargetForTest_, thicknessTargetForTest_, reflowTargetForTest_, referenceTargetForTest_, signalTargetForTest_, portTargetForTest_;
 #endif
     QMetaObject::Connection inspectorPicking_;
     bool navigatingNetLayer_=false;
@@ -495,6 +500,8 @@ class F0031NativePanel final : public QWidget {
         if(referenceEdit_)referenceEdit_->setEnabled(!running_ && !readOnly_ && !loaded_.isEmpty());
         for(auto *button:{signalCapture_,signalEdit_,signalClear_})
             if(button)button->setEnabled(!running_ && !readOnly_ && !loaded_.isEmpty());
+        if(portEdit_)portEdit_->setEnabled(!running_ && !readOnly_ && !loaded_.isEmpty());
+        if(portRemove_)portRemove_->setEnabled(!running_ && !readOnly_ && !loaded_.isEmpty());
         if(inspector_) {
             const bool resumed=inspectorSuspended_ && !running_;
             inspectorSuspended_=running_;
@@ -1033,12 +1040,22 @@ class F0031NativePanel final : public QWidget {
         if(operation_=="save-signal-definition" &&
            (receipt.value("signal_operation")!=expectedSignalOperation_ ||
             receipt.value("signal_definition_id")!=expectedSignalId_ ||
-            receipt.value("port_configuration")!="NOT_CONFIGURED" ||
+            (receipt.value("port_configuration")!="NOT_CONFIGURED" && receipt.value("port_configuration")!="CONFIGURED_UNVALIDATED") ||
             !receipt.value("signal_definition_count").isDouble() ||
             receipt.value("signal_definition_count").toInt(-1)<0 ||
             receipt.value("signal_definition_count").toInt(-1)>4096 ||
             receipt.value("signal_definition_count").toDouble()!=receipt.value("signal_definition_count").toInt(-1))) {
             state("FAILED / Signal Definition save receipt mismatch");return;
+        }
+        if(operation_=="save-port-configuration" &&
+           (receipt.value("port_configuration_operation")!=expectedPortOperation_ ||
+            receipt.value("port_configuration_status")!=(expectedPortOperation_=="remove"?"REMOVED":"CONFIGURED_UNVALIDATED") ||
+            receipt.value("physical_si")!="NOT_RUN" ||
+            !receipt.value("port_configuration_count").isDouble() ||
+            receipt.value("port_configuration_count").toInt(-1)<0 ||
+            receipt.value("port_configuration_count").toInt(-1)>4096 ||
+            receipt.value("port_configuration_count").toDouble()!=receipt.value("port_configuration_count").toInt(-1))) {
+            state("FAILED / Port Configuration save receipt mismatch");return;
         }
         if(operation_=="save-reference-net" &&
            (receipt.value("reference_operation")!=expectedReferenceOperation_ ||
@@ -1406,6 +1423,16 @@ public:
         connect(signalCapture_,&QPushButton::clicked,this,[this]{captureSignalSelection();});
         connect(signalEdit_,&QPushButton::clicked,this,[this]{editSignalDefinition();});
         connect(signalClear_,&QPushButton::clicked,this,[this]{clearSignalCapture();});
+        auto *portBar=new QHBoxLayout;
+        portEdit_=new QPushButton("Manual Port Configuration (Save As)",this);
+        portEdit_->setObjectName("f043PortEdit");
+        portRemove_=new QPushButton("Remove Port Configuration (Save As)",this);
+        portRemove_->setObjectName("f043PortRemove");
+        portEdit_->setEnabled(false);portRemove_->setEnabled(false);
+        portBar->addWidget(portEdit_);portBar->addWidget(portRemove_);
+        layout->addLayout(portBar);
+        connect(portEdit_,&QPushButton::clicked,this,[this]{editPortConfiguration();});
+        connect(portRemove_,&QPushButton::clicked,this,[this]{removePortConfiguration();});
         connect(inspectToggle_,&QPushButton::toggled,inspector_,&QWidget::setVisible);
         connect(inspectToggle_,&QPushButton::toggled,this,[this](bool visible){
             if(!visible)inspector_->cancelSelection();
@@ -1459,6 +1486,7 @@ public:
     void setReflowTargetForTest(const QString &path) {reflowTargetForTest_=path;}
     void setReferenceTargetForTest(const QString &path) {referenceTargetForTest_=path;}
     void setSignalTargetForTest(const QString &path) {signalTargetForTest_=path;}
+    void setPortTargetForTest(const QString &path) {portTargetForTest_=path;}
     void holdRenderForTest(bool hold) {if(!running_)holdRenderForTest_=hold;}
     qsizetype stagedCountForTest() const {return stagedScene_?renderIndex_:0;}
     qsizetype highlightStagedCountForTest() const {return highlightStaged_.size();}
