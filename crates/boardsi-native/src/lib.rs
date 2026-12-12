@@ -1,8 +1,8 @@
 //! BoardSI native .bsi v1; all load paths are read-only and fail-closed.
 mod bsig;
 mod encoding;
-mod gerber_evidence;
 mod frequency_evidence;
+mod gerber_evidence;
 mod migration;
 mod port_evidence;
 mod read;

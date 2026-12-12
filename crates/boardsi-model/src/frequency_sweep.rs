@@ -67,7 +67,13 @@ impl FrequencySweepConfiguration {
 mod tests {
     use super::*;
 
-    fn config(mode: FrequencySweepMode, start: Rational, stop: Rational, count: u32, dc: bool) -> FrequencySweepConfiguration {
+    fn config(
+        mode: FrequencySweepMode,
+        start: Rational,
+        stop: Rational,
+        count: u32,
+        dc: bool,
+    ) -> FrequencySweepConfiguration {
         FrequencySweepConfiguration {
             id: 1,
             revision: "A".into(),
@@ -82,28 +88,86 @@ mod tests {
 
     #[test]
     fn linear_profile_accepts_exact_dc_inclusive_grid() {
-        let value = config(FrequencySweepMode::Linear, Rational::integer(0), Rational::integer(30_000_000_000), 31, true);
+        let value = config(
+            FrequencySweepMode::Linear,
+            Rational::integer(0),
+            Rational::integer(30_000_000_000),
+            31,
+            true,
+        );
         assert!(value.validate().is_ok());
     }
 
     #[test]
     fn logarithmic_profile_keeps_dc_outside_positive_log_grid() {
-        let value = config(FrequencySweepMode::Logarithmic, Rational::integer(1_000_000), Rational::integer(30_000_000_000), 61, true);
+        let value = config(
+            FrequencySweepMode::Logarithmic,
+            Rational::integer(1_000_000),
+            Rational::integer(30_000_000_000),
+            61,
+            true,
+        );
         assert!(value.validate().is_ok());
     }
 
     #[test]
     fn invalid_ranges_dc_semantics_and_point_counts_fail_closed() {
-        assert!(config(FrequencySweepMode::Linear, Rational::integer(0), Rational::integer(10), 2, false).validate().is_err());
-        assert!(config(FrequencySweepMode::Logarithmic, Rational::integer(0), Rational::integer(10), 2, true).validate().is_err());
-        assert!(config(FrequencySweepMode::Linear, Rational::integer(10), Rational::integer(10), 2, false).validate().is_err());
-        assert!(config(FrequencySweepMode::Linear, Rational::integer(1), Rational::integer(10), 1, false).validate().is_err());
-        assert!(config(FrequencySweepMode::Linear, Rational::integer(1), Rational::integer(10), MAX_FREQUENCY_SWEEP_POINTS + 1, false).validate().is_err());
+        assert!(config(
+            FrequencySweepMode::Linear,
+            Rational::integer(0),
+            Rational::integer(10),
+            2,
+            false
+        )
+        .validate()
+        .is_err());
+        assert!(config(
+            FrequencySweepMode::Logarithmic,
+            Rational::integer(0),
+            Rational::integer(10),
+            2,
+            true
+        )
+        .validate()
+        .is_err());
+        assert!(config(
+            FrequencySweepMode::Linear,
+            Rational::integer(10),
+            Rational::integer(10),
+            2,
+            false
+        )
+        .validate()
+        .is_err());
+        assert!(config(
+            FrequencySweepMode::Linear,
+            Rational::integer(1),
+            Rational::integer(10),
+            1,
+            false
+        )
+        .validate()
+        .is_err());
+        assert!(config(
+            FrequencySweepMode::Linear,
+            Rational::integer(1),
+            Rational::integer(10),
+            MAX_FREQUENCY_SWEEP_POINTS + 1,
+            false
+        )
+        .validate()
+        .is_err());
     }
 
     #[test]
     fn unsupported_grid_algorithm_and_empty_revision_fail_closed() {
-        let mut value = config(FrequencySweepMode::Logarithmic, Rational::integer(1), Rational::integer(10), 2, false);
+        let mut value = config(
+            FrequencySweepMode::Logarithmic,
+            Rational::integer(1),
+            Rational::integer(10),
+            2,
+            false,
+        );
         value.grid_algorithm_version += 1;
         assert!(value.validate().is_err());
         value.grid_algorithm_version = FREQUENCY_SWEEP_GRID_ALGORITHM_VERSION;

@@ -426,7 +426,11 @@ impl BoardModel {
                 "invalid user port configuration",
             );
         }
-        if self.frequency_sweep.as_ref().is_some_and(|profile| profile.validate().is_err()) {
+        if self
+            .frequency_sweep
+            .as_ref()
+            .is_some_and(|profile| profile.validate().is_err())
+        {
             report.add(
                 Severity::Error,
                 ModelError::InvalidFrequencySweep,
