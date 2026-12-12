@@ -2,9 +2,12 @@
 #pragma once
 #include <QVector>
 #include <QPair>
+#include <QMap>
 #include <QSaveFile>
 #include <QAbstractEventDispatcher>
-#include <QGuiApplication>
+#include <QApplication>
+#include <QMessageBox>
+#include <QTableWidget>
 
 // Owner-approved provisional F013-only acceptance; preserve 100 ms target.
 static constexpr int f013GuiGapLimitMs=200;
