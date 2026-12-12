@@ -455,12 +455,20 @@ mod tests {
         let nodes_before = diagnostic_board.connectivity.nodes.clone();
         for node in &diagnostic_board.connectivity.nodes {
             let resolved = PortConfigurations::contact_net(&diagnostic_board, &node.meta.id);
-            assert!(
-                resolved.is_ok(),
-                "F043 persisted contact {} failed net resolution: {:?}",
-                node.meta.id.source_object,
-                resolved
-            );
+            if node.meta.id.source_object == "floating-contact" {
+                assert!(
+                    resolved.is_err(),
+                    "F043 unassigned contact {} must not resolve as a physical port contact",
+                    node.meta.id.source_object
+                );
+            } else {
+                assert!(
+                    resolved.is_ok(),
+                    "F043 persisted contact {} failed net resolution: {:?}",
+                    node.meta.id.source_object,
+                    resolved
+                );
+            }
         }
         let diagnostic: Value =
             serde_json::from_str(&request(&diagnostic_board, "add", "50")).unwrap();
@@ -632,7 +640,12 @@ mod tests {
         let unassigned_contact = dir.join("single-unassigned-contact.bsi");
         let mut unassigned_request: Value = serde_json::from_str(&single_request).unwrap();
         unassigned_request["ports"][0]["reference_contact_index"] = serde_json::json!(8);
-        assert!(invoke(&source, &unassigned_contact, &unassigned_request.to_string()).is_err());
+        assert!(invoke(
+            &source,
+            &unassigned_contact,
+            &unassigned_request.to_string()
+        )
+        .is_err());
         assert!(!unassigned_contact.exists());
 
         let duplicate_contact = dir.join("single-duplicate-contact.bsi");
