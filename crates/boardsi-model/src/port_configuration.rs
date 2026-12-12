@@ -728,7 +728,7 @@ mod tests {
         let board = fixture();
         let record = single_record(&board);
 
-        let mut missing_reference = board.clone();
+        let mut missing_reference = fixture();
         missing_reference.reference_assignments = Default::default();
         assert_eq!(
             PortConfigurations::from_records(&missing_reference, [record.clone()]),
