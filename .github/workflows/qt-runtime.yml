@@ -188,6 +188,9 @@ jobs:
           cargo test --locked -p boardsi-model -- --nocapture
           cargo test --locked -p boardsi-native -- --nocapture
           cargo test --locked -p boardsi-native-file -- --nocapture
+      - name: Restore qualification-enabled Native file worker after Rust tests
+        shell: bash
+        run: cargo build --locked -p boardsi-native-file --features f0031-qualification
       - name: Build Windows target with installed MSVC toolset
         if: ${{ runner.os == 'Windows' }}
         shell: pwsh
