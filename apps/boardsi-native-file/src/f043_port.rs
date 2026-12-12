@@ -10,7 +10,7 @@ use serde_json::{json, Value};
 use std::ffi::OsString;
 
 fn decimal(value: &str) -> Result<Rational, String> {
-    if value.is_empty() || value.len() > 64 || value.starts_with('-') || value.starts_with('+') {
+    if value.is_empty() || value.len() > 79 || value.starts_with('-') || value.starts_with('+') {
         return Err(fail("BSI_F043_ZREF"));
     }
     if let Some((numerator, denominator)) = value.split_once('/') {
@@ -314,6 +314,19 @@ pub(super) fn run(args: &[OsString]) -> Result<Value, String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn decimal_accepts_full_width_positive_i128_fraction() {
+        let numerator = i128::MAX;
+        let denominator = i128::MAX - 1;
+        let text = format!("{numerator}/{denominator}");
+        assert_eq!(text.len(), 79);
+        assert_eq!(
+            super::decimal(&text).unwrap(),
+            Rational::new(numerator, denominator).unwrap()
+        );
+    }
+
+
     use super::*;
     use boardsi_native::{load, save};
     use rusqlite::Connection;
