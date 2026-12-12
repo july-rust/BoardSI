@@ -207,18 +207,12 @@ impl PortConfigurations {
         Ok(())
     }
 
-    pub fn remove(
-        &mut self,
-        board: &BoardModel,
-        id: u64,
-    ) -> Result<bool, PortConfigurationError> {
+    pub fn remove(&mut self, board: &BoardModel, id: u64) -> Result<bool, PortConfigurationError> {
         if !self.records.contains_key(&id) {
             return Err(PortConfigurationError::UnknownConfiguration);
         }
-        let replacement = Self::from_records(
-            board,
-            self.iter().filter(|record| record.id != id).cloned(),
-        )?;
+        let replacement =
+            Self::from_records(board, self.iter().filter(|record| record.id != id).cloned())?;
         *self = replacement;
         Ok(true)
     }
@@ -298,8 +292,7 @@ fn contact_net_and_point<'a>(
                 .find(|stack| stack.meta.id == pad.padstack)
                 .is_some_and(|stack| {
                     stack.entries.iter().any(|entry| {
-                        entry.layer == node.layer
-                            && entry.role == crate::PadRole::Conductive
+                        entry.layer == node.layer && entry.role == crate::PadRole::Conductive
                     })
                 });
             if !conductive {
@@ -372,10 +365,18 @@ fn validate_plane(
     let signal_xy = exact_xy(board, signal_point)?;
     let reference_xy = exact_xy(board, reference_point)?;
     let dx = reference_xy[0]
-        .checked_add(signal_xy[0].checked_neg().map_err(|_| PortConfigurationError::InvalidTerminalPlane)?)
+        .checked_add(
+            signal_xy[0]
+                .checked_neg()
+                .map_err(|_| PortConfigurationError::InvalidTerminalPlane)?,
+        )
         .map_err(|_| PortConfigurationError::InvalidTerminalPlane)?;
     let dy = reference_xy[1]
-        .checked_add(signal_xy[1].checked_neg().map_err(|_| PortConfigurationError::InvalidTerminalPlane)?)
+        .checked_add(
+            signal_xy[1]
+                .checked_neg()
+                .map_err(|_| PortConfigurationError::InvalidTerminalPlane)?,
+        )
         .map_err(|_| PortConfigurationError::InvalidTerminalPlane)?;
     let nx = Rational::integer(normal.normal_x);
     let ny = Rational::integer(normal.normal_y);
@@ -414,15 +415,14 @@ fn validate_record(
             (1, PortEndpoint::Near, PortSignalRole::Single, net),
             (2, PortEndpoint::Far, PortSignalRole::Single, net),
         ],
-        (
-            PortConfigurationType::Differential,
-            SignalNets::Differential { positive, negative },
-        ) => vec![
-            (1, PortEndpoint::Near, PortSignalRole::Positive, positive),
-            (2, PortEndpoint::Near, PortSignalRole::Negative, negative),
-            (3, PortEndpoint::Far, PortSignalRole::Positive, positive),
-            (4, PortEndpoint::Far, PortSignalRole::Negative, negative),
-        ],
+        (PortConfigurationType::Differential, SignalNets::Differential { positive, negative }) => {
+            vec![
+                (1, PortEndpoint::Near, PortSignalRole::Positive, positive),
+                (2, PortEndpoint::Near, PortSignalRole::Negative, negative),
+                (3, PortEndpoint::Far, PortSignalRole::Positive, positive),
+                (4, PortEndpoint::Far, PortSignalRole::Negative, negative),
+            ]
+        }
         _ => return Err(PortConfigurationError::InvalidSignalType),
     };
     if record.ports.len() != expected.len() {
@@ -476,9 +476,9 @@ fn validate_record(
 mod tests {
     use super::*;
     use crate::{
-        BoardKind, CoordinateFrame, DielectricKind, GeometryProvenance, ImportCapability,
+        BoardKind, CoordinateFrame, ImportCapability,
         ImportSource, Layer, LayerKind, Net, NetRole, ObjectMeta, Property, QuarterTurn,
-        ReferenceAssignment, SignalDefinition, SourceFile, SourceFormat, SourceIdentity, SourceId,
+        ReferenceAssignment, SignalDefinition, SourceFile, SourceFormat, SourceId, SourceIdentity,
         Trace,
     };
     use std::sync::Arc;
@@ -551,8 +551,14 @@ mod tests {
                 layer: layer.id.clone(),
                 net: Some(net),
                 centreline: vec![
-                    crate::Point { frame: frame.id.clone(), ticks: [0, y] },
-                    crate::Point { frame: frame.id.clone(), ticks: [100, y] },
+                    crate::Point {
+                        frame: frame.id.clone(),
+                        ticks: [0, y],
+                    },
+                    crate::Point {
+                        frame: frame.id.clone(),
+                        ticks: [100, y],
+                    },
                 ],
                 width_m: Rational::new(1, 100_000).unwrap(),
             });
@@ -578,7 +584,8 @@ mod tests {
             }],
         )
         .unwrap();
-        board.reference_assignments
+        let mut references = std::mem::take(&mut board.reference_assignments);
+        references
             .assign(
                 &board,
                 ReferenceAssignment {
@@ -588,34 +595,72 @@ mod tests {
                 },
             )
             .unwrap();
+        board.reference_assignments = references;
         board
     }
 
     fn single_record(board: &BoardModel) -> PortConfiguration {
-        let signal = board.nets.iter().find(|n| n.name == "DATA").unwrap().meta.id.clone();
-        let reference = board.nets.iter().find(|n| n.name == "GND").unwrap().meta.id.clone();
+        let signal = board
+            .nets
+            .iter()
+            .find(|n| n.name == "DATA")
+            .unwrap()
+            .meta
+            .id
+            .clone();
+        let reference = board
+            .nets
+            .iter()
+            .find(|n| n.name == "GND")
+            .unwrap()
+            .meta
+            .id
+            .clone();
         let node = |name: &str| {
-            board.connectivity.nodes.iter().find(|n| n.meta.id.source_object == name).unwrap().meta.id.clone()
+            board
+                .connectivity
+                .nodes
+                .iter()
+                .find(|n| n.meta.id.source_object == name)
+                .unwrap()
+                .meta
+                .id
+                .clone()
         };
-        let plane = PortTerminalPlane { normal_x: 1, normal_y: 0 };
+        let plane = PortTerminalPlane {
+            normal_x: 1,
+            normal_y: 0,
+        };
         PortConfiguration {
             id: 1,
             signal_definition_id: 1,
             kind: PortConfigurationType::SingleEnded,
             ports: vec![
                 PhysicalPort {
-                    number: 1, endpoint: PortEndpoint::Near, signal_role: PortSignalRole::Single,
-                    direction: PortDirection::Source, termination: PortTermination::Unspecified,
-                    signal_net: signal.clone(), reference_net: reference.clone(),
-                    signal_contact: node("signal-near"), reference_contact: node("reference-near"),
-                    zref_ohms: Rational::integer(50), terminal_plane: plane,
+                    number: 1,
+                    endpoint: PortEndpoint::Near,
+                    signal_role: PortSignalRole::Single,
+                    direction: PortDirection::Source,
+                    termination: PortTermination::Unspecified,
+                    signal_net: signal.clone(),
+                    reference_net: reference.clone(),
+                    signal_contact: node("signal-near"),
+                    reference_contact: node("reference-near"),
+                    zref_ohms: Rational::integer(50),
+                    terminal_plane: plane,
                 },
                 PhysicalPort {
-                    number: 2, endpoint: PortEndpoint::Far, signal_role: PortSignalRole::Single,
-                    direction: PortDirection::Load, termination: PortTermination::Unspecified,
-                    signal_net: signal, reference_net: reference,
-                    signal_contact: node("signal-far"), reference_contact: node("reference-far"),
-                    zref_ohms: Rational::integer(50), terminal_plane: plane,
+                    number: 2,
+                    endpoint: PortEndpoint::Far,
+                    signal_role: PortSignalRole::Single,
+                    direction: PortDirection::Load,
+                    termination: PortTermination::Unspecified,
+                    signal_net: signal,
+                    reference_net: reference,
+                    signal_contact: node("signal-far"),
+                    reference_contact: node("reference-far"),
+                    zref_ohms: Rational::integer(50),
+                    terminal_plane: plane,
                 },
             ],
             document: "manual".into(),
@@ -630,14 +675,20 @@ mod tests {
         let config = single_record(&board);
         let configs = PortConfigurations::from_records(&board, [config]).unwrap();
         assert_eq!(configs.iter().count(), 1);
-        assert_eq!(configs.iter().next().unwrap().status, PortConfigurationStatus::ConfiguredUnvalidated);
+        assert_eq!(
+            configs.iter().next().unwrap().status,
+            PortConfigurationStatus::ConfiguredUnvalidated
+        );
     }
 
     #[test]
     fn invalid_plane_and_signal_reference_identity_fail_closed() {
         let board = fixture();
         let mut invalid = single_record(&board);
-        invalid.ports[0].terminal_plane = PortTerminalPlane { normal_x: 0, normal_y: 0 };
+        invalid.ports[0].terminal_plane = PortTerminalPlane {
+            normal_x: 0,
+            normal_y: 0,
+        };
         assert_eq!(
             PortConfigurations::from_records(&board, [invalid]),
             Err(PortConfigurationError::InvalidTerminalPlane)
@@ -655,8 +706,22 @@ mod tests {
         let board = fixture();
         let config = single_record(&board);
         let configs = PortConfigurations::from_records(&board, [config]).unwrap();
-        let signal = board.nets.iter().find(|n| n.name == "DATA").unwrap().meta.id.clone();
-        let reference = board.nets.iter().find(|n| n.name == "GND").unwrap().meta.id.clone();
+        let signal = board
+            .nets
+            .iter()
+            .find(|n| n.name == "DATA")
+            .unwrap()
+            .meta
+            .id
+            .clone();
+        let reference = board
+            .nets
+            .iter()
+            .find(|n| n.name == "GND")
+            .unwrap()
+            .meta
+            .id
+            .clone();
         assert!(configs.references_signal_definition(1));
         assert!(configs.references_reference_net(&reference));
         assert!(!configs.references_reference_net(&signal));
