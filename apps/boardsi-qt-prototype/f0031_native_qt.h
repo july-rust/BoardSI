@@ -1843,8 +1843,9 @@ public:
                 state(QString("FAILED / incomplete Port %1 fields").arg(i+1));return;
             }
             ports.append(QJsonObject{
-                {"number",i+1},{"signal_contact_index",signalValue},
-                {"reference_contact_index",referenceValue},{"zref_ohms",zref->text().trimmed()},
+                {"number",i+1},{"signal_contact_index",static_cast<qint64>(signalValue)},
+                {"reference_contact_index",static_cast<qint64>(referenceValue)},
+                {"zref_ohms",zref->text().trimmed()},
                 {"normal_x",QString::number(x)},{"normal_y",QString::number(y)},
                 {"direction",direction->currentData().toString()},
                 {"termination",termination->currentData().toString()}
