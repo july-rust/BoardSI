@@ -640,15 +640,15 @@ mod tests {
         assert_eq!(super::super::file_sha256(&source).unwrap(), source_digest);
 
         let existing_destination = dir.join("existing-destination.bsi");
-        let existing_bytes = b"existing destination must be preserved";
-        fs::write(&existing_destination, existing_bytes).unwrap();
+        let existing_bytes = b"existing destination must be preserved".to_vec();
+        fs::write(&existing_destination, &existing_bytes).unwrap();
         assert!(invoke(&source, &existing_destination, &single_request).is_err());
         assert_eq!(fs::read(&existing_destination).unwrap(), existing_bytes);
         assert_eq!(super::super::file_sha256(&source).unwrap(), source_digest);
 
         let fractional = dir.join("single-fractional-zref.bsi");
         let fractional_request =
-            single_request.replace("\\"zref_ohms\\":\\"50\\"", "\\"zref_ohms\\":\\"49.9\\"");
+            single_request.replace("\"zref_ohms\":\"50\"", "\"zref_ohms\":\"49.9\"");
         invoke(&source, &fractional, &fractional_request).unwrap();
         let (fractional_board, _) = load(&fractional)
             .unwrap()
