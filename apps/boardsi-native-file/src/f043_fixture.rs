@@ -51,10 +51,12 @@ pub(super) fn fixture() -> BoardModel {
     });
     let positive = meta(ObjectKind::Net, "DATA_P");
     let negative = meta(ObjectKind::Net, "DATA_N");
+    let single = meta(ObjectKind::Net, "DATA_SE");
     let reference = meta(ObjectKind::Net, "GND");
     for (value, name, role) in [
         (positive.clone(), "DATA_P", NetRole::Signal),
         (negative.clone(), "DATA_N", NetRole::Signal),
+        (single.clone(), "DATA_SE", NetRole::Signal),
         (reference.clone(), "GND", NetRole::Ground),
     ] {
         board.nets.push(Net {
@@ -66,6 +68,7 @@ pub(super) fn fixture() -> BoardModel {
     for (name, net, y) in [
         ("trace-p", positive.id.clone(), 0),
         ("trace-n", negative.id.clone(), 50),
+        ("trace-se", single.id.clone(), 100),
         ("trace-gnd", reference.id.clone(), -50),
     ] {
         board.traces.push(Trace {
@@ -90,6 +93,8 @@ pub(super) fn fixture() -> BoardModel {
         ("n-near", "trace-n", ContactSite::TraceVertex(0)),
         ("p-far", "trace-p", ContactSite::TraceVertex(1)),
         ("n-far", "trace-n", ContactSite::TraceVertex(1)),
+        ("se-near", "trace-se", ContactSite::TraceVertex(0)),
+        ("se-far", "trace-se", ContactSite::TraceVertex(1)),
         ("gnd-near", "trace-gnd", ContactSite::TraceVertex(0)),
         ("gnd-far", "trace-gnd", ContactSite::TraceVertex(1)),
     ] {
@@ -102,13 +107,19 @@ pub(super) fn fixture() -> BoardModel {
     }
     board.signal_definitions = SignalDefinitions::from_records(
         &board,
-        [SignalDefinition {
-            id: 1,
-            nets: SignalNets::Differential {
-                positive: positive.id.clone(),
-                negative: negative.id.clone(),
+        [
+            SignalDefinition {
+                id: 1,
+                nets: SignalNets::Differential {
+                    positive: positive.id.clone(),
+                    negative: negative.id.clone(),
+                },
             },
-        }],
+            SignalDefinition {
+                id: 2,
+                nets: SignalNets::Single(single.id.clone()),
+            },
+        ],
     )
     .unwrap();
     let mut references = std::mem::take(&mut board.reference_assignments);
