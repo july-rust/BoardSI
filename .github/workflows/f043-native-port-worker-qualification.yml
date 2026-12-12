@@ -52,5 +52,8 @@ jobs:
       - name: Verify formatting
         run: cargo fmt --all -- --check
 
+      - name: Run F043 Canonical Port Model unit tests
+        run: cargo test -p boardsi-model --locked -- --nocapture
+
       - name: Run F043 Native Worker unit tests
         run: cargo test -p boardsi-native-file --locked -- --nocapture

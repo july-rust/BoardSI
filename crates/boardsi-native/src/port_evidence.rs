@@ -14,6 +14,17 @@ pub(crate) const MAX_BYTES: usize = 4 * 1024 * 1024;
 pub(crate) const MAX_TOTAL_USER_EXTENSION_BYTES: usize = 12 * 1024 * 1024;
 const MAGIC: &[u8; 8] = b"BPORT001";
 
+/// Add one Native user-extension payload while enforcing the shared F041/F042/F043 budget.
+pub(crate) fn checked_total_user_extension_bytes(current: usize, addition: usize) -> Result<usize> {
+    let total = current
+        .checked_add(addition)
+        .ok_or_else(|| invalid("user extension aggregate size"))?;
+    if total > MAX_TOTAL_USER_EXTENSION_BYTES {
+        return Err(invalid("user extension aggregate size"));
+    }
+    Ok(total)
+}
+
 fn append(out: &mut Vec<u8>, bytes: &[u8]) -> Result<()> {
     if bytes.len() > MAX_BYTES.saturating_sub(out.len()) {
         return Err(invalid("F043 payload budget"));
@@ -290,4 +301,24 @@ pub(crate) fn decode(
     }
     PortConfigurations::from_records(board, records)
         .map_err(|_| invalid("F043 invalid port configuration"))
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn aggregate_user_extension_budget_accepts_exact_limit_and_rejects_overflow() {
+        assert_eq!(
+            checked_total_user_extension_bytes(0, MAX_TOTAL_USER_EXTENSION_BYTES).unwrap(),
+            MAX_TOTAL_USER_EXTENSION_BYTES
+        );
+        assert_eq!(
+            checked_total_user_extension_bytes(MAX_TOTAL_USER_EXTENSION_BYTES - 1, 1).unwrap(),
+            MAX_TOTAL_USER_EXTENSION_BYTES
+        );
+        assert!(checked_total_user_extension_bytes(MAX_TOTAL_USER_EXTENSION_BYTES, 1).is_err());
+        assert!(checked_total_user_extension_bytes(usize::MAX, 1).is_err());
+    }
 }

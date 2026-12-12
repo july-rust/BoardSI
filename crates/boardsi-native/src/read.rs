@@ -1062,12 +1062,10 @@ pub(crate) fn read_board(conn: &Connection) -> Result<LoadedBoard> {
                 if size < 0 || size > crate::reference_evidence::MAX_BYTES as i64 {
                     return Err(invalid("F041 payload size"));
                 }
-                user_extension_bytes = user_extension_bytes
-                    .checked_add(size as usize)
-                    .ok_or_else(|| invalid("user extension aggregate size"))?;
-                if user_extension_bytes > crate::port_evidence::MAX_TOTAL_USER_EXTENSION_BYTES {
-                    return Err(invalid("user extension aggregate size"));
-                }
+                user_extension_bytes = crate::port_evidence::checked_total_user_extension_bytes(
+                    user_extension_bytes,
+                    size as usize,
+                )?;
                 if reference_payload.replace(row.get(3)?).is_some() {
                     return Err(invalid("duplicate F041 extension"));
                 }
@@ -1079,12 +1077,10 @@ pub(crate) fn read_board(conn: &Connection) -> Result<LoadedBoard> {
                 if size < 0 || size > crate::signal_evidence::MAX_BYTES as i64 {
                     return Err(invalid("F042 payload size"));
                 }
-                user_extension_bytes = user_extension_bytes
-                    .checked_add(size as usize)
-                    .ok_or_else(|| invalid("user extension aggregate size"))?;
-                if user_extension_bytes > crate::port_evidence::MAX_TOTAL_USER_EXTENSION_BYTES {
-                    return Err(invalid("user extension aggregate size"));
-                }
+                user_extension_bytes = crate::port_evidence::checked_total_user_extension_bytes(
+                    user_extension_bytes,
+                    size as usize,
+                )?;
                 if signal_payload.replace(row.get(3)?).is_some() {
                     return Err(invalid("duplicate F042 extension"));
                 }
@@ -1096,12 +1092,10 @@ pub(crate) fn read_board(conn: &Connection) -> Result<LoadedBoard> {
                 if size < 0 || size > crate::port_evidence::MAX_BYTES as i64 {
                     return Err(invalid("F043 payload size"));
                 }
-                user_extension_bytes = user_extension_bytes
-                    .checked_add(size as usize)
-                    .ok_or_else(|| invalid("user extension aggregate size"))?;
-                if user_extension_bytes > crate::port_evidence::MAX_TOTAL_USER_EXTENSION_BYTES {
-                    return Err(invalid("user extension aggregate size"));
-                }
+                user_extension_bytes = crate::port_evidence::checked_total_user_extension_bytes(
+                    user_extension_bytes,
+                    size as usize,
+                )?;
                 if port_payload.replace(row.get(3)?).is_some() {
                     return Err(invalid("duplicate F043 extension"));
                 }
