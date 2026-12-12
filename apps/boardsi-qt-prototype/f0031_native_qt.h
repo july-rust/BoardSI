@@ -1049,6 +1049,7 @@ class F0031NativePanel final : public QWidget {
         }
         if(operation_=="save-port-configuration" &&
            (receipt.value("port_configuration_operation")!=expectedPortOperation_ ||
+            receipt.value("port_configuration_id")!=expectedPortId_ ||
             receipt.value("port_configuration_status")!=(expectedPortOperation_=="remove"?"REMOVED":"CONFIGURED_UNVALIDATED") ||
             receipt.value("physical_si")!="NOT_RUN" ||
             !receipt.value("port_configuration_count").isDouble() ||
