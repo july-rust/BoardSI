@@ -180,7 +180,7 @@ jobs:
           cargo build --locked -p boardsi-worker --bin boardsi-stackup-config
           mkdir -p build-qt
           cargo run --locked -p boardsi-worker --example m0_model_snapshot_fixture -- build-qt/qt-model-a.frame build-qt/qt-model-b.frame
-      - name: F043 required Rust model, Native and Worker qualification
+      - name: F044 and F043 required Rust model, Native and Worker qualification
         shell: bash
         run: |
           rustup component add --toolchain "$RUSTUP_TOOLCHAIN" rustfmt
@@ -307,7 +307,7 @@ jobs:
           name: f019-q02-overhead-macOS-ARM64
           path: build-qt/f019-overhead/
           if-no-files-found: error
-      - name: F_011 large Native artwork and malformed stream qualification
+      - name: F_011 Native artwork, malformed stream and F_044 Qt frequency qualification
         shell: bash
         env:
           QT_QPA_PLATFORM: offscreen
