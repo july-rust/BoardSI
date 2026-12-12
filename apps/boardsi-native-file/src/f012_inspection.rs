@@ -238,6 +238,56 @@ fn contact_positions<'a>(board: &'a BoardModel) -> Result<ObjectPositions<'a>, S
     Ok(positions)
 }
 
+fn connectivity_nodes_page<'a>(
+    board: &'a BoardModel,
+    positions: &ObjectPositions<'a>,
+    offset: usize,
+    limit: usize,
+) -> Result<(usize, Vec<Value>), String> {
+    let total = board.connectivity.nodes.len();
+    if offset > total {
+        return Err("BSI_F012_OFFSET".into());
+    }
+    let mut used = 0usize;
+    let mut rows = Vec::new();
+    for (index, node) in board
+        .connectivity
+        .nodes
+        .iter()
+        .enumerate()
+        .skip(offset)
+        .take(limit)
+    {
+        let net = contact_net_for_node(board, node, positions)?;
+        let net_value = match net {
+            Some((net_index, net)) => json!({
+                "name": net.name,
+                "reference": artwork_ref(board, "nets", net_index, &net.meta.id)
+            }),
+            None => json!({"name": "UNASSIGNED", "reference": null}),
+        };
+        let row = json!({
+            "meta": meta(board, &node.meta),
+            "reference": artwork_ref(board, "connectivity-nodes", index, &node.meta.id),
+            "conductor": id(board, &node.conductor),
+            "layer": id(board, &node.layer),
+            "site": format!("{:?}", node.site),
+            "net": net_value,
+            "physical_contact": "NOT_VERIFIED"
+        });
+        let size = row.to_string().len() + 1;
+        if size > MAX_ROW {
+            return Err("BSI_F012_ROW_LIMIT".into());
+        }
+        if used + size > MAX_BYTES - 2048 {
+            break;
+        }
+        used += size;
+        rows.push(row);
+    }
+    Ok((total, rows))
+}
+
 fn contact_net_for_node<'a>(
     board: &'a BoardModel,
     node: &'a ConnectivityNode,
@@ -672,48 +722,7 @@ pub(super) fn query_loaded(
         }
         "connectivity-nodes" => {
             let positions = positions.ok_or("BSI_F013_CONTACT_INDEX")?;
-            let total = b.connectivity.nodes.len();
-            if offset > total {
-                return Err("BSI_F012_OFFSET".into());
-            }
-            let mut used = 0usize;
-            let mut rows = Vec::new();
-            for (index, node) in b
-                .connectivity
-                .nodes
-                .iter()
-                .enumerate()
-                .skip(offset)
-                .take(limit)
-            {
-                let net = contact_net_for_node(b, node, positions)?;
-                let net_value = match net {
-                    Some((net_index, net)) => json!({
-                        "name": net.name,
-                        "reference": artwork_ref(b, "nets", net_index, &net.meta.id)
-                    }),
-                    None => json!({"name": "UNASSIGNED", "reference": null}),
-                };
-                let row = json!({
-                    "meta": meta(b, &node.meta),
-                    "reference": artwork_ref(b, "connectivity-nodes", index, &node.meta.id),
-                    "conductor": id(b, &node.conductor),
-                    "layer": id(b, &node.layer),
-                    "site": format!("{:?}", node.site),
-                    "net": net_value,
-                    "physical_contact": "NOT_VERIFIED"
-                });
-                let size = row.to_string().len() + 1;
-                if size > MAX_ROW {
-                    return Err("BSI_F012_ROW_LIMIT".into());
-                }
-                if used + size > MAX_BYTES - 2048 {
-                    break;
-                }
-                used += size;
-                rows.push(row);
-            }
-            Ok((total, rows))
+            connectivity_nodes_page(b, positions, offset, limit)
         }
         "port-configurations" => {
             let mut rows = Vec::with_capacity(b.port_configurations.iter().count());
@@ -991,9 +1000,24 @@ mod tests {
             positions.get(&assigned.1.meta.id).map(|(_, index)| *index),
             Some(assigned.0)
         );
+        let (total, unassigned_page) = connectivity_nodes_page(&board, &positions, 8, 1).unwrap();
+        assert_eq!(total, 9);
+        assert_eq!(unassigned_page[0]["net"]["name"], "UNASSIGNED");
+        assert!(unassigned_page[0]["net"]["reference"].is_null());
         assert!(contact_net_for_node(&board, &board.connectivity.nodes[8], &positions)
             .unwrap()
             .is_none());
+    }
+
+    #[test]
+    fn connectivity_node_page_resolves_only_requested_rows() {
+        let mut board = super::super::f043_fixture::fixture();
+        board.connectivity.nodes[8].layer = board.connectivity.nodes[8].conductor.clone();
+        let positions = contact_positions(&board).unwrap();
+        let (total, rows) = connectivity_nodes_page(&board, &positions, 0, 8).unwrap();
+        assert_eq!(total, 9);
+        assert_eq!(rows.len(), 8);
+        assert!(connectivity_nodes_page(&board, &positions, 8, 1).is_err());
     }
 
     #[test]
