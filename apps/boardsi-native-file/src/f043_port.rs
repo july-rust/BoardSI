@@ -464,8 +464,12 @@ mod tests {
             status: PortConfigurationStatus::ConfiguredUnvalidated,
         };
         let mut diagnostic_configurations = PortConfigurations::default();
-        let diagnostic_result = diagnostic_configurations.insert(&diagnostic_board, diagnostic_record);
-        assert!(diagnostic_result.is_ok(), "F043 model validation error: {diagnostic_result:?}");
+        let diagnostic_result =
+            diagnostic_configurations.insert(&diagnostic_board, diagnostic_record);
+        assert!(
+            diagnostic_result.is_ok(),
+            "F043 model validation error: {diagnostic_result:?}"
+        );
 
         let receipt = invoke(&source, &added, &request("add", "50")).unwrap();
         assert_eq!(receipt["port_configuration_operation"], "add");
@@ -555,7 +559,10 @@ mod tests {
         let receipt = invoke(&source, &added, &single_request()).unwrap();
         assert_eq!(receipt["port_configuration_operation"], "add");
         assert_eq!(receipt["port_configuration_id"], "2");
-        assert_eq!(receipt["port_configuration_status"], "CONFIGURED_UNVALIDATED");
+        assert_eq!(
+            receipt["port_configuration_status"],
+            "CONFIGURED_UNVALIDATED"
+        );
         assert_eq!(receipt["physical_si"], "NOT_RUN");
 
         let (board, _) = load(&added)
@@ -563,7 +570,10 @@ mod tests {
             .into_editable_with_drill_evidence()
             .unwrap();
         let record = board.port_configurations.iter().next().unwrap();
-        assert_eq!(record.kind, boardsi_model::PortConfigurationType::SingleEnded);
+        assert_eq!(
+            record.kind,
+            boardsi_model::PortConfigurationType::SingleEnded
+        );
         assert_eq!(record.ports.len(), 2);
         assert_eq!(record.ports[0].endpoint, boardsi_model::PortEndpoint::Near);
         assert_eq!(record.ports[1].endpoint, boardsi_model::PortEndpoint::Far);
