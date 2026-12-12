@@ -1,9 +1,9 @@
 //! F043 snapshot-bound manual Native Port Configuration edits.
 use super::{arg_path, arg_text, fail, file_sha256, native_error, receipt};
 use boardsi_model::{
-    PortConfiguration, PortConfigurationStatus, PortConfigurationType, PortConfigurations,
-    PortDirection, PortEndpoint, PortSignalRole, PortTerminalPlane, PortTermination, PhysicalPort,
-    Rational, SignalNets,
+    PhysicalPort, PortConfiguration, PortConfigurationStatus, PortConfigurationType,
+    PortConfigurations, PortDirection, PortEndpoint, PortSignalRole, PortTerminalPlane,
+    PortTermination, Rational, SignalNets,
 };
 use boardsi_native::{load, save_new_with_drill_evidence_guarded, NativeError};
 use serde_json::{json, Value};
@@ -21,8 +21,12 @@ fn decimal(value: &str) -> Result<Rational, String> {
         {
             return Err(fail("BSI_F043_ZREF"));
         }
-        let numerator = numerator.parse::<i128>().map_err(|_| fail("BSI_F043_ZREF"))?;
-        let denominator = denominator.parse::<i128>().map_err(|_| fail("BSI_F043_ZREF"))?;
+        let numerator = numerator
+            .parse::<i128>()
+            .map_err(|_| fail("BSI_F043_ZREF"))?;
+        let denominator = denominator
+            .parse::<i128>()
+            .map_err(|_| fail("BSI_F043_ZREF"))?;
         return Rational::new(numerator, denominator).map_err(|_| fail("BSI_F043_ZREF"));
     }
     let (whole, fraction) = value.split_once('.').unwrap_or((value, ""));
@@ -40,7 +44,9 @@ fn decimal(value: &str) -> Result<Rational, String> {
     let fractional = if fraction.is_empty() {
         0
     } else {
-        fraction.parse::<i128>().map_err(|_| fail("BSI_F043_ZREF"))?
+        fraction
+            .parse::<i128>()
+            .map_err(|_| fail("BSI_F043_ZREF"))?
     };
     let numerator = whole
         .checked_mul(scale)
@@ -86,24 +92,28 @@ fn signal_net(
         (PortConfigurationType::SingleEnded, SignalNets::Single(net), 2) => {
             Ok((PortEndpoint::Far, PortSignalRole::Single, net.clone()))
         }
-        (
-            PortConfigurationType::Differential,
-            SignalNets::Differential { positive, .. },
-            1 | 3,
-        ) => Ok((
-            if number == 1 { PortEndpoint::Near } else { PortEndpoint::Far },
-            PortSignalRole::Positive,
-            positive.clone(),
-        )),
-        (
-            PortConfigurationType::Differential,
-            SignalNets::Differential { negative, .. },
-            2 | 4,
-        ) => Ok((
-            if number == 2 { PortEndpoint::Near } else { PortEndpoint::Far },
-            PortSignalRole::Negative,
-            negative.clone(),
-        )),
+        (PortConfigurationType::Differential, SignalNets::Differential { positive, .. }, 1 | 3) => {
+            Ok((
+                if number == 1 {
+                    PortEndpoint::Near
+                } else {
+                    PortEndpoint::Far
+                },
+                PortSignalRole::Positive,
+                positive.clone(),
+            ))
+        }
+        (PortConfigurationType::Differential, SignalNets::Differential { negative, .. }, 2 | 4) => {
+            Ok((
+                if number == 2 {
+                    PortEndpoint::Near
+                } else {
+                    PortEndpoint::Far
+                },
+                PortSignalRole::Negative,
+                negative.clone(),
+            ))
+        }
         _ => Err(fail("BSI_F043_SIGNAL_MAPPING")),
     }
 }
@@ -116,13 +126,14 @@ fn parse_port(
     expected_number: u8,
 ) -> Result<PhysicalPort, String> {
     let object = value.as_object().ok_or_else(|| fail("BSI_F043_PORT"))?;
-    if object.len() != 8
-        || value["number"].as_u64() != Some(u64::from(expected_number))
-    {
+    if object.len() != 8 || value["number"].as_u64() != Some(u64::from(expected_number)) {
         return Err(fail("BSI_F043_PORT"));
     }
     let signal_index = index(&value["signal_contact_index"], "BSI_F043_SIGNAL_CONTACT")?;
-    let reference_index = index(&value["reference_contact_index"], "BSI_F043_REFERENCE_CONTACT")?;
+    let reference_index = index(
+        &value["reference_contact_index"],
+        "BSI_F043_REFERENCE_CONTACT",
+    )?;
     let signal_contact = board
         .connectivity
         .nodes
@@ -139,8 +150,7 @@ fn parse_port(
         .meta
         .id
         .clone();
-    let (endpoint, signal_role, signal_net) =
-        signal_net(kind, signal_nets, expected_number)?;
+    let (endpoint, signal_role, signal_net) = signal_net(kind, signal_nets, expected_number)?;
     let reference_net = PortConfigurations::contact_net(board, &reference_contact)
         .map_err(|_| fail("BSI_F043_REFERENCE_CONTACT"))?;
     let zref_ohms = decimal(
@@ -181,16 +191,17 @@ pub(super) fn run(args: &[OsString]) -> Result<Value, String> {
     let target = arg_path(args, 2)?;
     let digest = arg_text(args, 3)?;
     let raw = arg_text(args, 4)?;
-    if digest.len() != 64
-        || !digest.bytes().all(|b| b.is_ascii_hexdigit())
-        || raw.len() > 32_000
-    {
+    if digest.len() != 64 || !digest.bytes().all(|b| b.is_ascii_hexdigit()) || raw.len() > 32_000 {
         return Err(fail("BSI_F043_REQUEST"));
     }
     let digest = digest.to_ascii_lowercase();
     let request: Value = serde_json::from_str(&raw).map_err(|_| fail("BSI_F043_REQUEST"))?;
-    let object = request.as_object().ok_or_else(|| fail("BSI_F043_REQUEST"))?;
-    let operation = request["operation"].as_str().ok_or_else(|| fail("BSI_F043_REQUEST"))?;
+    let object = request
+        .as_object()
+        .ok_or_else(|| fail("BSI_F043_REQUEST"))?;
+    let operation = request["operation"]
+        .as_str()
+        .ok_or_else(|| fail("BSI_F043_REQUEST"))?;
     let configuration_id = u64_text(&request["configuration_id"], "BSI_F043_ID")?;
     if file_sha256(&source)? != digest {
         return Err(fail("BSI_SOURCE_CHANGED"));
@@ -217,8 +228,10 @@ pub(super) fn run(args: &[OsString]) -> Result<Value, String> {
             if object.len() != 7 {
                 return Err(fail("BSI_F043_REQUEST"));
             }
-            let signal_definition_id =
-                u64_text(&request["signal_definition_id"], "BSI_F043_SIGNAL_DEFINITION")?;
+            let signal_definition_id = u64_text(
+                &request["signal_definition_id"],
+                "BSI_F043_SIGNAL_DEFINITION",
+            )?;
             let kind = match request["type"].as_str() {
                 Some("SingleEnded") => PortConfigurationType::SingleEnded,
                 Some("Differential") => PortConfigurationType::Differential,
@@ -250,13 +263,7 @@ pub(super) fn run(args: &[OsString]) -> Result<Value, String> {
             let mut physical_ports = Vec::with_capacity(expected_count);
             for (offset, port) in ports.iter().enumerate() {
                 let number = u8::try_from(offset + 1).map_err(|_| fail("BSI_F043_PORTS"))?;
-                physical_ports.push(parse_port(
-                    &board,
-                    kind,
-                    &definition.nets,
-                    port,
-                    number,
-                )?);
+                physical_ports.push(parse_port(&board, kind, &definition.nets, port, number)?);
             }
             let record = PortConfiguration {
                 id: configuration_id,
@@ -295,18 +302,15 @@ pub(super) fn run(args: &[OsString]) -> Result<Value, String> {
     let mut result = receipt("save-port-configuration", &target, false)?;
     result["port_configuration_operation"] = json!(operation);
     result["port_configuration_id"] = json!(configuration_id.to_string());
-    result["port_configuration_status"] = json!(
-        if operation == "remove" {
-            "REMOVED"
-        } else {
-            "CONFIGURED_UNVALIDATED"
-        }
-    );
+    result["port_configuration_status"] = json!(if operation == "remove" {
+        "REMOVED"
+    } else {
+        "CONFIGURED_UNVALIDATED"
+    });
     result["port_configuration_count"] = json!(count);
     result["physical_si"] = json!("NOT_RUN");
     Ok(result)
 }
-
 
 #[cfg(test)]
 mod tests {
@@ -315,11 +319,18 @@ mod tests {
     use rusqlite::Connection;
     use serde_json::json;
     use sha2::{Digest, Sha256};
-    use std::{fs, time::{SystemTime, UNIX_EPOCH}};
+    use std::{
+        fs,
+        time::{SystemTime, UNIX_EPOCH},
+    };
 
     fn directory() -> std::path::PathBuf {
-        let nonce = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
-        let path = std::env::temp_dir().join(format!("boardsi-f043-{}-{nonce}", std::process::id()));
+        let nonce = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let path =
+            std::env::temp_dir().join(format!("boardsi-f043-{}-{nonce}", std::process::id()));
         fs::create_dir_all(&path).unwrap();
         path
     }
@@ -357,7 +368,11 @@ mod tests {
         .to_string()
     }
 
-    fn invoke(source: &std::path::Path, target: &std::path::Path, body: &str) -> Result<Value, String> {
+    fn invoke(
+        source: &std::path::Path,
+        target: &std::path::Path,
+        body: &str,
+    ) -> Result<Value, String> {
         let digest = super::super::file_sha256(source)?;
         let args = vec![
             OsString::from("save-port-configuration"),
@@ -382,16 +397,31 @@ mod tests {
         let receipt = invoke(&source, &added, &request("add", "50")).unwrap();
         assert_eq!(receipt["port_configuration_operation"], "add");
         assert_eq!(receipt["port_configuration_id"], "1");
-        assert_eq!(receipt["port_configuration_status"], "CONFIGURED_UNVALIDATED");
+        assert_eq!(
+            receipt["port_configuration_status"],
+            "CONFIGURED_UNVALIDATED"
+        );
         assert_eq!(receipt["physical_si"], "NOT_RUN");
         assert_eq!(super::super::file_sha256(&source).unwrap(), source_digest);
 
-        let (board, _) = load(&added).unwrap().into_editable_with_drill_evidence().unwrap();
+        let (board, _) = load(&added)
+            .unwrap()
+            .into_editable_with_drill_evidence()
+            .unwrap();
         let record = board.port_configurations.iter().next().unwrap();
-        assert_eq!(record.kind, boardsi_model::PortConfigurationType::Differential);
+        assert_eq!(
+            record.kind,
+            boardsi_model::PortConfigurationType::Differential
+        );
         assert_eq!(record.ports.len(), 4);
-        assert_eq!(record.ports[0].signal_role, boardsi_model::PortSignalRole::Positive);
-        assert_eq!(record.ports[1].signal_role, boardsi_model::PortSignalRole::Negative);
+        assert_eq!(
+            record.ports[0].signal_role,
+            boardsi_model::PortSignalRole::Positive
+        );
+        assert_eq!(
+            record.ports[1].signal_role,
+            boardsi_model::PortSignalRole::Negative
+        );
         assert_eq!(record.ports[2].endpoint, boardsi_model::PortEndpoint::Far);
         assert_eq!(record.ports[0].zref_ohms, Rational::integer(50));
 
@@ -408,11 +438,17 @@ mod tests {
         assert!(payload.starts_with(b"BPORT001"));
         assert_eq!(u32::from_le_bytes(payload[8..12].try_into().unwrap()), 1);
         let split = payload.len() - 32;
-        assert_eq!(Sha256::digest(&payload[..split]).as_slice(), &payload[split..]);
+        assert_eq!(
+            Sha256::digest(&payload[..split]).as_slice(),
+            &payload[split..]
+        );
         drop(db);
 
         invoke(&added, &edited, &request("edit", "75")).unwrap();
-        let (board, _) = load(&edited).unwrap().into_editable_with_drill_evidence().unwrap();
+        let (board, _) = load(&edited)
+            .unwrap()
+            .into_editable_with_drill_evidence()
+            .unwrap();
         assert_eq!(
             board.port_configurations.iter().next().unwrap().ports[0].zref_ohms,
             Rational::integer(75)
@@ -423,7 +459,10 @@ mod tests {
         let remove = json!({"operation":"remove","configuration_id":"1"}).to_string();
         let receipt = invoke(&edited, &removed, &remove).unwrap();
         assert_eq!(receipt["port_configuration_status"], "REMOVED");
-        let (board, _) = load(&removed).unwrap().into_editable_with_drill_evidence().unwrap();
+        let (board, _) = load(&removed)
+            .unwrap()
+            .into_editable_with_drill_evidence()
+            .unwrap();
         assert!(board.port_configurations.is_empty());
         assert_eq!(board.signal_definitions.iter().count(), 1);
         assert_eq!(board.reference_assignments.iter().count(), 1);
