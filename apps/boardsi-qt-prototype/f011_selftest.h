@@ -1325,6 +1325,97 @@ static bool runF043PortQualification(const QString &nativeBinary,
     return true;
 }
 
+
+static bool runF044FrequencyQualification(const QString &nativeBinary,
+                                           const QTemporaryDir &dir,
+                                           QJsonObject &evidence) {
+    const auto file=dir.filePath("f044-original.bsi");
+    const auto linear=dir.filePath("f044-linear.bsi");
+    const auto logarithmic=dir.filePath("f044-logarithmic.bsi");
+    const auto invalid=dir.filePath("f044-invalid-log-must-not-exist.bsi");
+    QProcess seed;
+    auto env=QProcessEnvironment::systemEnvironment();env.remove("BOARDSI_ARTWORK_REQUEST");
+    seed.setProcessEnvironment(env);seed.start(nativeBinary,{"f043-port-seed",file});
+    if(!seed.waitForStarted(15000) || !seed.waitForFinished(60000) ||
+       seed.exitStatus()!=QProcess::NormalExit || seed.exitCode()!=0)return false;
+    const auto digestOf=[](const QString &path) {
+        QFile f(path);if(!f.open(QIODevice::ReadOnly))return QByteArray();
+        QCryptographicHash hash(QCryptographicHash::Sha256);
+        return hash.addData(&f)?hash.result():QByteArray();
+    };
+    const auto sourceDigest=digestOf(file);
+    if(sourceDigest.size()!=32)return false;
+    PreviewWindow window(QString(),QString(),QString(),QString(),nativeBinary);
+    window.resize(1024,768);window.show();
+    auto *panel=window.nativePanel();
+    auto *toggle=panel->findChild<QPushButton *>("f012InspectorToggle");
+    auto *category=panel->findChild<QComboBox *>("f012InspectionCategory");
+    auto *query=panel->findChild<QPushButton *>("f012InspectionQuery");
+    auto *status=panel->findChild<QLabel *>("f012InspectionStatus");
+    auto *fields=panel->findChild<QTreeWidget *>("f012InspectionFields");
+    auto *edit=panel->findChild<QPushButton *>("f044FrequencyEdit");
+    auto *inspector=static_cast<F012Inspector *>(category?category->parentWidget():nullptr);
+    if(!toggle || !category || !query || !status || !fields || !edit || !inspector)return false;
+    if(!window.openNativeCandidate(file))return false;
+    const auto until=[&](const std::function<bool()> &condition) {
+        if(condition())return true;
+        QEventLoop loop;QTimer timer;QElapsedTimer clock;clock.start();timer.setInterval(5);
+        QObject::connect(&timer,&QTimer::timeout,&loop,[&]{if(condition() || clock.elapsed()>=12000)loop.quit();});
+        timer.start();loop.exec();timer.stop();return condition();
+    };
+    const auto finish=[&]{return until([&]{return !panel->busy();}) && panel->status().startsWith("COMPLETED");};
+    if(!finish() || !edit->isEnabled())return false;
+    if(!toggle->isChecked())toggle->click();
+    const int categoryIndex=category->findData("frequency-sweep");
+    if(categoryIndex<0)return false;
+    category->setCurrentIndex(categoryIndex);query->click();
+    if(!until([&]{return query->isEnabled() && fields->topLevelItemCount()==0 && status->text().startsWith("Native snapshot /");}))return false;
+    const auto configure=[&](const QString &target,const QString &mode,const QString &start,const QString &startUnit,
+                             const QString &stop,const QString &stopUnit,int points,bool dc,bool expectSuccess) {
+        panel->setFrequencyTargetForTest(target);
+        QTimer::singleShot(0,panel,[=]{
+            auto *dialog=panel->findChild<QDialog *>("f044FrequencyDialog");if(!dialog)return;
+            auto *modeBox=dialog->findChild<QComboBox *>("f044Mode");
+            auto *startEdit=dialog->findChild<QLineEdit *>("f044Start");
+            auto *startUnits=dialog->findChild<QComboBox *>("f044StartUnit");
+            auto *stopEdit=dialog->findChild<QLineEdit *>("f044Stop");
+            auto *stopUnits=dialog->findChild<QComboBox *>("f044StopUnit");
+            auto *count=dialog->findChild<QSpinBox *>("f044PointCount");
+            auto *dcBox=dialog->findChild<QComboBox *>("f044IncludeDc");
+            if(!modeBox || !startEdit || !startUnits || !stopEdit || !stopUnits || !count || !dcBox)return;
+            modeBox->setCurrentIndex(modeBox->findData(mode));startEdit->setText(start);
+            startUnits->setCurrentIndex(startUnits->findText(startUnit));stopEdit->setText(stop);
+            stopUnits->setCurrentIndex(stopUnits->findText(stopUnit));count->setValue(points);
+            dcBox->setCurrentIndex(dcBox->findData(dc));dialog->accept();
+        });
+        edit->click();
+        if(expectSuccess)return finish();
+        return until([&]{return !panel->busy();}) && panel->status().startsWith("FAILED");
+    };
+    if(!configure(linear,"Linear","0","Hz","30","GHz",31,true,true) || !QFileInfo::exists(linear) || digestOf(file)!=sourceDigest)return false;
+    if(!window.openNativeCandidate(linear) || !finish())return false;
+    category->setCurrentIndex(category->findData("frequency-sweep"));query->click();
+    if(!until([&]{return query->isEnabled() && fields->topLevelItemCount()==1 && status->text().startsWith("Native snapshot /");}))return false;
+    fields->setCurrentItem(fields->topLevelItem(0));
+    auto row=inspector->selectedFrequencySweepRow();
+    if(row.value("mode")!="Linear" || row.value("profile_id")!="1" || row.value("point_count").toInt(-1)!=31 ||
+       !row.value("include_dc").toBool() || row.value("status")!="CONFIGURED_NOT_RUN" || row.value("physical_si")!="NOT_RUN")return false;
+    if(!configure(logarithmic,"Logarithmic","1.25","MHz","30","GHz",61,true,true) || !QFileInfo::exists(logarithmic) || digestOf(file)!=sourceDigest)return false;
+    if(!window.openNativeCandidate(logarithmic) || !finish())return false;
+    category->setCurrentIndex(category->findData("frequency-sweep"));query->click();
+    if(!until([&]{return query->isEnabled() && fields->topLevelItemCount()==1 && status->text().startsWith("Native snapshot /");}))return false;
+    fields->setCurrentItem(fields->topLevelItem(0));row=inspector->selectedFrequencySweepRow();
+    if(row.value("mode")!="Logarithmic" || row.value("point_count").toInt(-1)!=61 ||
+       row.value("start_hz").toObject().value("numerator")!="1250000" ||
+       row.value("stop_hz").toObject().value("numerator")!="30000000000")return false;
+    if(!configure(invalid,"Logarithmic","0","Hz","30","GHz",31,true,false) || QFileInfo::exists(invalid) || digestOf(file)!=sourceDigest)return false;
+    evidence=QJsonObject{{"linear_round_trip",true},{"logarithmic_round_trip",true},
+        {"invalid_log_zero_rejected",true},{"save_as_new_only",true},{"source_sha_unchanged",true},
+        {"physical_si","NOT_RUN"},{"profile_status","CONFIGURED_NOT_RUN"}};
+    qInfo()<<"F044 actual Native Qt Linear/Logarithmic frequency profile create/edit/fail-closed/reopen PASS";
+    return true;
+}
+
 static int runF011LargeArtworkSelftest(const QString &nativeBinary) {
     if(!f011StreamNegativeSelftest())return 1;
     QTemporaryDir dir;
@@ -4338,6 +4429,8 @@ static int runF011LargeArtworkSelftest(const QString &nativeBinary) {
     if(!runF042SignalQualification(nativeBinary,dir,f042Evidence))return 1;
     QJsonObject f043Evidence;
     if(!runF043PortQualification(nativeBinary,dir,f043Evidence))return 1;
+    QJsonObject f044Evidence;
+    if(!runF044FrequencyQualification(nativeBinary,dir,f044Evidence))return 1;
     const QJsonObject evidence{{"schema","boardsi-f011-qualification-v1"},{"pass",true},
         {"f013_gui_timer_gap_limit_ms",f013GuiGapLimitMs},
         {"f013_gui_timer_gap_warning_ms",f013GuiGapWarningMs},
@@ -4360,7 +4453,7 @@ static int runF011LargeArtworkSelftest(const QString &nativeBinary) {
         {"f030_state",f030State},{"f030_evidence",f030Evidence},
         {"f031_evidence",f031Evidence},{"f032_evidence",f032Evidence},{"f033_evidence",f033Evidence},
         {"f036_evidence",f036Evidence},{"f037_evidence",f037Evidence},
-        {"f038_evidence",f038Evidence},{"f039_evidence",f039Evidence},{"f041_evidence",f041Evidence},{"f042_evidence",f042Evidence},{"f043_evidence",f043Evidence},{"physical_si","NOT_RUN"}};
+        {"f038_evidence",f038Evidence},{"f039_evidence",f039Evidence},{"f041_evidence",f041Evidence},{"f042_evidence",f042Evidence},{"f043_evidence",f043Evidence},{"f044_evidence",f044Evidence},{"physical_si","NOT_RUN"}};
     QSaveFile proof("qt-f011-qualification.json");
     const auto encoded=QJsonDocument(evidence).toJson(QJsonDocument::Indented);
     if(!proof.open(QIODevice::WriteOnly) || proof.write(encoded)!=encoded.size() ||

@@ -130,7 +130,7 @@ pub(super) fn run(args: &[OsString]) -> Result<Value, String> {
         _ => return Err(fail("BSI_F044_OPERATION")),
     };
     let profile = board.frequency_sweep.as_ref();
-    let count = usize::from(profile.is_some());
+    let count = if profile.is_some() { 1usize } else { 0usize };
     save_new_with_drill_evidence_guarded(&target, &board, drill_evidence.as_ref(), || {
         if file_sha256(&source).ok().as_deref() != Some(digest.as_str()) { return Err(NativeError::SourceChanged); }
         load(&source)?;
