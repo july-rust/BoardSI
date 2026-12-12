@@ -629,6 +629,12 @@ mod tests {
         assert!(invoke(&source, &invalid_plane, &invalid_plane_request).is_err());
         assert!(!invalid_plane.exists());
 
+        let unassigned_contact = dir.join("single-unassigned-contact.bsi");
+        let mut unassigned_request: Value = serde_json::from_str(&single_request).unwrap();
+        unassigned_request["ports"][0]["reference_contact_index"] = serde_json::json!(8);
+        assert!(invoke(&source, &unassigned_contact, &unassigned_request.to_string()).is_err());
+        assert!(!unassigned_contact.exists());
+
         let duplicate_contact = dir.join("single-duplicate-contact.bsi");
         let mut duplicate_request: Value = serde_json::from_str(&single_request).unwrap();
         let first_contact = duplicate_request["ports"][0]["signal_contact_index"].clone();
