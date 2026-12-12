@@ -211,7 +211,7 @@ fn bounded_page<T>(
     }
     Ok((values.len(), rows))
 }
- 
+
 fn contact_positions<'a>(board: &'a BoardModel) -> Result<ObjectPositions<'a>, String> {
     let mut positions = BTreeMap::new();
     macro_rules! add {
@@ -392,7 +392,6 @@ fn contact_net_for_node<'a>(
         .ok_or("BSI_F043_CONTACT_NET")?;
     Ok(Some((net_index, net)))
 }
-
 
 pub(super) fn query(
     path: &std::path::Path,
@@ -1004,9 +1003,11 @@ mod tests {
         assert_eq!(total, 9);
         assert_eq!(unassigned_page[0]["net"]["name"], "UNASSIGNED");
         assert!(unassigned_page[0]["net"]["reference"].is_null());
-        assert!(contact_net_for_node(&board, &board.connectivity.nodes[8], &positions)
-            .unwrap()
-            .is_none());
+        assert!(
+            contact_net_for_node(&board, &board.connectivity.nodes[8], &positions)
+                .unwrap()
+                .is_none()
+        );
     }
 
     #[test]
