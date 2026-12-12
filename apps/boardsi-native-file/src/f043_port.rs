@@ -314,6 +314,8 @@ pub(super) fn run(args: &[OsString]) -> Result<Value, String> {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
     #[test]
     fn decimal_accepts_full_width_positive_i128_fraction() {
         let numerator = i128::MAX;
@@ -326,8 +328,6 @@ mod tests {
         );
     }
 
-
-    use super::*;
     use boardsi_native::{load, save};
     use rusqlite::Connection;
     use serde_json::json;
