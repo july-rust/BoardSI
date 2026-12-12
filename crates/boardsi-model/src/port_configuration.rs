@@ -312,8 +312,7 @@ fn contact_net_and_point<'a>(
                 .find(|stack| stack.meta.id == via.padstack)
                 .is_some_and(|stack| {
                     stack.entries.iter().any(|entry| {
-                        entry.layer == node.layer
-                            && entry.role == crate::PadRole::Conductive
+                        entry.layer == node.layer && entry.role == crate::PadRole::Conductive
                     })
                 });
             if !via.connected_layers.contains(&node.layer) || !conductive {
@@ -476,10 +475,9 @@ fn validate_record(
 mod tests {
     use super::*;
     use crate::{
-        BoardKind, CoordinateFrame, ImportCapability,
-        ImportSource, Layer, LayerKind, Net, NetRole, ObjectMeta, Property, QuarterTurn,
-        ReferenceAssignment, SignalDefinition, SourceFile, SourceFormat, SourceId, SourceIdentity,
-        Trace,
+        BoardKind, CoordinateFrame, ImportCapability, ImportSource, Layer, LayerKind, Net, NetRole,
+        ObjectMeta, Property, QuarterTurn, ReferenceAssignment, SignalDefinition, SourceFile,
+        SourceFormat, SourceId, SourceIdentity, Trace,
     };
     use std::sync::Arc;
 
