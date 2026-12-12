@@ -619,7 +619,7 @@ pub(super) fn query_loaded(
                         "signal_contact": artwork_ref(b, "connectivity-nodes", signal_index, &signal_node.meta.id),
                         "reference_contact": artwork_ref(b, "connectivity-nodes", reference_index, &reference_node.meta.id),
                         "zref_ohms": rational(port.zref_ohms),
-                        "terminal_plane_normal": [port.terminal_plane.normal_x, port.terminal_plane.normal_y]
+                        "terminal_plane_normal": [port.terminal_plane.normal_x.to_string(), port.terminal_plane.normal_y.to_string()]
                     }));
                 }
                 rows.push((record, ports));
