@@ -1023,6 +1023,8 @@ pub(crate) fn read_board(conn: &Connection) -> Result<LoadedBoard> {
     let mut drill_payload: Option<Vec<u8>> = None;
     let mut reference_payload: Option<Vec<u8>> = None;
     let mut signal_payload: Option<Vec<u8>> = None;
+    let mut port_payload: Option<Vec<u8>> = None;
+    let mut user_extension_bytes = 0usize;
     {
         let mut stmt = conn.prepare("SELECT required FROM features")?;
         let mut rows = stmt.query([])?;
@@ -1060,6 +1062,12 @@ pub(crate) fn read_board(conn: &Connection) -> Result<LoadedBoard> {
                 if size < 0 || size > crate::reference_evidence::MAX_BYTES as i64 {
                     return Err(invalid("F041 payload size"));
                 }
+                user_extension_bytes = user_extension_bytes
+                    .checked_add(size as usize)
+                    .ok_or_else(|| invalid("user extension aggregate size"))?;
+                if user_extension_bytes > crate::port_evidence::MAX_TOTAL_USER_EXTENSION_BYTES {
+                    return Err(invalid("user extension aggregate size"));
+                }
                 if reference_payload.replace(row.get(3)?).is_some() {
                     return Err(invalid("duplicate F041 extension"));
                 }
@@ -1071,8 +1079,31 @@ pub(crate) fn read_board(conn: &Connection) -> Result<LoadedBoard> {
                 if size < 0 || size > crate::signal_evidence::MAX_BYTES as i64 {
                     return Err(invalid("F042 payload size"));
                 }
+                user_extension_bytes = user_extension_bytes
+                    .checked_add(size as usize)
+                    .ok_or_else(|| invalid("user extension aggregate size"))?;
+                if user_extension_bytes > crate::port_evidence::MAX_TOTAL_USER_EXTENSION_BYTES {
+                    return Err(invalid("user extension aggregate size"));
+                }
                 if signal_payload.replace(row.get(3)?).is_some() {
                     return Err(invalid("duplicate F042 extension"));
+                }
+            } else if name == crate::port_evidence::NAME {
+                if version != crate::port_evidence::VERSION || required != 1 {
+                    return Err(NativeError::UnsupportedRequired);
+                }
+                let size: i64 = row.get(4)?;
+                if size < 0 || size > crate::port_evidence::MAX_BYTES as i64 {
+                    return Err(invalid("F043 payload size"));
+                }
+                user_extension_bytes = user_extension_bytes
+                    .checked_add(size as usize)
+                    .ok_or_else(|| invalid("user extension aggregate size"))?;
+                if user_extension_bytes > crate::port_evidence::MAX_TOTAL_USER_EXTENSION_BYTES {
+                    return Err(invalid("user extension aggregate size"));
+                }
+                if port_payload.replace(row.get(3)?).is_some() {
+                    return Err(invalid("duplicate F043 extension"));
                 }
             } else if required == 1 {
                 return Err(NativeError::UnsupportedRequired);
@@ -1110,6 +1141,9 @@ pub(crate) fn read_board(conn: &Connection) -> Result<LoadedBoard> {
     }
     if let Some(payload) = signal_payload.as_deref() {
         model.signal_definitions = crate::signal_evidence::decode(payload, &model, &objects)?;
+    }
+    if let Some(payload) = port_payload.as_deref() {
+        model.port_configurations = crate::port_evidence::decode(payload, &model, &objects)?;
     }
     if !crate::storage_valid(&model) {
         return Err(invalid("canonical model invalid"));
