@@ -527,8 +527,115 @@ pub(super) fn query_loaded(
                        "type": if nets.len() == 1 { "Single" } else { "Differential" },
                        "nets": nets,
                        "definition_status": "VALID",
-                       "port_configuration": "NOT_CONFIGURED",
+                       "port_configuration": if b.port_configurations.references_signal_definition(record.id) { "CONFIGURED_UNVALIDATED" } else { "NOT_CONFIGURED" },
                        "physical_si": "NOT_RUN"})
+            })
+        }
+        "connectivity-nodes" => {
+            let mut rows = Vec::with_capacity(b.connectivity.nodes.len());
+            for (index, node) in b.connectivity.nodes.iter().enumerate() {
+                let net_id = boardsi_model::PortConfigurations::contact_net(b, &node.meta.id)
+                    .map_err(|_| "BSI_F043_CONTACT_IDENTITY")?;
+                let net_index = match positions {
+                    Some(map) => map
+                        .get(&net_id)
+                        .and_then(|(category, index)| (*category == "nets").then_some(*index)),
+                    None => b.nets.iter().position(|net| net.meta.id == net_id),
+                }
+                .ok_or("BSI_F043_CONTACT_NET")?;
+                let net = b.nets.get(net_index).ok_or("BSI_F043_CONTACT_NET")?;
+                if net.meta.id != net_id {
+                    return Err("BSI_F043_CONTACT_NET".into());
+                }
+                rows.push((index, node, net_index, net));
+            }
+            bounded_page(&rows, offset, limit, |(index, node, net_index, net)| {
+                json!({
+                    "meta": meta(b, &node.meta),
+                    "reference": artwork_ref(b, "connectivity-nodes", *index, &node.meta.id),
+                    "conductor": id(b, &node.conductor),
+                    "layer": id(b, &node.layer),
+                    "site": format!("{:?}", node.site),
+                    "net": {"name": net.name,
+                            "reference": artwork_ref(b, "nets", *net_index, &net.meta.id)},
+                    "physical_contact": "NOT_VERIFIED"
+                })
+            })
+        }
+        "port-configurations" => {
+            let mut rows = Vec::with_capacity(b.port_configurations.iter().count());
+            for record in b.port_configurations.iter() {
+                let mut ports = Vec::with_capacity(record.ports.len());
+                for port in &record.ports {
+                    let signal_index = match positions {
+                        Some(map) => map
+                            .get(&port.signal_contact)
+                            .and_then(|(category, index)| (*category == "connectivity-nodes").then_some(*index)),
+                        None => b.connectivity.nodes.iter().position(|node| node.meta.id == port.signal_contact),
+                    }
+                    .ok_or("BSI_F043_SIGNAL_CONTACT")?;
+                    let reference_index = match positions {
+                        Some(map) => map
+                            .get(&port.reference_contact)
+                            .and_then(|(category, index)| (*category == "connectivity-nodes").then_some(*index)),
+                        None => b.connectivity.nodes.iter().position(|node| node.meta.id == port.reference_contact),
+                    }
+                    .ok_or("BSI_F043_REFERENCE_CONTACT")?;
+                    let signal_net_index = match positions {
+                        Some(map) => map
+                            .get(&port.signal_net)
+                            .and_then(|(category, index)| (*category == "nets").then_some(*index)),
+                        None => b.nets.iter().position(|net| net.meta.id == port.signal_net),
+                    }
+                    .ok_or("BSI_F043_SIGNAL_NET")?;
+                    let reference_net_index = match positions {
+                        Some(map) => map
+                            .get(&port.reference_net)
+                            .and_then(|(category, index)| (*category == "nets").then_some(*index)),
+                        None => b.nets.iter().position(|net| net.meta.id == port.reference_net),
+                    }
+                    .ok_or("BSI_F043_REFERENCE_NET")?;
+                    let signal_node = b.connectivity.nodes.get(signal_index).ok_or("BSI_F043_SIGNAL_CONTACT")?;
+                    let reference_node = b.connectivity.nodes.get(reference_index).ok_or("BSI_F043_REFERENCE_CONTACT")?;
+                    let signal_net = b.nets.get(signal_net_index).ok_or("BSI_F043_SIGNAL_NET")?;
+                    let reference_net = b.nets.get(reference_net_index).ok_or("BSI_F043_REFERENCE_NET")?;
+                    if signal_node.meta.id != port.signal_contact
+                        || reference_node.meta.id != port.reference_contact
+                        || signal_net.meta.id != port.signal_net
+                        || reference_net.meta.id != port.reference_net
+                    {
+                        return Err("BSI_F043_PORT_IDENTITY".into());
+                    }
+                    ports.push(json!({
+                        "number": port.number,
+                        "endpoint": format!("{:?}", port.endpoint),
+                        "signal_role": format!("{:?}", port.signal_role),
+                        "direction": format!("{:?}", port.direction),
+                        "termination": format!("{:?}", port.termination),
+                        "signal_net": {"name": signal_net.name,
+                            "reference": artwork_ref(b, "nets", signal_net_index, &signal_net.meta.id)},
+                        "reference_net": {"name": reference_net.name,
+                            "reference": artwork_ref(b, "nets", reference_net_index, &reference_net.meta.id)},
+                        "signal_contact": artwork_ref(b, "connectivity-nodes", signal_index, &signal_node.meta.id),
+                        "reference_contact": artwork_ref(b, "connectivity-nodes", reference_index, &reference_node.meta.id),
+                        "zref_ohms": rational(port.zref_ohms),
+                        "terminal_plane_normal": [port.terminal_plane.normal_x, port.terminal_plane.normal_y]
+                    }));
+                }
+                rows.push((record, ports));
+            }
+            bounded_page(&rows, offset, limit, |(record, ports)| {
+                json!({
+                    "configuration_id": record.id.to_string(),
+                    "signal_definition_id": record.signal_definition_id.to_string(),
+                    "type": format!("{:?}", record.kind),
+                    "status": "CONFIGURED_UNVALIDATED",
+                    "document": record.document,
+                    "revision": record.revision,
+                    "ports": ports,
+                    "physical_si": "NOT_RUN",
+                    "physical_contact": "NOT_VERIFIED"
+                })
             })
         }
         "reference-nets" => {
