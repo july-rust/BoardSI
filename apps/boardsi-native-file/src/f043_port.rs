@@ -428,6 +428,45 @@ mod tests {
         save(&source, &super::super::f043_fixture::fixture()).unwrap();
         let source_digest = super::super::file_sha256(&source).unwrap();
 
+        let diagnostic: Value = serde_json::from_str(&request("add", "50")).unwrap();
+        let (diagnostic_board, _) = load(&source)
+            .unwrap()
+            .into_editable_with_drill_evidence()
+            .unwrap();
+        let definition = diagnostic_board
+            .signal_definitions
+            .iter()
+            .find(|definition| definition.id == 1)
+            .unwrap();
+        let diagnostic_ports = diagnostic["ports"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .enumerate()
+            .map(|(offset, port)| {
+                parse_port(
+                    &diagnostic_board,
+                    PortConfigurationType::Differential,
+                    &definition.nets,
+                    port,
+                    (offset + 1) as u8,
+                )
+                .unwrap()
+            })
+            .collect::<Vec<_>>();
+        let diagnostic_record = PortConfiguration {
+            id: 1,
+            signal_definition_id: 1,
+            kind: PortConfigurationType::Differential,
+            ports: diagnostic_ports,
+            document: "F043 Native qualification".into(),
+            revision: "A".into(),
+            status: PortConfigurationStatus::ConfiguredUnvalidated,
+        };
+        let mut diagnostic_configurations = PortConfigurations::default();
+        let diagnostic_result = diagnostic_configurations.insert(&diagnostic_board, diagnostic_record);
+        assert!(diagnostic_result.is_ok(), "F043 model validation error: {diagnostic_result:?}");
+
         let receipt = invoke(&source, &added, &request("add", "50")).unwrap();
         assert_eq!(receipt["port_configuration_operation"], "add");
         assert_eq!(receipt["port_configuration_id"], "1");
