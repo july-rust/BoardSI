@@ -757,6 +757,12 @@ fn run() -> Result<Value, String> {
             false,
         );
     }
+    #[cfg(feature = "f0031-qualification")]
+    if args.len() == 2 && arg_text(&args, 0)? == "f043-port-seed" {
+        let path = arg_path(&args, 1)?;
+        save(&path, &f043_fixture::fixture()).map_err(native_error)?;
+        return receipt("f043-port-seed", &path, false);
+    }
     match arg_text(&args, 0)?.as_str() {
         "inspect" if args.len() == 7 || args.len() == 8 => {
             let path = arg_path(&args, 1)?;
