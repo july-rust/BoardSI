@@ -136,7 +136,7 @@ pub(super) fn single_fixture() -> BoardModel {
         .meta
         .id
         .clone();
-    board.signal_definitions = SignalDefinitions::from_records(
+    let definitions = SignalDefinitions::from_records(
         &board,
         [SignalDefinition {
             id: 1,
@@ -144,5 +144,6 @@ pub(super) fn single_fixture() -> BoardModel {
         }],
     )
     .expect("single-ended fixture definition");
+    board.signal_definitions = definitions;
     board
 }
