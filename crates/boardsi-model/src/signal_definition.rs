@@ -137,7 +137,11 @@ impl SignalDefinitions {
             .records
             .get(&record.id)
             .ok_or(SignalDefinitionError::UnknownDefinition)?;
-        if previous != &record && board.port_configurations.references_signal_definition(record.id) {
+        if previous != &record
+            && board
+                .port_configurations
+                .references_signal_definition(record.id)
+        {
             return Err(SignalDefinitionError::PortConflict);
         }
         let id = record.id;
