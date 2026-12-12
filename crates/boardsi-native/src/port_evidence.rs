@@ -196,9 +196,9 @@ pub(crate) fn decode(
         );
         if id == 0
             || signal_definition_id == 0
-            || records.last().is_some_and(
-                |previous: &PortConfiguration| previous.id >= id,
-            )
+            || records
+                .last()
+                .is_some_and(|previous: &PortConfiguration| previous.id >= id)
         {
             return Err(invalid("F043 noncanonical configuration ID"));
         }
