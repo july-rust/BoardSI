@@ -24,17 +24,17 @@ permissions:
   contents: read
 
 concurrency:
-  group: f044-frequency-worker-\${{ github.workflow }}-\${{ github.event.pull_request.number || github.ref }}
+  group: f044-frequency-worker-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
   native-worker-tests:
-    name: Native Worker / \${{ matrix.os }}
+    name: Native Worker / ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
         os: [macos-15, windows-2022, windows-11-arm]
-    runs-on: \${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
       - name: Checkout exact PR revision
