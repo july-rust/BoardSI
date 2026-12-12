@@ -1,7 +1,8 @@
 //! F_012 read-only, snapshot-bound Native inspection pages.
 //! The existing Native Reader remains the sole structural authority.
 use boardsi_model::{
-    BoardModel, BoundarySegment, ObjectId, ObjectMeta, PadShape, Point, Property, Rational,
+    BoardModel, BoundarySegment, ConnectivityNode, Net, ObjectId, ObjectMeta, PadShape, Point,
+    Property, Rational,
 };
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
@@ -210,6 +211,138 @@ fn bounded_page<T>(
     }
     Ok((values.len(), rows))
 }
+ 
+fn contact_positions<'a>(board: &'a BoardModel) -> Result<ObjectPositions<'a>, String> {
+    let mut positions = BTreeMap::new();
+    macro_rules! add {
+        ($category:literal, $items:expr) => {
+            for (index, item) in $items.iter().enumerate() {
+                if positions.len() >= 1_000_000
+                    || positions
+                        .insert(&item.meta.id, ($category, index))
+                        .is_some()
+                {
+                    return Err("BSI_F013_INDEX_LIMIT_OR_DUPLICATE".into());
+                }
+            }
+        };
+    }
+    add!("layers", board.stackup.layers);
+    add!("nets", board.nets);
+    add!("traces", board.traces);
+    add!("arcs", board.arcs);
+    add!("areas", board.areas);
+    add!("padstacks", board.padstacks);
+    add!("pads", board.pads);
+    add!("vias", board.vias);
+    Ok(positions)
+}
+
+fn contact_net_for_node<'a>(
+    board: &'a BoardModel,
+    node: &'a ConnectivityNode,
+    positions: &ObjectPositions<'a>,
+) -> Result<Option<(usize, &'a Net)>, String> {
+    let (layer_category, layer_index) = positions
+        .get(&node.layer)
+        .copied()
+        .ok_or("BSI_F043_CONTACT_LAYER")?;
+    if layer_category != "layers"
+        || board
+            .stackup
+            .layers
+            .get(layer_index)
+            .map(|layer| &layer.meta.id)
+            != Some(&node.layer)
+    {
+        return Err("BSI_F043_CONTACT_LAYER".into());
+    }
+
+    let (category, index) = positions
+        .get(&node.conductor)
+        .copied()
+        .ok_or("BSI_F043_CONTACT_IDENTITY")?;
+    let net_id = match category {
+        "traces" => {
+            let trace = board.traces.get(index).ok_or("BSI_F043_CONTACT_IDENTITY")?;
+            if trace.meta.id != node.conductor || trace.layer != node.layer {
+                return Err("BSI_F043_CONTACT_IDENTITY".into());
+            }
+            trace.net.as_ref()
+        }
+        "arcs" => {
+            let arc = board.arcs.get(index).ok_or("BSI_F043_CONTACT_IDENTITY")?;
+            if arc.meta.id != node.conductor || arc.layer != node.layer {
+                return Err("BSI_F043_CONTACT_IDENTITY".into());
+            }
+            arc.net.as_ref()
+        }
+        "areas" => {
+            let area = board.areas.get(index).ok_or("BSI_F043_CONTACT_IDENTITY")?;
+            if area.meta.id != node.conductor || area.layer != node.layer {
+                return Err("BSI_F043_CONTACT_IDENTITY".into());
+            }
+            area.net.as_ref()
+        }
+        "pads" => {
+            let pad = board.pads.get(index).ok_or("BSI_F043_CONTACT_IDENTITY")?;
+            if pad.meta.id != node.conductor {
+                return Err("BSI_F043_CONTACT_IDENTITY".into());
+            }
+            let (stack_category, stack_index) = positions
+                .get(&pad.padstack)
+                .copied()
+                .ok_or("BSI_F043_CONTACT_PADSTACK")?;
+            let stack = board
+                .padstacks
+                .get(stack_index)
+                .filter(|stack| stack_category == "padstacks" && stack.meta.id == pad.padstack)
+                .ok_or("BSI_F043_CONTACT_PADSTACK")?;
+            if !stack.entries.iter().any(|entry| {
+                entry.layer == node.layer && entry.role == boardsi_model::PadRole::Conductive
+            }) {
+                return Err("BSI_F043_CONTACT_LAYER".into());
+            }
+            pad.net.as_ref()
+        }
+        "vias" => {
+            let via = board.vias.get(index).ok_or("BSI_F043_CONTACT_IDENTITY")?;
+            if via.meta.id != node.conductor || !via.connected_layers.contains(&node.layer) {
+                return Err("BSI_F043_CONTACT_LAYER".into());
+            }
+            let (stack_category, stack_index) = positions
+                .get(&via.padstack)
+                .copied()
+                .ok_or("BSI_F043_CONTACT_PADSTACK")?;
+            let stack = board
+                .padstacks
+                .get(stack_index)
+                .filter(|stack| stack_category == "padstacks" && stack.meta.id == via.padstack)
+                .ok_or("BSI_F043_CONTACT_PADSTACK")?;
+            if !stack.entries.iter().any(|entry| {
+                entry.layer == node.layer && entry.role == boardsi_model::PadRole::Conductive
+            }) {
+                return Err("BSI_F043_CONTACT_LAYER".into());
+            }
+            via.net.as_ref()
+        }
+        _ => return Err("BSI_F043_CONTACT_IDENTITY".into()),
+    };
+    let Some(net_id) = net_id else {
+        return Ok(None);
+    };
+    let (net_category, net_index) = positions
+        .get(net_id)
+        .copied()
+        .ok_or("BSI_F043_CONTACT_NET")?;
+    let net = board
+        .nets
+        .get(net_index)
+        .filter(|net| net_category == "nets" && net.meta.id == *net_id)
+        .ok_or("BSI_F043_CONTACT_NET")?;
+    Ok(Some((net_index, net)))
+}
+
 
 pub(super) fn query(
     path: &std::path::Path,
@@ -267,6 +400,12 @@ pub(super) fn query_loaded(
     }
     let (loaded, positions) = snapshot;
     let b = loaded.model();
+    let local_contact_positions = if category == "connectivity-nodes" && positions.is_none() {
+        Some(contact_positions(b)?)
+    } else {
+        None
+    };
+    let positions = positions.or(local_contact_positions.as_ref());
     let selection = selection
         .map(|raw| {
             if raw.len() > 16_000 {
@@ -532,35 +671,49 @@ pub(super) fn query_loaded(
             })
         }
         "connectivity-nodes" => {
-            let mut rows = Vec::with_capacity(b.connectivity.nodes.len());
-            for (index, node) in b.connectivity.nodes.iter().enumerate() {
-                let net_id = boardsi_model::PortConfigurations::contact_net(b, &node.meta.id)
-                    .map_err(|_| "BSI_F043_CONTACT_IDENTITY")?;
-                let net_index = match positions {
-                    Some(map) => map
-                        .get(&net_id)
-                        .and_then(|(category, index)| (*category == "nets").then_some(*index)),
-                    None => b.nets.iter().position(|net| net.meta.id == net_id),
-                }
-                .ok_or("BSI_F043_CONTACT_NET")?;
-                let net = b.nets.get(net_index).ok_or("BSI_F043_CONTACT_NET")?;
-                if net.meta.id != net_id {
-                    return Err("BSI_F043_CONTACT_NET".into());
-                }
-                rows.push((index, node, net_index, net));
+            let positions = positions.ok_or("BSI_F013_CONTACT_INDEX")?;
+            let total = b.connectivity.nodes.len();
+            if offset > total {
+                return Err("BSI_F012_OFFSET".into());
             }
-            bounded_page(&rows, offset, limit, |(index, node, net_index, net)| {
-                json!({
+            let mut used = 0usize;
+            let mut rows = Vec::new();
+            for (index, node) in b
+                .connectivity
+                .nodes
+                .iter()
+                .enumerate()
+                .skip(offset)
+                .take(limit)
+            {
+                let net = contact_net_for_node(b, node, positions)?;
+                let net_value = match net {
+                    Some((net_index, net)) => json!({
+                        "name": net.name,
+                        "reference": artwork_ref(b, "nets", net_index, &net.meta.id)
+                    }),
+                    None => json!({"name": "UNASSIGNED", "reference": null}),
+                };
+                let row = json!({
                     "meta": meta(b, &node.meta),
-                    "reference": artwork_ref(b, "connectivity-nodes", *index, &node.meta.id),
+                    "reference": artwork_ref(b, "connectivity-nodes", index, &node.meta.id),
                     "conductor": id(b, &node.conductor),
                     "layer": id(b, &node.layer),
                     "site": format!("{:?}", node.site),
-                    "net": {"name": net.name,
-                            "reference": artwork_ref(b, "nets", *net_index, &net.meta.id)},
+                    "net": net_value,
                     "physical_contact": "NOT_VERIFIED"
-                })
-            })
+                });
+                let size = row.to_string().len() + 1;
+                if size > MAX_ROW {
+                    return Err("BSI_F012_ROW_LIMIT".into());
+                }
+                if used + size > MAX_BYTES - 2048 {
+                    break;
+                }
+                used += size;
+                rows.push(row);
+            }
+            Ok((total, rows))
         }
         "port-configurations" => {
             let mut rows = Vec::with_capacity(b.port_configurations.iter().count());
@@ -824,6 +977,23 @@ mod tests {
             prop(&Property::<Rational>::Missing, |v| rational(*v)),
             json!({"state":"MISSING"})
         );
+    }
+
+    #[test]
+    fn connectivity_node_lookup_uses_index_and_preserves_unassigned_state() {
+        let board = super::super::f043_fixture::fixture();
+        let positions = contact_positions(&board).unwrap();
+        let assigned = contact_net_for_node(&board, &board.connectivity.nodes[0], &positions)
+            .unwrap()
+            .unwrap();
+        assert_eq!(assigned.1.name, "DATA_P");
+        assert_eq!(
+            positions.get(&assigned.1.meta.id).map(|(_, index)| *index),
+            Some(assigned.0)
+        );
+        assert!(contact_net_for_node(&board, &board.connectivity.nodes[8], &positions)
+            .unwrap()
+            .is_none());
     }
 
     #[test]
