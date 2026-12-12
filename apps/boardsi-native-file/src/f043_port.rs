@@ -441,6 +441,15 @@ mod tests {
             .unwrap()
             .into_editable_with_drill_evidence()
             .unwrap();
+        for node in &diagnostic_board.connectivity.nodes {
+            let resolved = PortConfigurations::contact_net(&diagnostic_board, &node.meta.id);
+            assert!(
+                resolved.is_ok(),
+                "F043 persisted contact {} failed net resolution: {:?}",
+                node.meta.id.source_object,
+                resolved
+            );
+        }
         let diagnostic: Value =
             serde_json::from_str(&request(&diagnostic_board, "add", "50")).unwrap();
         let definition = diagnostic_board
