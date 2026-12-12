@@ -15,9 +15,9 @@ mod f038_reflow;
 mod f039_fixture;
 mod f041_reference;
 mod f042_signal;
-mod f043_port;
 #[cfg(any(test, feature = "f0031-qualification"))]
 mod f043_fixture;
+mod f043_port;
 
 use boardsi_native::{
     canonical_semantics_equal, load, migrate_to_current, recover_owned_staging, save, save_guarded,
