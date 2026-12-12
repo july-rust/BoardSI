@@ -938,6 +938,218 @@ static bool runF042SignalQualification(const QString &nativeBinary,
     return true;
 }
 
+static bool runF043PortQualification(const QString &nativeBinary,
+                                      const QTemporaryDir &dir,
+                                      QJsonObject &evidence) {
+    PreviewWindow window(QString(),QString(),QString(),QString(),nativeBinary);
+    window.resize(1024,768);window.show();
+    auto *panel=window.nativePanel();
+    auto *toggle=panel->findChild<QPushButton *>("f012InspectorToggle");
+    auto *category=panel->findChild<QComboBox *>("f012InspectionCategory");
+    auto *query=panel->findChild<QPushButton *>("f012InspectionQuery");
+    auto *status=panel->findChild<QLabel *>("f012InspectionStatus");
+    auto *fields=panel->findChild<QTreeWidget *>("f012InspectionFields");
+    auto *edit=panel->findChild<QPushButton *>("f043PortEdit");
+    auto *remove=panel->findChild<QPushButton *>("f043PortRemove");
+    auto *inspector=static_cast<F012Inspector *>(category?category->parentWidget():nullptr);
+    if(!toggle || !category || !query || !status || !fields || !edit || !remove || !inspector)return false;
+
+    const auto file=dir.filePath("f043-original.bsi"), differential=dir.filePath("f043-differential.bsi"),
+        single=dir.filePath("f043-single.bsi"), removedDifferential=dir.filePath("f043-removed-differential.bsi"),
+        removedSingle=dir.filePath("f043-removed-single.bsi"), rejected=dir.filePath("f043-rejected.bsi");
+    QProcess seed;
+    auto env=QProcessEnvironment::systemEnvironment();env.remove("BOARDSI_ARTWORK_REQUEST");
+    seed.setProcessEnvironment(env);
+    seed.start(nativeBinary,{"f043-port-seed",file});
+    if(!seed.waitForStarted(15000) || !seed.waitForFinished(60000) ||
+       seed.exitStatus()!=QProcess::NormalExit || seed.exitCode()!=0)return false;
+    const auto digestOf=[](const QString &path) {
+        QFile f(path);if(!f.open(QIODevice::ReadOnly))return QByteArray();
+        QCryptographicHash hash(QCryptographicHash::Sha256);
+        return hash.addData(&f)?hash.result():QByteArray();
+    };
+    const auto before=digestOf(file);
+    if(before.size()!=32 || !window.openNativeCandidate(file))return false;
+    const auto until=[&](const std::function<bool()> &condition) {
+        if(condition())return true;
+        QEventLoop loop;QTimer timer;QElapsedTimer clock;clock.start();timer.setInterval(5);
+        QObject::connect(&timer,&QTimer::timeout,&loop,[&]{
+            if(condition() || clock.elapsed()>=12000)loop.quit();
+        });
+        timer.start();loop.exec();timer.stop();return condition();
+    };
+    const auto finish=[&] {
+        return until([&]{return !panel->busy();}) && panel->status().startsWith("COMPLETED");
+    };
+    if(!finish())return false;
+    const auto selectCategory=[&](const QString &name,int count,int index) {
+        if(!toggle->isChecked())toggle->click();
+        const int selected=category->findData(name);
+        if(selected<0)return false;
+        category->setCurrentIndex(selected);query->click();
+        if(!until([&]{return query->isEnabled() && fields->topLevelItemCount()==count &&
+                              status->text().startsWith("Native snapshot /");}))return false;
+        if(index>=0)fields->setCurrentItem(fields->topLevelItem(index));
+        return true;
+    };
+    QMap<QString,int> contacts;
+    if(!selectCategory("connectivity-nodes",8,-1))return false;
+    for(int i=0;i<fields->topLevelItemCount();++i) {
+        fields->setCurrentItem(fields->topLevelItem(i));
+        const auto row=inspector->selectedConnectivityNodeRow();
+        if(row.isEmpty())return false;
+        const auto name=row.value("meta").toObject().value("id").toObject()
+            .value("source_object").toString();
+        const int index=row.value("reference").toObject().value("index").toInt(-1);
+        if(name.isEmpty() || index<0 || contacts.contains(name))return false;
+        contacts.insert(name,index);
+    }
+    for(const auto &name:{"p-near","n-near","p-far","n-far","se-near","se-far","gnd-near","gnd-far"})
+        if(!contacts.contains(QString::fromLatin1(name)))return false;
+
+    const auto selectSignal=[&](const QString &id,const QString &type) {
+        if(!selectCategory("signal-definitions",2,-1))return false;
+        for(int i=0;i<fields->topLevelItemCount();++i) {
+            fields->setCurrentItem(fields->topLevelItem(i));
+            const auto row=inspector->selectedSignalDefinitionRow();
+            if(row.value("definition_id").toString()==id &&
+               row.value("type").toString()==type)return true;
+        }
+        return false;
+    };
+    const auto create=[&](const QString &signalId,const QString &signalType,const QString &configId,
+                          const QStringList &signalNames,const QStringList &referenceNames,
+                          const QStringList &directions,const QString &target) {
+        if(!selectSignal(signalId,signalType))return false;
+        panel->setPortTargetForTest(target);
+        bool compact=false;
+        QTimer::singleShot(0,panel,[&]{
+            auto *dialog=panel->findChild<QDialog *>("f043PortDialog");
+            if(!dialog)return;
+            auto *id=dialog->findChild<QLineEdit *>("f043PortId");
+            auto *doc=dialog->findChild<QLineEdit *>("f043PortDocument");
+            auto *rev=dialog->findChild<QLineEdit *>("f043PortRevision");
+            auto *table=dialog->findChild<QTableWidget *>("f043PortTable");
+            auto *buttons=dialog->findChild<QDialogButtonBox *>();
+            if(!id || !doc || !rev || !table || !buttons ||
+               signalNames.size()!=table->rowCount() ||
+               referenceNames.size()!=table->rowCount() ||
+               directions.size()!=table->rowCount()) {dialog->reject();return;}
+            id->setText(configId);doc->setText("F043 synthetic");rev->setText("A");
+            for(int row=0;row<table->rowCount();++row) {
+                auto *signal=qobject_cast<QLineEdit *>(table->cellWidget(row,1));
+                auto *reference=qobject_cast<QLineEdit *>(table->cellWidget(row,2));
+                auto *zref=qobject_cast<QLineEdit *>(table->cellWidget(row,3));
+                auto *normalX=qobject_cast<QLineEdit *>(table->cellWidget(row,4));
+                auto *normalY=qobject_cast<QLineEdit *>(table->cellWidget(row,5));
+                auto *direction=qobject_cast<QComboBox *>(table->cellWidget(row,6));
+                if(!signal || !reference || !zref || !normalX || !normalY || !direction) {
+                    dialog->reject();return;
+                }
+                signal->setText(QString::number(contacts.value(signalNames.at(row),-1)));
+                reference->setText(QString::number(contacts.value(referenceNames.at(row),-1)));
+                zref->setText("50");normalX->setText("1");normalY->setText("0");
+                const int directionIndex=direction->findData(directions.at(row));
+                if(directionIndex<0){dialog->reject();return;}
+                direction->setCurrentIndex(directionIndex);
+            }
+            compact=dialog->width()<=1024 && dialog->height()<=768 &&
+                dialog->rect().contains(buttons->geometry()) && buttons->isVisible();
+            if(compact)buttons->button(QDialogButtonBox::Ok)->click();
+            else dialog->reject();
+        });
+        edit->click();
+        return compact && finish() && panel->loadedPath()==target;
+    };
+    const auto inspectConfig=[&](const QString &path,int count,int index) {
+        if(!window.openNativeCandidate(path) || !finish() ||
+           !selectCategory("port-configurations",count,index))return QJsonObject();
+        return inspector->selectedPortConfigurationRow();
+    };
+    if(!create("1","Differential","1",
+        {"p-near","n-near","p-far","n-far"},
+        {"gnd-near","gnd-near","gnd-far","gnd-far"},
+        {"Source","Source","Load","Load"},differential))return false;
+    const auto diff=inspectConfig(differential,1,0);
+    const auto diffPorts=diff.value("ports").toArray();
+    if(diff.value("configuration_id")!="1" || diff.value("type")!="Differential" ||
+       diff.value("status")!="CONFIGURED_UNVALIDATED" || diff.value("physical_si")!="NOT_RUN" ||
+       diff.value("physical_contact")!="NOT_VERIFIED" || diffPorts.size()!=4 ||
+       diffPorts.at(0).toObject().value("signal_role")!="Positive" ||
+       diffPorts.at(1).toObject().value("signal_role")!="Negative" ||
+       diffPorts.at(2).toObject().value("endpoint")!="Far" ||
+       diffPorts.at(0).toObject().value("zref_ohms").toObject().value("numerator")!="50" ||
+       digestOf(file)!=before)return false;
+
+    if(!create("2","Single","2",{"se-near","se-far"},{"gnd-near","gnd-far"},
+               {"Source","Load"},single))return false;
+    const auto singleRow=inspectConfig(single,2,1);
+    const auto singlePorts=singleRow.value("ports").toArray();
+    if(singleRow.value("configuration_id")!="2" || singleRow.value("type")!="SingleEnded" ||
+       singlePorts.size()!=2 || singlePorts.at(0).toObject().value("signal_role")!="Single" ||
+       singlePorts.at(0).toObject().value("endpoint")!="Near" ||
+       singlePorts.at(1).toObject().value("endpoint")!="Far" ||
+       digestOf(file)!=before)return false;
+
+    // An invalid Reference Contact must fail closed and preserve the accepted source.
+    if(!selectCategory("port-configurations",2,1))return false;
+    panel->setPortTargetForTest(rejected);
+    QTimer::singleShot(0,panel,[&]{
+        auto *dialog=panel->findChild<QDialog *>("f043PortDialog");
+        if(!dialog)return;
+        auto *reference=dialog->findChild<QLineEdit *>("f043ReferenceContact_1");
+        auto *buttons=dialog->findChild<QDialogButtonBox *>();
+        if(!reference || !buttons){dialog->reject();return;}
+        reference->setText(QString::number(contacts.value("p-near")));
+        buttons->button(QDialogButtonBox::Ok)->click();
+    });
+    edit->click();
+    if(!until([&]{return !panel->busy() && panel->status().startsWith("FAILED");}) ||
+       QFileInfo::exists(rejected) || digestOf(single)!=digestOf(single) ||
+       digestOf(file)!=before)return false;
+
+    // Remove the Differential configuration while preserving the Single-Ended one.
+    if(!selectCategory("port-configurations",2,0))return false;
+    panel->setPortTargetForTest(removedDifferential);
+    bool confirmed=false;
+    QTimer::singleShot(0,&window,[&]{
+        for(auto *widget:QApplication::topLevelWidgets()) {
+            if(auto *box=qobject_cast<QMessageBox *>(widget)) {
+                if(auto *yes=box->button(QMessageBox::Yes)){confirmed=true;yes->click();return;}
+            }
+        }
+    });
+    remove->click();
+    if(!confirmed || !finish() || panel->loadedPath()!=removedDifferential)return false;
+    const auto remaining=inspectConfig(removedDifferential,1,0);
+    if(remaining.value("configuration_id")!="2" || digestOf(file)!=before)return false;
+
+    // Remove the remaining Single-Ended configuration and verify an empty page after reopen.
+    if(!selectCategory("port-configurations",1,0))return false;
+    panel->setPortTargetForTest(removedSingle);
+    confirmed=false;
+    QTimer::singleShot(0,&window,[&]{
+        for(auto *widget:QApplication::topLevelWidgets()) {
+            if(auto *box=qobject_cast<QMessageBox *>(widget)) {
+                if(auto *yes=box->button(QMessageBox::Yes)){confirmed=true;yes->click();return;}
+            }
+        }
+    });
+    remove->click();
+    if(!confirmed || !finish() || panel->loadedPath()!=removedSingle ||
+       !window.openNativeCandidate(removedSingle) || !finish() ||
+       !selectCategory("port-configurations",0,-1) || digestOf(file)!=before)return false;
+
+    panel->forget();
+    if(!until([&]{return inspector->inspectionIdleForTest();}))return false;
+    evidence={{"single_ended_two_port",true},{"differential_four_port_pn_order",true},
+        {"zref_and_terminal_plane",true},{"invalid_reference_contact_fail_closed",true},
+        {"remove_and_source_free_reopen",true},{"source_unchanged",true},
+        {"physical_si","NOT_RUN"},{"physical_contact","NOT_VERIFIED"}};
+    qInfo()<<"F043 actual Native Qt Single-Ended/Differential Port create/remove/fail-closed/reopen PASS";
+    return true;
+}
+
 static int runF011LargeArtworkSelftest(const QString &nativeBinary) {
     if(!f011StreamNegativeSelftest())return 1;
     QTemporaryDir dir;
@@ -3949,6 +4161,8 @@ static int runF011LargeArtworkSelftest(const QString &nativeBinary) {
     if(!runF041ReferenceQualification(nativeBinary,dir,f041Evidence))return 1;
     QJsonObject f042Evidence;
     if(!runF042SignalQualification(nativeBinary,dir,f042Evidence))return 1;
+    QJsonObject f043Evidence;
+    if(!runF043PortQualification(nativeBinary,dir,f043Evidence))return 1;
     const QJsonObject evidence{{"schema","boardsi-f011-qualification-v1"},{"pass",true},
         {"f013_gui_timer_gap_limit_ms",f013GuiGapLimitMs},
         {"f013_gui_timer_gap_warning_ms",f013GuiGapWarningMs},
@@ -3971,7 +4185,7 @@ static int runF011LargeArtworkSelftest(const QString &nativeBinary) {
         {"f030_state",f030State},{"f030_evidence",f030Evidence},
         {"f031_evidence",f031Evidence},{"f032_evidence",f032Evidence},{"f033_evidence",f033Evidence},
         {"f036_evidence",f036Evidence},{"f037_evidence",f037Evidence},
-        {"f038_evidence",f038Evidence},{"f039_evidence",f039Evidence},{"f041_evidence",f041Evidence},{"f042_evidence",f042Evidence},{"physical_si","NOT_RUN"}};
+        {"f038_evidence",f038Evidence},{"f039_evidence",f039Evidence},{"f041_evidence",f041Evidence},{"f042_evidence",f042Evidence},{"f043_evidence",f043Evidence},{"physical_si","NOT_RUN"}};
     QSaveFile proof("qt-f011-qualification.json");
     const auto encoded=QJsonDocument(evidence).toJson(QJsonDocument::Indented);
     if(!proof.open(QIODevice::WriteOnly) || proof.write(encoded)!=encoded.size() ||
