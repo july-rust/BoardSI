@@ -33,7 +33,8 @@
 - Worker command: `save-frequency-sweep`; operations: set/replace and clear.
 - Worker inspection category: `frequency-sweep`.
 - Qt provides Frequency Sweep configuration and Save As, exact profile inspection, edit prefill and stale selection/session protection.
-- Actual Qt qualification is added to the F_011 native Qt receipt and must run on Windows x64, Windows ARM64 and macOS Apple Silicon.
+- F044 model and Worker tests run in the existing F043 native-worker workflow matrix on Windows x64, Windows ARM64 and macOS Apple Silicon; no duplicate workflow is added.
+- Actual Qt qualification is added to the F_011 native Qt receipt and runs on the same three native platforms.
 
 ## 4. Verification matrix
 
