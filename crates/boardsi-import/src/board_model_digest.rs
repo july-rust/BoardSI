@@ -883,6 +883,233 @@ mod tests {
         }
     }
 
+
+    fn encoded(encode: impl FnOnce(&mut CanonicalEncoder)) -> [u8; 32] {
+        let mut output = CanonicalEncoder::new(b"BoardSI/F047EnumTest/v1\\0");
+        encode(&mut output);
+        output.finish()
+    }
+
+    fn assert_distinct(values: Vec<[u8; 32]>) {
+        let expected = values.len();
+        let mut unique = values;
+        unique.sort_unstable();
+        unique.dedup();
+        assert_eq!(unique.len(), expected);
+    }
+
+    #[test]
+    fn all_supported_enum_variants_have_explicit_distinct_tags() {
+        assert_distinct(vec![
+            encoded(|out| out.source_format(&SourceFormat::PadsAsc)),
+            encoded(|out| out.source_format(&SourceFormat::Odb)),
+            encoded(|out| out.source_format(&SourceFormat::Ipc2581)),
+            encoded(|out| out.source_format(&SourceFormat::KiCad)),
+            encoded(|out| out.source_format(&SourceFormat::Gerber)),
+            encoded(|out| out.source_format(&SourceFormat::Synthetic)),
+            encoded(|out| out.source_format(&SourceFormat::Other("custom".into()))),
+        ]);
+        assert_distinct(vec![
+            encoded(|out| out.object_kind(ObjectKind::Frame)),
+            encoded(|out| out.object_kind(ObjectKind::Layer)),
+            encoded(|out| out.object_kind(ObjectKind::Material)),
+            encoded(|out| out.object_kind(ObjectKind::Net)),
+            encoded(|out| out.object_kind(ObjectKind::Component)),
+            encoded(|out| out.object_kind(ObjectKind::Pin)),
+            encoded(|out| out.object_kind(ObjectKind::Trace)),
+            encoded(|out| out.object_kind(ObjectKind::Arc)),
+            encoded(|out| out.object_kind(ObjectKind::Area)),
+            encoded(|out| out.object_kind(ObjectKind::Cutout)),
+            encoded(|out| out.object_kind(ObjectKind::Padstack)),
+            encoded(|out| out.object_kind(ObjectKind::Pad)),
+            encoded(|out| out.object_kind(ObjectKind::Via)),
+            encoded(|out| out.object_kind(ObjectKind::Drill)),
+            encoded(|out| out.object_kind(ObjectKind::Outline)),
+            encoded(|out| out.object_kind(ObjectKind::Node)),
+            encoded(|out| out.object_kind(ObjectKind::Edge)),
+        ]);
+        assert_distinct(vec![
+            encoded(|out| out.capability_state(CapabilityState::Complete)),
+            encoded(|out| out.capability_state(CapabilityState::Partial)),
+            encoded(|out| out.capability_state(CapabilityState::Missing)),
+            encoded(|out| out.capability_state(CapabilityState::Conflicting)),
+        ]);
+        assert_distinct(vec![
+            encoded(|out| out.conversion_quality(ConversionQuality::Exact)),
+            encoded(|out| out.conversion_quality(ConversionQuality::Approximate)),
+            encoded(|out| out.conversion_quality(ConversionQuality::Lossy)),
+            encoded(|out| out.conversion_quality(ConversionQuality::Pending)),
+        ]);
+        assert_distinct(vec![
+            encoded(|out| out.quarter_turn(QuarterTurn::Zero)),
+            encoded(|out| out.quarter_turn(QuarterTurn::One)),
+            encoded(|out| out.quarter_turn(QuarterTurn::Two)),
+            encoded(|out| out.quarter_turn(QuarterTurn::Three)),
+        ]);
+        assert_distinct(vec![
+            encoded(|out| out.orientation(&Orientation::Orthogonal {
+                turn: QuarterTurn::Zero,
+                mirror_x: false,
+            })),
+            encoded(|out| out.orientation(&Orientation::PendingRotation {
+                radians: 0.5,
+                mirror_x: false,
+            })),
+        ]);
+        assert_distinct(vec![
+            encoded(|out| out.board_kind(BoardKind::Pcb)),
+            encoded(|out| out.board_kind(BoardKind::BgaSubstrate)),
+        ]);
+        assert_distinct(vec![
+            encoded(|out| out.dielectric_kind(DielectricKind::Core)),
+            encoded(|out| out.dielectric_kind(DielectricKind::Prepreg)),
+            encoded(|out| out.dielectric_kind(DielectricKind::Other)),
+        ]);
+        assert_distinct(vec![
+            encoded(|out| out.layer_kind(LayerKind::Copper)),
+            encoded(|out| out.layer_kind(LayerKind::Dielectric(DielectricKind::Core))),
+            encoded(|out| out.layer_kind(LayerKind::Mask)),
+            encoded(|out| out.layer_kind(LayerKind::Other)),
+        ]);
+        assert_distinct(vec![
+            encoded(|out| out.net_role(NetRole::Signal)),
+            encoded(|out| out.net_role(NetRole::Ground)),
+            encoded(|out| out.net_role(NetRole::Power)),
+            encoded(|out| out.net_role(NetRole::Floating)),
+            encoded(|out| out.net_role(NetRole::Unknown)),
+        ]);
+
+        let source = source("enum");
+        let frame = ObjectId::new(&source, ObjectKind::Frame, "frame", "");
+        let point = boardsi_model::Point { frame: frame.clone(), ticks: [1, 2] };
+        let other_point = boardsi_model::Point { frame, ticks: [3, 4] };
+        let id = ObjectId::new(&source, ObjectKind::Via, "via", "");
+        assert_distinct(vec![
+            encoded(|out| out.boundary_segment(&BoundarySegment::Line {
+                start: point.clone(),
+                end: other_point.clone(),
+            })),
+            encoded(|out| out.boundary_segment(&BoundarySegment::Arc {
+                centre: point.clone(),
+                start: point.clone(),
+                end: other_point.clone(),
+                clockwise: false,
+            })),
+        ]);
+        assert_distinct(vec![
+            encoded(|out| out.pad_shape(&PadShape::Circle {
+                diameter_m: Rational::integer(1),
+            })),
+            encoded(|out| out.pad_shape(&PadShape::Rectangle {
+                size_m: [Rational::integer(1), Rational::integer(2)],
+            })),
+            encoded(|out| out.pad_shape(&PadShape::Annulus {
+                outer_diameter_m: Rational::integer(2),
+                inner_diameter_m: Rational::integer(1),
+            })),
+            encoded(|out| out.pad_shape(&PadShape::Thermal {
+                round: true,
+                centre_size_m: Rational::integer(1),
+                outer_size_m: Rational::integer(2),
+                spoke_width_m: Rational::integer(1),
+                first_spoke_degrees: 45,
+                spoke_count: 4,
+            })),
+            encoded(|out| out.pad_shape(&PadShape::Custom(Boundary { segments: Vec::new() }))),
+        ]);
+        assert_distinct(vec![
+            encoded(|out| out.pad_role(PadRole::Conductive)),
+            encoded(|out| out.pad_role(PadRole::AntiPad)),
+            encoded(|out| out.pad_role(PadRole::Clearance)),
+        ]);
+        assert_distinct(vec![
+            encoded(|out| out.via_kind(ViaKind::Through)),
+            encoded(|out| out.via_kind(ViaKind::Blind)),
+            encoded(|out| out.via_kind(ViaKind::Buried)),
+            encoded(|out| out.via_kind(ViaKind::Microvia)),
+        ]);
+        assert_distinct(vec![
+            encoded(|out| out.contact_site(&ContactSite::TraceVertex(1))),
+            encoded(|out| out.contact_site(&ContactSite::TraceInterior(point.clone()))),
+            encoded(|out| out.contact_site(&ContactSite::ArcStart)),
+            encoded(|out| out.contact_site(&ContactSite::ArcEnd)),
+            encoded(|out| out.contact_site(&ContactSite::PadCentre)),
+            encoded(|out| out.contact_site(&ContactSite::ViaCentre)),
+            encoded(|out| out.contact_site(&ContactSite::AreaWitness {
+                point: point.clone(),
+                evidence: "witness".into(),
+            })),
+            encoded(|out| out.contact_site(&ContactSite::AreaInterior(point))),
+        ]);
+        assert_distinct(vec![
+            encoded(|out| out.connection_evidence(&ConnectionEvidence::SameLayerContact {
+                evidence: "contact".into(),
+            })),
+            encoded(|out| out.connection_evidence(&ConnectionEvidence::ViaBarrel { via: id.clone() })),
+            encoded(|out| out.connection_evidence(&ConnectionEvidence::AreaContinuity { area: id })),
+        ]);
+        assert_distinct(vec![
+            encoded(|out| out.port_configuration_type(PortConfigurationType::SingleEnded)),
+            encoded(|out| out.port_configuration_type(PortConfigurationType::Differential)),
+        ]);
+        assert_distinct(vec![
+            encoded(|out| out.port_endpoint(PortEndpoint::Near)),
+            encoded(|out| out.port_endpoint(PortEndpoint::Far)),
+        ]);
+        assert_distinct(vec![
+            encoded(|out| out.port_signal_role(PortSignalRole::Single)),
+            encoded(|out| out.port_signal_role(PortSignalRole::Positive)),
+            encoded(|out| out.port_signal_role(PortSignalRole::Negative)),
+        ]);
+        assert_distinct(vec![
+            encoded(|out| out.port_direction(PortDirection::Source)),
+            encoded(|out| out.port_direction(PortDirection::Load)),
+        ]);
+        assert_distinct(vec![
+            encoded(|out| out.port_termination(PortTermination::Unspecified)),
+            encoded(|out| out.port_termination(PortTermination::Open)),
+            encoded(|out| out.port_termination(PortTermination::Matched)),
+        ]);
+        assert_distinct(vec![
+            encoded(|out| out.frequency_sweep_mode(FrequencySweepMode::Linear)),
+            encoded(|out| out.frequency_sweep_mode(FrequencySweepMode::Logarithmic)),
+        ]);
+    }
+
+    #[test]
+    fn property_states_and_binary64_bits_are_bound_exactly() {
+        let source = PropertySource {
+            document: "fixture".into(),
+            revision: "A".into(),
+            method: "measured".into(),
+            reference_frequency_hz: Some(1.0e9),
+            temperature_c: Some(25.0),
+        };
+        let missing = encoded(|out| {
+            out.property(&Property::<f64>::Missing, |encoder, value| encoder.f64(*value));
+        });
+        let assumed = encoded(|out| {
+            out.property(
+                &Property::Assumed { value: 4.2, source: source.clone() },
+                |encoder, value| encoder.f64(*value),
+            );
+        });
+        let confirmed = encoded(|out| {
+            out.property(
+                &Property::Confirmed { value: 4.2, source: source.clone() },
+                |encoder, value| encoder.f64(*value),
+            );
+        });
+        assert_ne!(missing, assumed);
+        assert_ne!(assumed, confirmed);
+        assert_ne!(missing, confirmed);
+        assert_ne!(encoded(|out| out.f64(0.0)), encoded(|out| out.f64(-0.0)));
+        assert_ne!(
+            encoded(|out| out.f64(f64::from_bits(0x7ff8_0000_0000_0001))),
+            encoded(|out| out.f64(f64::from_bits(0x7ff8_0000_0000_0002))),
+        );
+    }
+
     #[test]
     fn empty_model_digest_is_stable_and_board_kind_sensitive() {
         let first = BoardModelDigest::capture(&BoardModel::empty(BoardKind::Pcb));
