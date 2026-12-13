@@ -3,6 +3,7 @@
 //! This binds one persisted Native document identity, one validated F043 port
 //! configuration and its F042 signal definition, and the exact F045 frequency
 //! grid. It is not a full BoardModel geometry snapshot or solver-ready run.
+use crate::board_model_digest::{BoardModelDigest, BOARD_MODEL_DIGEST_SCHEMA_VERSION};
 use crate::digest::sha256;
 use crate::frequency_grid_snapshot::{
     FrequencyGridSnapshot, FREQUENCY_GRID_SNAPSHOT_SCHEMA_VERSION,
@@ -14,8 +15,8 @@ use boardsi_model::{
     SignalDefinition, SignalDefinitionError, SignalNets, SourceFormat,
 };
 
-pub const RUN_CONFIGURATION_SNAPSHOT_SCHEMA_VERSION: u16 = 1;
-const DOMAIN: &[u8] = b"BoardSI/RunConfigurationSnapshot/v1\0";
+pub const RUN_CONFIGURATION_SNAPSHOT_SCHEMA_VERSION: u16 = 2;
+const DOMAIN: &[u8] = b"BoardSI/RunConfigurationSnapshot/v2\0";
 const PORT_DOMAIN: &[u8] = b"BoardSI/PortConfiguration/v1\0";
 const SIGNAL_DOMAIN: &[u8] = b"BoardSI/SignalDefinition/v1\0";
 
@@ -76,6 +77,7 @@ pub struct RunConfigurationSnapshot {
     schema_version: u16,
     native_document_sha256: [u8; 32],
     board_kind: BoardKind,
+    board_model_digest: BoardModelDigest,
     port_configuration_id: u64,
     port_configuration_document: String,
     port_configuration_revision: String,
@@ -138,6 +140,7 @@ impl RunConfigurationSnapshot {
             return Err(RunConfigurationSnapshotError::FrequencyGridDoesNotMatchSweep);
         }
 
+        let board_model_digest = BoardModelDigest::capture(board);
         let port_configuration_digest = digest_port_configuration(port);
         let signal_definition_digest = digest_signal_definition(signal);
         let grid = frequency_grid_snapshot.grid();
@@ -149,6 +152,7 @@ impl RunConfigurationSnapshot {
             RUN_CONFIGURATION_SNAPSHOT_SCHEMA_VERSION,
             &native_document_sha256,
             board.kind,
+            &board_model_digest.digest(),
             port.id,
             &port.document,
             &port.revision,
@@ -165,6 +169,7 @@ impl RunConfigurationSnapshot {
             schema_version: RUN_CONFIGURATION_SNAPSHOT_SCHEMA_VERSION,
             native_document_sha256,
             board_kind: board.kind,
+            board_model_digest,
             port_configuration_id: port.id,
             port_configuration_document: port.document.clone(),
             port_configuration_revision: port.revision.clone(),
@@ -189,6 +194,15 @@ impl RunConfigurationSnapshot {
 
     pub fn board_kind(&self) -> BoardKind {
         self.board_kind
+    }
+
+    /// Full canonical digest of all current BoardModel content.
+    pub fn board_model_digest(&self) -> [u8; 32] {
+        self.board_model_digest.digest()
+    }
+
+    pub fn board_model_digest_schema_version(&self) -> u16 {
+        self.board_model_digest.schema_version()
     }
 
     pub fn port_configuration_id(&self) -> u64 {
@@ -256,6 +270,7 @@ impl RunConfigurationSnapshot {
     /// Recheck the captured grid and the snapshot's own canonical digest.
     pub fn verify(&self) -> bool {
         self.schema_version == RUN_CONFIGURATION_SNAPSHOT_SCHEMA_VERSION
+            && self.board_model_digest.schema_version() == BOARD_MODEL_DIGEST_SCHEMA_VERSION
             && self.frequency_grid_snapshot.verify()
             && self.frequency_grid_snapshot.schema_version()
                 == self.frequency_grid_snapshot_schema_version
@@ -266,6 +281,7 @@ impl RunConfigurationSnapshot {
                 self.schema_version,
                 &self.native_document_sha256,
                 self.board_kind,
+                &self.board_model_digest.digest(),
                 self.port_configuration_id,
                 &self.port_configuration_document,
                 &self.port_configuration_revision,
@@ -462,6 +478,7 @@ fn digest_run_configuration(
     schema_version: u16,
     native_document_sha256: &[u8; 32],
     board_kind: BoardKind,
+    board_model_digest: &[u8; 32],
     port_configuration_id: u64,
     port_configuration_document: &str,
     port_configuration_revision: &str,
@@ -480,6 +497,7 @@ fn digest_run_configuration(
         BoardKind::Pcb => 0,
         BoardKind::BgaSubstrate => 1,
     });
+    out.raw(board_model_digest);
     out.u64(port_configuration_id);
     out.string(port_configuration_document);
     out.string(port_configuration_revision);
@@ -1024,6 +1042,7 @@ mod tests {
             1,
             &[0x11; 32],
             BoardKind::Pcb,
+            &[0x55; 32],
             2,
             "doc",
             "rev",
