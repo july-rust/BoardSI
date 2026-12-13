@@ -24,13 +24,14 @@
 
 - [Exact downstream Z reconstruction, preview and guarded new-only Save As](f038-native-stackup-z-reflow-qualification.md) — **implemented scope qualified / original scope PARTIAL**
 
-## F_041–F_045 Native Reference, Signal, Port, Frequency Configuration and Grid Snapshot · 2026-12-13 KST
+## F_041–F_046 Native Reference, Signal, Port, Frequency Configuration and Run Snapshot · 2026-12-13 KST
 
 - [F_041 Native Reference Net Assignment](f041-native-reference-net-assignment.md) — defined scope complete; PR #719.
 - [F_042 Native Signal Definition](f042-native-signal-definition-qualification.md) — defined scope complete; PR #720. Initial Windows ARM64 failure retained; targeted retry passed.
 - [F_043 Manual Single-Ended / Differential Port Configuration](f043-native-port-configuration-qualification.md) — **DEFINED-SCOPE QUALIFIED**; PR #722, implementation HEAD `1898904`, PR CI 17/17, Worker 3/3 native platforms, actual Qt 3/3 native platforms, exact-HEAD Codex review with no major findings. Physical contact and physical SI remain unqualified.
 - [F_044 Fixed Linear/Logarithmic Frequency Sweep Configuration](f044-native-frequency-sweep-configuration.md) — **DEFINED-SCOPE QUALIFIED**; PR #723 CI 17/17, exact-HEAD Codex no major findings, Main Push 13/13, Native Model/Extension/Worker 3/3 and actual Qt 3/3 native platforms. Frequency grid materialization and Solver execution remain excluded.
 - [F_045 Deterministic Frequency Grid Materialization and Immutable Snapshot](f045-deterministic-frequency-grid.md) — **DEFINED-SCOPE QUALIFIED**; PR #727 final HEAD `199472b2a5a0`, exact-head PR CI 17/17, exact-head Codex review no major findings, Native Model/Snapshot/Worker and actual Qt 3/3 native platforms PASS, protected squash merge `7088eed9`, exact Main Push CI 13/13, Issue #726 closed. Solver readiness and physical SI remain `NOT_RUN`.
+- [F_046 Native Run Configuration Snapshot Core](f046-native-run-configuration-snapshot.md) — bounded deterministic identity for the Native document, selected F043 Port Configuration, F042 Signal Definition and exact F045 grid; final implementation/qualification receipt: [Issue #729](https://github.com/july-rust/BoardSI/issues/729). Solver readiness and physical SI remain `NOT_RUN`.
 
 ## F_003 Native BSI Writer/Reader · 2026-11-15 KST
 
@@ -297,7 +298,7 @@
 
 ---
 
-**목록 집계:** 171개 그룹 분류 + 0개 미분류 = **171개** Markdown 근거 파일 (Stage A/B/C/D/M0/E/M2/PH-08/SEC 각 13+11+32+53+11+13+15+22+1, `README.md` 및 `INDEX.md` 제외). 개별 기록을 일괄 수정하거나 과거 `FAIL`을 변경하지 않았습니다. 신규 보고서는 이 색인에 등록하고, 정식 완료 판정은 [단일 체크리스트](../development-checklist.md)에만 반영합니다. 검증 방법은 [Validation 설명](README.md), 문서 정책은 [문서 표준](../documentation-standards.md)을 참조하십시오.
+**목록 집계:** 172개 그룹 분류 + 0개 미분류 = **172개** Markdown 근거 파일 (Stage A/B/C/D/M0/E/M2/PH-08/SEC 각 13+11+32+53+11+13+15+22+1, `README.md` 및 `INDEX.md` 제외). 개별 기록을 일괄 수정하거나 과거 `FAIL`을 변경하지 않았습니다. 신규 보고서는 이 색인에 등록하고, 정식 완료 판정은 [단일 체크리스트](../development-checklist.md)에만 반영합니다. 검증 방법은 [Validation 설명](README.md), 문서 정책은 [문서 표준](../documentation-standards.md)을 참조하십시오.
 
 ### F039 Native copper thickness reflow — implemented scope qualified
 

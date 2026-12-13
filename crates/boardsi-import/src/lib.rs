@@ -216,6 +216,8 @@ pub mod d053_midspan_repair;
 pub mod digest;
 // F_045 deterministic, immutable runtime frequency-grid snapshot.
 pub mod frequency_grid_snapshot;
+// F_046 immutable, content-bound Native run-configuration identity.
+pub mod run_configuration_snapshot;
 // D_056_03 opt-in source-scope graph qualification; never fabrication/SI proof.
 pub mod electrical_graph_qualification;
 // D_056_02 opt-in source-evidence layered copper candidate graph.
