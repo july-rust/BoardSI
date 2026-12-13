@@ -101,3 +101,15 @@ Repository-wide debug and release qualification is performed by the existing Num
 The authoritative final receipt is maintained in [Issue #729](https://github.com/july-rust/BoardSI/issues/729), including the exact PR HEAD, test/workflow outcomes, Codex review, actionable finding disposition, protected merge SHA, and Main Push CI result.
 
 This ledger records the implemented scope and its limits. It must not be read as claiming solver readiness or physical SI acceptance.
+
+
+## 9. F_047 schema v2 successor
+
+F_046 schema v1 remains the historical bounded implementation described above. F_047 extends this identity boundary without changing Native persistence:
+
+- Adds a separately calculated full Canonical BoardModel digest.
+- Upgrades RunConfigurationSnapshot to schema v2.
+- Makes `verify_against()` detect changes to unselected geometry and all other modeled BoardModel content.
+- Keeps the Native document digest as a caller-supplied exact-byte claim; the BoardModel digest is independently calculated from the in-memory model.
+
+Implementation and final qualification are tracked in [F_047 validation ledger](f047-boardmodel-content-digest.md), [Issue #731](https://github.com/july-rust/BoardSI/issues/731) and [PR #731](https://github.com/july-rust/BoardSI/pull/731). Until that ledger records exact-head CI, independent review, protected merge and Main Push evidence, F_047 must not be treated as qualified.

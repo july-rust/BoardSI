@@ -24,7 +24,7 @@
 
 - [Exact downstream Z reconstruction, preview and guarded new-only Save As](f038-native-stackup-z-reflow-qualification.md) — **implemented scope qualified / original scope PARTIAL**
 
-## F_041–F_046 Native Reference, Signal, Port, Frequency Configuration and Run Snapshot · 2026-12-13 KST
+## F_041–F_047 Native Reference, Signal, Port, Frequency Configuration and Run Snapshot · 2026-12-13 KST
 
 - [F_041 Native Reference Net Assignment](f041-native-reference-net-assignment.md) — defined scope complete; PR #719.
 - [F_042 Native Signal Definition](f042-native-signal-definition-qualification.md) — defined scope complete; PR #720. Initial Windows ARM64 failure retained; targeted retry passed.
@@ -32,6 +32,7 @@
 - [F_044 Fixed Linear/Logarithmic Frequency Sweep Configuration](f044-native-frequency-sweep-configuration.md) — **DEFINED-SCOPE QUALIFIED**; PR #723 CI 17/17, exact-HEAD Codex no major findings, Main Push 13/13, Native Model/Extension/Worker 3/3 and actual Qt 3/3 native platforms. Frequency grid materialization and Solver execution remain excluded.
 - [F_045 Deterministic Frequency Grid Materialization and Immutable Snapshot](f045-deterministic-frequency-grid.md) — **DEFINED-SCOPE QUALIFIED**; PR #727 final HEAD `199472b2a5a0`, exact-head PR CI 17/17, exact-head Codex review no major findings, Native Model/Snapshot/Worker and actual Qt 3/3 native platforms PASS, protected squash merge `7088eed9`, exact Main Push CI 13/13, Issue #726 closed. Solver readiness and physical SI remain `NOT_RUN`.
 - [F_046 Native Run Configuration Snapshot Core](f046-native-run-configuration-snapshot.md) — bounded deterministic identity for the Native document, selected F043 Port Configuration, F042 Signal Definition and exact F045 grid; final implementation/qualification receipt: [Issue #729](https://github.com/july-rust/BoardSI/issues/729). Solver readiness and physical SI remain `NOT_RUN`.
+- [F_047 Full BoardModel Content Digest Binding](f047-boardmodel-content-digest.md) — **IMPLEMENTATION IN PROGRESS · PR #731**; canonical digest for all 22 BoardModel top-level fields, streaming SHA-256 and RunConfigurationSnapshot v2. Qualification pending; solver readiness and physical SI remain `NOT_RUN`.
 
 ## F_003 Native BSI Writer/Reader · 2026-11-15 KST
 

@@ -1,8 +1,9 @@
 //! F_046 immutable run-configuration identity.
 //!
 //! This binds one persisted Native document identity, one validated F043 port
-//! configuration and its F042 signal definition, and the exact F045 frequency
-//! grid. It is not a full BoardModel geometry snapshot or solver-ready run.
+//! configuration and its F042 signal definition, the exact F045 frequency grid,
+//! and the complete canonical BoardModel content digest. It is not a solver-ready run.
+use crate::board_model_digest::{BoardModelDigest, BOARD_MODEL_DIGEST_SCHEMA_VERSION};
 use crate::digest::sha256;
 use crate::frequency_grid_snapshot::{
     FrequencyGridSnapshot, FREQUENCY_GRID_SNAPSHOT_SCHEMA_VERSION,
@@ -14,8 +15,8 @@ use boardsi_model::{
     SignalDefinition, SignalDefinitionError, SignalNets, SourceFormat,
 };
 
-pub const RUN_CONFIGURATION_SNAPSHOT_SCHEMA_VERSION: u16 = 1;
-const DOMAIN: &[u8] = b"BoardSI/RunConfigurationSnapshot/v1\0";
+pub const RUN_CONFIGURATION_SNAPSHOT_SCHEMA_VERSION: u16 = 2;
+const DOMAIN: &[u8] = b"BoardSI/RunConfigurationSnapshot/v2\0";
 const PORT_DOMAIN: &[u8] = b"BoardSI/PortConfiguration/v1\0";
 const SIGNAL_DOMAIN: &[u8] = b"BoardSI/SignalDefinition/v1\0";
 
@@ -76,6 +77,7 @@ pub struct RunConfigurationSnapshot {
     schema_version: u16,
     native_document_sha256: [u8; 32],
     board_kind: BoardKind,
+    board_model_digest: BoardModelDigest,
     port_configuration_id: u64,
     port_configuration_document: String,
     port_configuration_revision: String,
@@ -138,6 +140,7 @@ impl RunConfigurationSnapshot {
             return Err(RunConfigurationSnapshotError::FrequencyGridDoesNotMatchSweep);
         }
 
+        let board_model_digest = BoardModelDigest::capture(board);
         let port_configuration_digest = digest_port_configuration(port);
         let signal_definition_digest = digest_signal_definition(signal);
         let grid = frequency_grid_snapshot.grid();
@@ -149,6 +152,7 @@ impl RunConfigurationSnapshot {
             RUN_CONFIGURATION_SNAPSHOT_SCHEMA_VERSION,
             &native_document_sha256,
             board.kind,
+            &board_model_digest.digest(),
             port.id,
             &port.document,
             &port.revision,
@@ -165,6 +169,7 @@ impl RunConfigurationSnapshot {
             schema_version: RUN_CONFIGURATION_SNAPSHOT_SCHEMA_VERSION,
             native_document_sha256,
             board_kind: board.kind,
+            board_model_digest,
             port_configuration_id: port.id,
             port_configuration_document: port.document.clone(),
             port_configuration_revision: port.revision.clone(),
@@ -189,6 +194,15 @@ impl RunConfigurationSnapshot {
 
     pub fn board_kind(&self) -> BoardKind {
         self.board_kind
+    }
+
+    /// Full canonical digest of all current BoardModel content.
+    pub fn board_model_digest(&self) -> [u8; 32] {
+        self.board_model_digest.digest()
+    }
+
+    pub fn board_model_digest_schema_version(&self) -> u16 {
+        self.board_model_digest.schema_version()
     }
 
     pub fn port_configuration_id(&self) -> u64 {
@@ -256,6 +270,7 @@ impl RunConfigurationSnapshot {
     /// Recheck the captured grid and the snapshot's own canonical digest.
     pub fn verify(&self) -> bool {
         self.schema_version == RUN_CONFIGURATION_SNAPSHOT_SCHEMA_VERSION
+            && self.board_model_digest.schema_version() == BOARD_MODEL_DIGEST_SCHEMA_VERSION
             && self.frequency_grid_snapshot.verify()
             && self.frequency_grid_snapshot.schema_version()
                 == self.frequency_grid_snapshot_schema_version
@@ -266,6 +281,7 @@ impl RunConfigurationSnapshot {
                 self.schema_version,
                 &self.native_document_sha256,
                 self.board_kind,
+                &self.board_model_digest.digest(),
                 self.port_configuration_id,
                 &self.port_configuration_document,
                 &self.port_configuration_revision,
@@ -462,6 +478,7 @@ fn digest_run_configuration(
     schema_version: u16,
     native_document_sha256: &[u8; 32],
     board_kind: BoardKind,
+    board_model_digest: &[u8; 32],
     port_configuration_id: u64,
     port_configuration_document: &str,
     port_configuration_revision: &str,
@@ -480,6 +497,7 @@ fn digest_run_configuration(
         BoardKind::Pcb => 0,
         BoardKind::BgaSubstrate => 1,
     });
+    out.raw(board_model_digest);
     out.u64(port_configuration_id);
     out.string(port_configuration_document);
     out.string(port_configuration_revision);
@@ -507,12 +525,14 @@ fn hex(bytes: &[u8]) -> String {
 mod tests {
     use super::*;
     use boardsi_model::{
-        materialize_frequency_grid, ConnectivityNode, ContactSite, CoordinateFrame,
+        materialize_frequency_grid, Arc as BoardArc, Boundary, Component, ConnectionEvidence,
+        ConnectivityEdge, ConnectivityNode, ContactSite, CoordinateFrame, CopperArea, Drill,
         FrequencySweepConfiguration, FrequencySweepMode, GeometryProvenance, ImportCapability,
-        ImportSource, Layer, LayerKind, Net, NetRole, ObjectMeta, Orientation, PhysicalPort, Point,
-        Property, QuarterTurn, Rational, ReferenceAssignment, ReferenceAssignments,
-        SignalDefinitions, SourceFile, SourceId, SourceIdentity, Trace,
-        FREQUENCY_SWEEP_GRID_ALGORITHM_VERSION,
+        ImportSource, Layer, LayerKind, Material, Net, NetRole, ObjectMeta, Orientation, Outline,
+        Pad, PadRole, PadShape, Padstack, PadstackLayer, PhysicalPort, Pin, Placement, Point,
+        PortConfigurations, Property, QuarterTurn, Rational, ReferenceAssignment,
+        ReferenceAssignments, SignalDefinitions, SourceFile, SourceId, SourceIdentity, Trace, Via,
+        ViaKind, ViaSpan, FREQUENCY_SWEEP_GRID_ALGORITHM_VERSION,
     };
     use std::sync::Arc;
 
@@ -1021,9 +1041,10 @@ mod tests {
     #[test]
     fn run_snapshot_digest_has_stable_independent_golden_vector() {
         let digest = digest_run_configuration(
-            1,
+            2,
             &[0x11; 32],
             BoardKind::Pcb,
+            &[0x55; 32],
             2,
             "doc",
             "rev",
@@ -1037,7 +1058,296 @@ mod tests {
         );
         assert_eq!(
             hex(&digest),
-            "2cae158e837bdc4e4064a0b158a9728f7e651e66d26bc4e59462673bec62040c"
+            "888dd65e52ca6ab419b46ca4614ede6d8820e7779d30d17103d9bab88e3820a0"
         );
+    }
+    #[test]
+    fn verify_against_rejects_unselected_board_geometry_change() {
+        let (mut board, grid) = fixture(
+            PortConfigurationType::SingleEnded,
+            FrequencySweepMode::Linear,
+            "A",
+            "A",
+            30_000_000_000,
+        );
+        let snapshot = RunConfigurationSnapshot::capture(&board, [0x11; 32], 11, &grid).unwrap();
+        let captured_board_digest = snapshot.board_model_digest();
+        assert_eq!(
+            snapshot.board_model_digest_schema_version(),
+            BOARD_MODEL_DIGEST_SCHEMA_VERSION
+        );
+        assert!(snapshot.verify());
+
+        // The selected port and frequency grid are unchanged. An unrelated trace
+        // geometry edit must nevertheless invalidate the full BoardModel identity.
+        board.traces[0].width_m = Rational::new(2, 100_000).unwrap();
+        assert!(snapshot.verify());
+        assert!(!snapshot.verify_against(&board, [0x11; 32], 11).unwrap());
+        assert_ne!(
+            captured_board_digest,
+            BoardModelDigest::capture(&board).digest()
+        );
+    }
+
+    #[test]
+    fn all_22_board_model_top_level_fields_change_the_digest() {
+        fn fresh() -> BoardModel {
+            fixture(
+                PortConfigurationType::SingleEnded,
+                FrequencySweepMode::Linear,
+                "A",
+                "A",
+                30_000_000_000,
+            )
+            .0
+        }
+        fn assert_changed(mut board: BoardModel, edit: impl FnOnce(&mut BoardModel)) {
+            let before = BoardModelDigest::capture(&board);
+            edit(&mut board);
+            assert_ne!(before, BoardModelDigest::capture(&board));
+        }
+
+        // 1. kind
+        assert_changed(fresh(), |board| board.kind = BoardKind::BgaSubstrate);
+        // 2. sources
+        assert_changed(fresh(), |board| {
+            board.sources[0].producer.push_str("-changed")
+        });
+        // 3. frames
+        assert_changed(fresh(), |board| {
+            board.frames[0].unit_label.push_str("-changed")
+        });
+        // 4. stackup
+        assert_changed(fresh(), |board| {
+            board.stackup.layers[0].name.push_str("-changed")
+        });
+        // 5. materials
+        assert_changed(fresh(), |board| {
+            let source = board.sources[0].id.clone();
+            board.materials.push(Material {
+                meta: meta(&source, ObjectKind::Material, "MAT1"),
+                name: "FR4".into(),
+                dk: Property::Missing,
+                df: Property::Missing,
+                conductivity_s_per_m: Property::Missing,
+                valid_band: Property::Missing,
+            });
+        });
+        // 6. nets
+        assert_changed(fresh(), |board| board.nets[0].name.push_str("-changed"));
+        // 7. reference assignments
+        assert_changed(fresh(), |board| {
+            let mut record = board.reference_assignments.iter().next().unwrap().clone();
+            record.revision.push_str("-changed");
+            let updated = ReferenceAssignments::from_records(board, [record]).unwrap();
+            board.reference_assignments = updated;
+        });
+        // 8. signal definitions
+        assert_changed(fresh(), |board| {
+            let mut record = board.signal_definitions.iter().next().unwrap().clone();
+            record.id += 1;
+            let updated = SignalDefinitions::from_records(board, [record]).unwrap();
+            board.signal_definitions = updated;
+        });
+        // 9. port configurations
+        assert_changed(fresh(), |board| {
+            let mut record = board.port_configurations.get(11).unwrap().clone();
+            record.revision.push_str("-changed");
+            let updated = PortConfigurations::from_records(board, [record]).unwrap();
+            board.port_configurations = updated;
+        });
+        // 10. frequency sweep
+        assert_changed(fresh(), |board| {
+            board
+                .frequency_sweep
+                .as_mut()
+                .unwrap()
+                .revision
+                .push_str("-changed");
+        });
+
+        // Shared IDs/coordinates for the remaining geometry and graph fixtures.
+        let source = |board: &BoardModel| board.sources[0].id.clone();
+        let frame = |board: &BoardModel| board.frames[0].meta.id.clone();
+        let layer = |board: &BoardModel| board.stackup.layers[0].meta.id.clone();
+        let signal_net = |board: &BoardModel| {
+            board
+                .nets
+                .iter()
+                .find(|net| net.name != "GND")
+                .unwrap()
+                .meta
+                .id
+                .clone()
+        };
+        let point = |frame_id: ObjectId, x, y| Point {
+            frame: frame_id,
+            ticks: [x, y],
+        };
+
+        // 11. components
+        assert_changed(fresh(), |board| {
+            let src = source(board);
+            let frm = frame(board);
+            board.components.push(Component {
+                meta: meta(&src, ObjectKind::Component, "U1"),
+                reference: "U1".into(),
+                placement: Placement {
+                    position: point(frm, 10, 20),
+                    orientation: Orientation::Orthogonal {
+                        turn: QuarterTurn::Zero,
+                        mirror_x: false,
+                    },
+                    bottom_side: false,
+                },
+            });
+        });
+        // 12. pins
+        assert_changed(fresh(), |board| {
+            let src = source(board);
+            let net = signal_net(board);
+            board.pins.push(Pin {
+                meta: meta(&src, ObjectKind::Pin, "U1.1"),
+                component: ObjectId::new(&src, ObjectKind::Component, "U1", ""),
+                number: "1".into(),
+                pad: ObjectId::new(&src, ObjectKind::Pad, "U1.1", ""),
+                net: Some(net),
+            });
+        });
+        // 13. traces
+        assert_changed(fresh(), |board| {
+            board.traces[0].width_m = Rational::new(2, 100_000).unwrap();
+        });
+        // 14. arcs
+        assert_changed(fresh(), |board| {
+            let src = source(board);
+            let frm = frame(board);
+            let lyr = layer(board);
+            let net = signal_net(board);
+            board.arcs.push(BoardArc {
+                meta: meta(&src, ObjectKind::Arc, "ARC1"),
+                layer: lyr,
+                net: Some(net),
+                centre: point(frm.clone(), 50, 50),
+                start: point(frm.clone(), 0, 50),
+                end: point(frm, 50, 100),
+                clockwise: false,
+                width_m: Rational::new(1, 100_000).unwrap(),
+            });
+        });
+        // 15. copper areas
+        assert_changed(fresh(), |board| {
+            let src = source(board);
+            let lyr = layer(board);
+            let net = signal_net(board);
+            board.areas.push(CopperArea {
+                meta: meta(&src, ObjectKind::Area, "GND-AREA"),
+                layer: lyr,
+                net: Some(net),
+                outer: Boundary {
+                    segments: Vec::new(),
+                },
+                cutouts: Vec::new(),
+            });
+        });
+        // 16. padstacks
+        assert_changed(fresh(), |board| {
+            let src = source(board);
+            let lyr = layer(board);
+            board.padstacks.push(Padstack {
+                meta: meta(&src, ObjectKind::Padstack, "PS1"),
+                entries: vec![PadstackLayer {
+                    layer: lyr,
+                    role: PadRole::Conductive,
+                    shape: PadShape::Circle {
+                        diameter_m: Rational::new(1, 100_000).unwrap(),
+                    },
+                }],
+            });
+        });
+        // 17. pads
+        assert_changed(fresh(), |board| {
+            let src = source(board);
+            let frm = frame(board);
+            let padstack = ObjectId::new(&src, ObjectKind::Padstack, "PS1", "");
+            let net = signal_net(board);
+            board.pads.push(Pad {
+                meta: meta(&src, ObjectKind::Pad, "PAD1"),
+                position: point(frm, 20, 30),
+                orientation: Orientation::Orthogonal {
+                    turn: QuarterTurn::Zero,
+                    mirror_x: false,
+                },
+                padstack,
+                net: Some(net),
+            });
+        });
+        // 18. drills
+        assert_changed(fresh(), |board| {
+            let src = source(board);
+            let lyr = layer(board);
+            board.drills.push(Drill {
+                meta: meta(&src, ObjectKind::Drill, "DRILL1"),
+                diameter_m: Rational::new(2, 100_000).unwrap(),
+                plated: true,
+                span: ViaSpan {
+                    first_layer: lyr.clone(),
+                    last_layer: lyr,
+                },
+            });
+        });
+        // 19. vias
+        assert_changed(fresh(), |board| {
+            let src = source(board);
+            let frm = frame(board);
+            let lyr = layer(board);
+            let drill = ObjectId::new(&src, ObjectKind::Drill, "DRILL1", "");
+            let padstack = ObjectId::new(&src, ObjectKind::Padstack, "PS1", "");
+            let net = signal_net(board);
+            board.vias.push(Via {
+                meta: meta(&src, ObjectKind::Via, "VIA1"),
+                position: point(frm, 40, 40),
+                padstack,
+                drill,
+                span: ViaSpan {
+                    first_layer: lyr.clone(),
+                    last_layer: lyr.clone(),
+                },
+                kind: ViaKind::Through,
+                net: Some(net),
+                connected_layers: vec![lyr],
+            });
+        });
+        // 20. outlines
+        assert_changed(fresh(), |board| {
+            let src = source(board);
+            board.outlines.push(Outline {
+                meta: meta(&src, ObjectKind::Outline, "OUTLINE1"),
+                outer: Boundary {
+                    segments: Vec::new(),
+                },
+                cutouts: Vec::new(),
+            });
+        });
+        // 21. connectivity (node and edge content)
+        assert_changed(fresh(), |board| {
+            let frm = frame(board);
+            board.connectivity.nodes[0].site = ContactSite::TraceInterior(point(frm, 25, 0));
+        });
+        assert_changed(fresh(), |board| {
+            let src = source(board);
+            let a = board.connectivity.nodes[0].meta.id.clone();
+            let b = board.connectivity.nodes[1].meta.id.clone();
+            board.connectivity.edges.push(ConnectivityEdge {
+                meta: meta(&src, ObjectKind::Edge, "EDGE1"),
+                a,
+                b,
+                evidence: ConnectionEvidence::SameLayerContact {
+                    evidence: "synthetic edge".into(),
+                },
+            });
+        });
+        // 22. persistence_read_only
+        assert_changed(fresh(), |board| board.persistence_read_only = true);
     }
 }
