@@ -1,8 +1,8 @@
 //! F_046 immutable run-configuration identity.
 //!
 //! This binds one persisted Native document identity, one validated F043 port
-//! configuration and its F042 signal definition, and the exact F045 frequency
-//! grid. It is not a full BoardModel geometry snapshot or solver-ready run.
+//! configuration and its F042 signal definition, the exact F045 frequency grid,
+//! and the complete canonical BoardModel content digest. It is not a solver-ready run.
 use crate::board_model_digest::{BoardModelDigest, BOARD_MODEL_DIGEST_SCHEMA_VERSION};
 use crate::digest::sha256;
 use crate::frequency_grid_snapshot::{
@@ -1039,7 +1039,7 @@ mod tests {
     #[test]
     fn run_snapshot_digest_has_stable_independent_golden_vector() {
         let digest = digest_run_configuration(
-            1,
+            2,
             &[0x11; 32],
             BoardKind::Pcb,
             &[0x55; 32],
@@ -1056,7 +1056,29 @@ mod tests {
         );
         assert_eq!(
             hex(&digest),
-            "2cae158e837bdc4e4064a0b158a9728f7e651e66d26bc4e59462673bec62040c"
+            "888dd65e52ca6ab419b46ca4614ede6d8820e7779d30d17103d9bab88e3820a0"
         );
     }
+    #[test]
+    fn verify_against_rejects_unselected_board_geometry_change() {
+        let (mut board, grid) = fixture(
+            PortConfigurationType::SingleEnded,
+            FrequencySweepMode::Linear,
+            "A",
+            "A",
+            30_000_000_000,
+        );
+        let snapshot = RunConfigurationSnapshot::capture(&board, [0x11; 32], 11, &grid).unwrap();
+        let captured_board_digest = snapshot.board_model_digest();
+        assert_eq!(snapshot.board_model_digest_schema_version(), BOARD_MODEL_DIGEST_SCHEMA_VERSION);
+        assert!(snapshot.verify());
+
+        // The selected port and frequency grid are unchanged. An unrelated trace
+        // geometry edit must nevertheless invalidate the full BoardModel identity.
+        board.traces[0].width_m = Rational::new(2, 100_000).unwrap();
+        assert!(snapshot.verify());
+        assert!(!snapshot.verify_against(&board, [0x11; 32], 11).unwrap());
+        assert_ne!(captured_board_digest, BoardModelDigest::capture(&board).digest());
+    }
+
 }
