@@ -1422,6 +1422,11 @@ static bool runF044FrequencyQualification(const QString &nativeBinary,
        !nativeSummary->toPlainText().contains("Solver NOT_RUN") ||
        !QRegularExpression("Snapshot SHA-256: [0-9a-f]{64}")
             .match(nativeSummary->toPlainText()).hasMatch() || digestOf(logarithmic)!=logarithmicDigest)return false;
+    category->setCurrentIndex(category->findData("frequency-sweep"));
+    query->click();
+    if(!until([&]{return query->isEnabled() && fields->topLevelItemCount()==1 &&
+                         status->text().startsWith("Native snapshot /");}))return false;
+    fields->setCurrentItem(fields->topLevelItem(0));
     if(!configure(invalid,"Logarithmic","0","Hz","30","GHz",31,true,false) || QFileInfo::exists(invalid) || digestOf(file)!=sourceDigest)return false;
     evidence=QJsonObject{{"linear_round_trip",true},{"logarithmic_round_trip",true},
         {"frequency_grid_preview",true},{"immutable_snapshot_digest",true},
