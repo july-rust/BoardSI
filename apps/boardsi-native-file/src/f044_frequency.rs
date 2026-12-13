@@ -578,6 +578,7 @@ mod tests {
         assert_eq!(receipt["rf_point_count"], 61);
         assert_eq!(receipt["total_point_count"], 62);
         assert_eq!(receipt["includes_dc"], true);
+        assert_eq!(receipt["snapshot_schema_version"], 1);
         assert_eq!(receipt["snapshot_sha256"].as_str().unwrap().len(), 64);
         assert_eq!(receipt["samples"].as_array().unwrap().len(), 3);
         assert_eq!(super::super::file_sha256(&source).unwrap(), before);
