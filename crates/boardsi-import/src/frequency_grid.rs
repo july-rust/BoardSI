@@ -198,8 +198,10 @@ fn logarithmic_points(
         } else if index + 1 == profile.point_count {
             points.push(FrequencyGridPoint::ExactRational(profile.stop_hz));
         } else {
-            let fraction = f64::from(index) / intervals;
-            let logarithm = log_start + (log_stop - log_start) * fraction;
+            let fraction = rounded_div(f64::from(index), intervals);
+            let log_span = rounded_sub(log_stop, log_start);
+            let log_offset = rounded_mul(log_span, fraction);
+            let logarithm = rounded_add(log_start, log_offset);
             let value = deterministic_exp(logarithm)?;
             if !value.is_finite() || value <= 0.0 {
                 return Err(FrequencyGridError::NonFinite);
@@ -210,6 +212,29 @@ fn logarithmic_points(
         }
     }
     Ok(points)
+}
+
+// Explicit call boundaries force each IEEE-754 operation to round before
+// the next one. This prevents target-specific FMA contraction from changing
+// the canonical Logarithmic sample bit patterns.
+#[inline(never)]
+fn rounded_add(left: f64, right: f64) -> f64 {
+    left + right
+}
+
+#[inline(never)]
+fn rounded_sub(left: f64, right: f64) -> f64 {
+    left - right
+}
+
+#[inline(never)]
+fn rounded_mul(left: f64, right: f64) -> f64 {
+    left * right
+}
+
+#[inline(never)]
+fn rounded_div(left: f64, right: f64) -> f64 {
+    left / right
 }
 
 /// Deterministic binary64 natural logarithm.
@@ -231,19 +256,21 @@ fn deterministic_ln(value: f64) -> Result<f64, FrequencyGridError> {
     let fraction = bits & ((1_u64 << 52) - 1);
     let mut mantissa = f64::from_bits((1023_u64 << 52) | fraction);
     if mantissa > SQRT_2 {
-        mantissa *= 0.5;
+        mantissa = rounded_mul(mantissa, 0.5);
         exponent += 1;
     }
 
-    let z = (mantissa - 1.0) / (mantissa + 1.0);
-    let z_squared = z * z;
+    let z = rounded_div(rounded_sub(mantissa, 1.0), rounded_add(mantissa, 1.0));
+    let z_squared = rounded_mul(z, z);
     let mut term = z;
     let mut sum = z;
     for denominator in (3..=39).step_by(2) {
-        term *= z_squared;
-        sum += term / f64::from(denominator);
+        term = rounded_mul(term, z_squared);
+        sum = rounded_add(sum, rounded_div(term, f64::from(denominator)));
     }
-    let result = 2.0 * sum + f64::from(exponent) * LN_2;
+    let doubled_sum = rounded_mul(2.0, sum);
+    let exponent_term = rounded_mul(f64::from(exponent), LN_2);
+    let result = rounded_add(doubled_sum, exponent_term);
     if result.is_finite() {
         Ok(result)
     } else {
@@ -260,23 +287,25 @@ fn deterministic_exp(value: f64) -> Result<f64, FrequencyGridError> {
     if !value.is_finite() {
         return Err(FrequencyGridError::NonFinite);
     }
-    let rounded = (value / LN_2).round();
+    let rounded = rounded_div(value, LN_2).round();
     if !rounded.is_finite() || !(-1022.0..=1023.0).contains(&rounded) {
         return Err(FrequencyGridError::NonFinite);
     }
     let exponent = rounded as i32;
-    let remainder = value - f64::from(exponent) * LN_2;
+    let exponent_term = rounded_mul(f64::from(exponent), LN_2);
+    let remainder = rounded_sub(value, exponent_term);
 
     let mut term = 1.0;
     let mut sum = 1.0;
     for denominator in 1..=20 {
-        term *= remainder / f64::from(denominator);
-        sum += term;
+        let scaled_remainder = rounded_div(remainder, f64::from(denominator));
+        term = rounded_mul(term, scaled_remainder);
+        sum = rounded_add(sum, term);
     }
 
     let scale_bits = (exponent + 1023) as u64;
     let scale = f64::from_bits(scale_bits << 52);
-    let result = sum * scale;
+    let result = rounded_mul(sum, scale);
     if result.is_finite() && result > 0.0 {
         Ok(result)
     } else {
@@ -565,6 +594,19 @@ mod tests {
         let first = FrequencyGridSnapshot::build(&value).unwrap();
         let second = FrequencyGridSnapshot::build(&value).unwrap();
         assert_eq!(first.sha256(), second.sha256());
+        let mut changed_grid = value.clone();
+        changed_grid.stop_hz = Rational::integer(2_000_000_000);
+        let changed_grid_snapshot = FrequencyGridSnapshot::build(&changed_grid).unwrap();
+        assert_ne!(first.sha256(), changed_grid_snapshot.sha256());
+
+        let mut reordered = first.points().to_vec();
+        reordered.reverse();
+        assert_ne!(snapshot_digest(&value, &reordered).unwrap(), first.sha256());
+        assert_eq!(
+            validate_monotonic(&reordered),
+            Err(FrequencyGridError::NonMonotonic)
+        );
+
         let mut changed = value;
         changed.revision.push_str("-changed");
         let third = FrequencyGridSnapshot::build(&changed).unwrap();
