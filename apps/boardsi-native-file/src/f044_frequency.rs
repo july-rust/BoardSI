@@ -200,6 +200,7 @@ pub(super) fn preview(args: &[OsString]) -> Result<Value, String> {
         "rf_point_count":grid.rf_point_count(),
         "total_point_count":grid.total_point_count(),
         "includes_dc":grid.includes_dc(),
+        "snapshot_schema_version":snapshot.schema_version(),
         "snapshot_sha256":snapshot.digest_hex(),
         "samples":samples,
         "grid_status":"GRID_MATERIALIZED_NOT_RUN",
