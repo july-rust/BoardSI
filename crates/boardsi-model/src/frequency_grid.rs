@@ -576,7 +576,6 @@ mod tests {
         );
     }
 
-
     #[test]
     fn narrow_ghz_logarithmic_sweeps_preserve_sub_hz_spacing() {
         let three = profile(
@@ -610,7 +609,7 @@ mod tests {
         for (index, frequency) in actual.iter().enumerate() {
             let expected = 1_000_000_000.0 + index as f64 / 9.0;
             assert!(
-                (frequency - expected).abs() < 1.0e-5,
+                (*frequency - expected).abs() < 1.0e-5,
                 "point {index}: actual={frequency:.9}, expected={expected:.9}"
             );
         }
