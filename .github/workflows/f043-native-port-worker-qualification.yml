@@ -58,7 +58,7 @@ jobs:
         run: cargo test -p boardsi-model --locked -- --nocapture
 
       - name: Run F045 deterministic Frequency Grid and Snapshot tests
-        run: cargo test -p boardsi-import --locked frequency_grid -- --nocapture
+        run: cargo test -p boardsi-import --lib --locked frequency_grid -- --nocapture
 
       - name: Run F044 Frequency Sweep and F043 Native Worker tests
         run: cargo test -p boardsi-native-file --locked -- --nocapture
