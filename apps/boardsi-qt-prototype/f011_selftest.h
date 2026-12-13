@@ -1428,11 +1428,25 @@ static bool runF044FrequencyQualification(const QString &nativeBinary,
                          status->text().startsWith("Native snapshot /");}))return false;
     fields->setCurrentItem(fields->topLevelItem(0));
     if(!configure(invalid,"Logarithmic","0","Hz","30","GHz",31,true,false) || QFileInfo::exists(invalid) || digestOf(file)!=sourceDigest)return false;
+    category->setCurrentIndex(category->findData("frequency-sweep"));
+    query->click();
+    if(!until([&]{return query->isEnabled() && fields->topLevelItemCount()==1 &&
+                         status->text().startsWith("Native snapshot /");}))return false;
+    fields->setCurrentItem(fields->topLevelItem(0));
+    if(!inspector->sourceWatchValid())return false;
+    const auto sourceWatchGeneration=inspector->sourceWatchGeneration();
+    gridPreview->click();
+    if(!panel->busy())return false;
+    inspector->invalidateSourceWatchForTest();
+    if(!until([&]{return !panel->busy() && panel->status().startsWith("FAILED");}) ||
+       panel->status().contains("COMPLETED") || inspector->sourceWatchValid() ||
+       inspector->sourceWatchGeneration()==sourceWatchGeneration)return false;
     evidence=QJsonObject{{"linear_round_trip",true},{"logarithmic_round_trip",true},
         {"frequency_grid_preview",true},{"immutable_snapshot_digest",true},
+        {"stale_preview_rejected_after_source_watch_invalidation",true},
         {"invalid_log_zero_rejected",true},{"save_as_new_only",true},{"source_sha_unchanged",true},
         {"physical_si","NOT_RUN"},{"profile_status","CONFIGURED_NOT_RUN"}};
-    qInfo()<<"F044 actual Native Qt Linear/Logarithmic frequency profile create/edit/fail-closed/reopen PASS";
+    qInfo()<<"F045 actual Native Qt grid preview, source-watch stale rejection and F044 profile regression PASS";
     return true;
 }
 
