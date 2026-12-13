@@ -366,6 +366,47 @@ mod tests {
         let linear_request = request("Linear", "0", "Hz", "30", "GHz", 31, true);
         let receipt = invoke(&source, &linear, &linear_request).unwrap();
         assert_eq!(receipt["frequency_sweep_status"], "CONFIGURED_NOT_RUN");
+
+        // Independent SQLite and payload oracle: do not rely on the Native reader for these assertions.
+        let sqlite = rusqlite::Connection::open(&linear).unwrap();
+        let (version, required, payload): (i64, i64, Vec<u8>) = sqlite
+            .query_row(
+                "SELECT extension_version, required, payload FROM extensions WHERE extension_name=?1",
+                ["org.boardsi.user.frequency-sweep"],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
+            .unwrap();
+        assert_eq!(version, 1);
+        assert_eq!(required, 1);
+        assert_eq!(&payload[..8], b"BFREQ001");
+        assert_eq!(payload.len(), 125);
+        assert_eq!(u64::from_le_bytes(payload[8..16].try_into().unwrap()), 1);
+        assert_eq!(payload[16], 1); // Linear
+        assert_eq!(payload[17], 1); // Include DC
+        assert_eq!(u16::from_le_bytes(payload[18..20].try_into().unwrap()), 1);
+        assert_eq!(u32::from_le_bytes(payload[20..24].try_into().unwrap()), 31);
+        assert_eq!(u32::from_le_bytes(payload[24..28].try_into().unwrap()), 1);
+        assert_eq!(&payload[28..29], b"A");
+        assert_eq!(i128::from_le_bytes(payload[29..45].try_into().unwrap()), 0);
+        assert_eq!(i128::from_le_bytes(payload[45..61].try_into().unwrap()), 1);
+        assert_eq!(i128::from_le_bytes(payload[61..77].try_into().unwrap()), 30_000_000_000);
+        assert_eq!(i128::from_le_bytes(payload[77..93].try_into().unwrap()), 1);
+        use sha2::{Digest, Sha256};
+        let checksum = Sha256::digest(&payload[..payload.len() - 32]);
+        assert_eq!(checksum.as_slice(), &payload[payload.len() - 32..]);
+        drop(sqlite);
+
+        let unsupported = dir.join("unsupported-required-version.bsi");
+        fs::copy(&linear, &unsupported).unwrap();
+        let sqlite = rusqlite::Connection::open(&unsupported).unwrap();
+        sqlite
+            .execute(
+                "UPDATE extensions SET extension_version=2 WHERE extension_name=?1",
+                ["org.boardsi.user.frequency-sweep"],
+            )
+            .unwrap();
+        drop(sqlite);
+        assert!(matches!(load(&unsupported), Err(NativeError::UnsupportedRequired)));
         assert_eq!(receipt["frequency_sweep_count"], 1);
         let loaded = load(&linear).unwrap();
         let profile = loaded.model().frequency_sweep.as_ref().unwrap();
