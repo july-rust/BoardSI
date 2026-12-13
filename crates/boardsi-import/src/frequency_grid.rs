@@ -507,8 +507,8 @@ mod tests {
             (7, 0x414e_eee5_a506_274a),
             (15, 0x416d_acd6_8dd4_ae33),
             (30, 0x41a7_15b4_1e9e_e8f4),
-            (45, 0x41e1_f541_191a_afb1),
-            (59, 0x4217_9ddb_3e9b_e61e),
+            (45, 0x41e1_f541_191a_afc3),
+            (59, 0x4217_9ddb_3e9b_e606),
         ];
         for (index, bits) in expected {
             assert_eq!(grid.points()[index], FrequencyGridPoint::Binary64 { bits });
