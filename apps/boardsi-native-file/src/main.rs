@@ -18,6 +18,7 @@ mod f042_signal;
 #[cfg(any(test, feature = "f0031-qualification"))]
 mod f043_fixture;
 mod f043_port;
+mod f044_frequency;
 
 use boardsi_native::{
     canonical_semantics_equal, load, migrate_to_current, recover_owned_staging, save, save_guarded,
@@ -1044,6 +1045,7 @@ fn run() -> Result<Value, String> {
         "save-reference-net" if args.len() == 8 => f041_reference::run(&args),
         "save-signal-definition" if args.len() == 5 => f042_signal::run(&args),
         "save-port-configuration" if args.len() == 5 => f043_port::run(&args),
+        "save-frequency-sweep" if args.len() == 5 => f044_frequency::run(&args),
         "save-material" if args.len() == 9 => f036_material::run(&args),
         "save-layer-thickness" if args.len() == 8 => f037_thickness::run(&args),
         "preview-layer-thickness-reflow" if args.len() == 7 => f038_reflow::preview(&args, false),

@@ -723,6 +723,23 @@ pub(super) fn query_loaded(
             let positions = positions.ok_or("BSI_F013_CONTACT_INDEX")?;
             connectivity_nodes_page(b, positions, offset, limit)
         }
+        "frequency-sweep" => {
+            let rows: Vec<_> = b.frequency_sweep.iter().collect();
+            bounded_page(&rows, offset, limit, |profile| {
+                json!({
+                    "profile_id": profile.id.to_string(),
+                    "revision": profile.revision,
+                    "mode": format!("{:?}", profile.mode),
+                    "start_hz": rational(profile.start_hz),
+                    "stop_hz": rational(profile.stop_hz),
+                    "point_count": profile.point_count,
+                    "include_dc": profile.include_dc,
+                    "grid_algorithm_version": profile.grid_algorithm_version,
+                    "status": "CONFIGURED_NOT_RUN",
+                    "physical_si": "NOT_RUN"
+                })
+            })
+        }
         "port-configurations" => {
             let mut rows = Vec::with_capacity(b.port_configurations.iter().count());
             for record in b.port_configurations.iter() {

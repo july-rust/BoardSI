@@ -599,6 +599,12 @@ class F012Inspector final : public QWidget {
                 item->setText(0,QString("Port Configuration #%1").arg(row.value("configuration_id").toString()));
                 item->setText(1,row.value("type").toString()+" / "+row.value("status").toString());
             }
+            if(category_=="frequency-sweep") {
+                publishedMemberRefs_.append(row);
+                item->setData(0,Qt::UserRole+2,QVariant::fromValue(row));
+                item->setText(0,QString("Frequency Sweep #%1").arg(row.value("profile_id").toString()));
+                item->setText(1,row.value("mode").toString()+" / "+row.value("status").toString());
+            }
             if(row.value("reference").isObject())
                 item->setData(0,Qt::UserRole,QVariant::fromValue(row.value("reference").toObject()));
             if(category_=="materials" || category_=="layers")
@@ -1145,6 +1151,36 @@ class F012Inspector final : public QWidget {
                 }
             }
         }
+        if(category_=="frequency-sweep") {
+            if(offset_!=0 || total>1 || size>1) {
+                failSession("FAILED / invalid Frequency Sweep page bounds");return;
+            }
+            const QRegularExpression digits("^[0-9]+$");
+            for(const auto &value:rows.toArray()) {
+                const auto row=value.toObject();
+                const auto start=row.value("start_hz").toObject();
+                const auto stop=row.value("stop_hz").toObject();
+                const auto validRational=[&](const QJsonObject &r) {
+                    const auto n=r.value("numerator").toString();
+                    const auto d=r.value("denominator").toString();
+                    return digits.match(n).hasMatch() && digits.match(d).hasMatch() && d!="0";
+                };
+                bool idOk=false;const auto id=row.value("profile_id").toString().toULongLong(&idOk);
+                const auto mode=row.value("mode").toString();
+                const int count=row.value("point_count").toInt(-1);
+                const bool dc=row.value("include_dc").toBool(false);
+                if(!value.isObject() || !idOk || id==0 || QString::number(id)!=row.value("profile_id").toString() ||
+                   row.value("revision").toString().trimmed().isEmpty() ||
+                   (mode!="Linear" && mode!="Logarithmic") || !validRational(start) || !validRational(stop) ||
+                   count<2 || count>100000 || row.value("point_count").toDouble()!=count ||
+                   !row.value("include_dc").isBool() || row.value("grid_algorithm_version").toInt(-1)!=1 ||
+                   row.value("status")!="CONFIGURED_NOT_RUN" || row.value("physical_si")!="NOT_RUN" ||
+                   (mode=="Linear" && dc!=(start.value("numerator").toString()=="0")) ||
+                   (mode=="Logarithmic" && start.value("numerator").toString()=="0")) {
+                    failSession("FAILED / invalid Frequency Sweep profile");return;
+                }
+            }
+        }
         if(category_=="connectivity-nodes") {
             QList<QJsonObject> identities;
             QList<int> indices;
@@ -1581,7 +1617,7 @@ public:
                                       "drill-history:","padstack-history:","component-history:","pin-history:","outline-history:",
                                       "area-segments:","outline-segments:","area-cutouts:","outline-cutouts:",
                                       "area-cutout-segments::","outline-cutout-segments::","custom-pad-segments::",
-                                      "net-members:","layer-members:","net-search","reference-nets","signal-definitions","connectivity-nodes","port-configurations"};
+                                      "net-members:","layer-members:","net-search","reference-nets","signal-definitions","connectivity-nodes","port-configurations","frequency-sweep"};
         for(const auto &category:categories)categoryBox_->addItem(category,category);
         query_=new QPushButton("Inspect / First page",this);
         query_->setObjectName("f012InspectionQuery");
@@ -2012,6 +2048,31 @@ public:
     }
     QString portSelectionToken() const {
         return document_+":"+session_+":"+generation_+":"+QString::number(referenceSelectionRevision_);
+    }
+    QJsonObject selectedFrequencySweepRow() const {
+        if(!ready_ || changed_ || suspended_ || stopping_ || completing_ || publishing_ ||
+           path_.isEmpty() || !worker_ || worker_->state()!=QProcess::Running ||
+           !pendingSelection_.isEmpty() || !pendingSearchText_.isEmpty() ||
+           !selection_.isEmpty() || category_!="frequency-sweep" ||
+           publishedCategory_!=category_ || categoryBox_->currentData()!=category_)return {};
+        auto *item=fields_->currentItem();
+        if(!item)return {};
+        const int index=fields_->indexOfTopLevelItem(item);
+        if(index<0 || index>=publishedMemberRefs_.size())return {};
+        const auto row=item->data(0,Qt::UserRole+2).value<QJsonObject>();
+        return row==publishedMemberRefs_.at(index).toObject()?row:QJsonObject();
+    }
+    int frequencySweepProfileCount() const {
+        if(!ready_ || changed_ || suspended_ || stopping_ || completing_ || publishing_ ||
+           path_.isEmpty() || !worker_ || worker_->state()!=QProcess::Running ||
+           !pendingSelection_.isEmpty() || !pendingSearchText_.isEmpty() || !selection_.isEmpty() ||
+           category_!="frequency-sweep" || publishedCategory_!=category_ ||
+           categoryBox_->currentData()!=category_ ||
+           publishedMemberRefs_.size()!=fields_->topLevelItemCount())return -1;
+        return publishedMemberRefs_.size();
+    }
+    QString frequencySelectionToken() const {
+        return document_+":"+session_+":"+generation_+":"+category_+":"+QString::number(referenceSelectionRevision_);
     }
 
     // Only an accepted, current Material page can authorize an edit.

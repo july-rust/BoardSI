@@ -459,12 +459,15 @@ class F0031NativePanel final : public QWidget {
     QPushButton *signalCapture_=nullptr,*signalEdit_=nullptr,*signalClear_=nullptr;
     QPushButton *portEdit_=nullptr,*portRemove_=nullptr;
     QString expectedPortOperation_,expectedPortId_;
+    QPushButton *frequencyEdit_=nullptr;
+    QString expectedFrequencyOperation_,expectedFrequencyId_,expectedFrequencyMode_;
+    int expectedFrequencyPointCount_=-1;
     QLabel *signalCaptureStatus_=nullptr;
     QJsonObject signalCapturedNet_,signalCapturedDefinition_;
     QString signalStageToken_,expectedSignalOperation_,expectedSignalId_;
 
 #ifdef BOARDSI_RUNTIME_TEST
-    QString materialTargetForTest_, thicknessTargetForTest_, reflowTargetForTest_, referenceTargetForTest_, signalTargetForTest_, portTargetForTest_;
+    QString materialTargetForTest_, thicknessTargetForTest_, reflowTargetForTest_, referenceTargetForTest_, signalTargetForTest_, portTargetForTest_, frequencyTargetForTest_;
 #endif
     QMetaObject::Connection inspectorPicking_;
     bool navigatingNetLayer_=false;
@@ -502,6 +505,7 @@ class F0031NativePanel final : public QWidget {
             if(button)button->setEnabled(!running_ && !readOnly_ && !loaded_.isEmpty());
         if(portEdit_)portEdit_->setEnabled(!running_ && !readOnly_ && !loaded_.isEmpty());
         if(portRemove_)portRemove_->setEnabled(!running_ && !readOnly_ && !loaded_.isEmpty());
+        if(frequencyEdit_)frequencyEdit_->setEnabled(!running_ && !readOnly_ && !loaded_.isEmpty());
         if(inspector_) {
             const bool resumed=inspectorSuspended_ && !running_;
             inspectorSuspended_=running_;
@@ -1047,6 +1051,16 @@ class F0031NativePanel final : public QWidget {
             receipt.value("signal_definition_count").toDouble()!=receipt.value("signal_definition_count").toInt(-1))) {
             state("FAILED / Signal Definition save receipt mismatch");return;
         }
+        if(operation_=="save-frequency-sweep" &&
+           (receipt.value("frequency_sweep_operation")!=expectedFrequencyOperation_ ||
+            receipt.value("frequency_sweep_profile_id")!=expectedFrequencyId_ ||
+            receipt.value("frequency_sweep_status")!="CONFIGURED_NOT_RUN" ||
+            receipt.value("frequency_sweep_mode")!=expectedFrequencyMode_ ||
+            receipt.value("frequency_sweep_point_count").toInt(-1)!=expectedFrequencyPointCount_ ||
+            receipt.value("frequency_sweep_count").toInt(-1)!=1 ||
+            receipt.value("physical_si")!="NOT_RUN")) {
+            state("FAILED / Frequency Sweep save receipt mismatch");return;
+        }
         if(operation_=="save-port-configuration" &&
            (receipt.value("port_configuration_operation")!=expectedPortOperation_ ||
             receipt.value("port_configuration_id")!=expectedPortId_ ||
@@ -1434,6 +1448,12 @@ public:
         layout->addLayout(portBar);
         connect(portEdit_,&QPushButton::clicked,this,[this]{editPortConfiguration();});
         connect(portRemove_,&QPushButton::clicked,this,[this]{removePortConfiguration();});
+        frequencyEdit_=new QPushButton("Frequency Sweep (Save As)",this);
+        frequencyEdit_->setObjectName("f044FrequencyEdit");
+        frequencyEdit_->setEnabled(false);
+        frequencyEdit_->setToolTip("Configure fixed Linear or Logarithmic frequency points. This saves settings only; no SI solver is run.");
+        layout->addWidget(frequencyEdit_);
+        connect(frequencyEdit_,&QPushButton::clicked,this,[this]{editFrequencySweep();});
         connect(inspectToggle_,&QPushButton::toggled,inspector_,&QWidget::setVisible);
         connect(inspectToggle_,&QPushButton::toggled,this,[this](bool visible){
             if(!visible)inspector_->cancelSelection();
@@ -1488,6 +1508,7 @@ public:
     void setReferenceTargetForTest(const QString &path) {referenceTargetForTest_=path;}
     void setSignalTargetForTest(const QString &path) {signalTargetForTest_=path;}
     void setPortTargetForTest(const QString &path) {portTargetForTest_=path;}
+    void setFrequencyTargetForTest(const QString &path) {frequencyTargetForTest_=path;}
     void holdRenderForTest(bool hold) {if(!running_)holdRenderForTest_=hold;}
     qsizetype stagedCountForTest() const {return stagedScene_?renderIndex_:0;}
     qsizetype highlightStagedCountForTest() const {return highlightStaged_.size();}
@@ -1700,6 +1721,100 @@ public:
         }
         expectedSignalOperation_=action;expectedSignalId_=id->text();
         begin("save-signal-definition",target,{"save-signal-definition",loaded_,target,acceptedDigest_,
+            QString::fromUtf8(QJsonDocument(request).toJson(QJsonDocument::Compact))});
+    }
+    void editFrequencySweep() {
+        if(running_ || readOnly_ || loaded_.isEmpty())return;
+        const int profileCount=inspector_->frequencySweepProfileCount();
+        if(profileCount<0) {state("Inspect Frequency Sweep before configuring it");return;}
+        const auto existing=inspector_->selectedFrequencySweepRow();
+        if(profileCount>0 && existing.isEmpty()) {
+            state("Select the existing Frequency Sweep profile before editing it");return;
+        }
+        const QString path=loaded_,digest=acceptedDigest_;
+        const QString token=inspector_->frequencySelectionToken();
+        const auto stillCurrent=[&] {
+            return !running_ && !readOnly_ && loaded_==path && acceptedDigest_==digest &&
+                inspector_->frequencySelectionToken()==token &&
+                inspector_->selectedFrequencySweepRow()==existing;
+        };
+        QDialog dialog(this);
+        dialog.setObjectName("f044FrequencyDialog");
+        dialog.setWindowTitle(existing.isEmpty()?"Configure Frequency Sweep / Save As":"Edit Frequency Sweep / Save As");
+        auto *form=new QFormLayout(&dialog);
+        auto *profileId=new QLineEdit(existing.value("profile_id").toString("1"),&dialog);
+        profileId->setObjectName("f044ProfileId");profileId->setReadOnly(true);
+        form->addRow("Profile ID",profileId);
+        auto *revision=new QLineEdit(existing.value("revision").toString("A"),&dialog);
+        revision->setObjectName("f044Revision");revision->setMaxLength(512);
+        form->addRow("Revision",revision);
+        auto *mode=new QComboBox(&dialog);mode->setObjectName("f044Mode");
+        mode->addItem("Linear","Linear");mode->addItem("Logarithmic","Logarithmic");
+        const int oldMode=mode->findData(existing.value("mode").toString("Linear"));
+        mode->setCurrentIndex(oldMode<0?0:oldMode);form->addRow("Sweep Mode",mode);
+        auto *start=new QLineEdit(&dialog);start->setObjectName("f044Start");
+        auto *startUnit=new QComboBox(&dialog);startUnit->setObjectName("f044StartUnit");
+        auto *stop=new QLineEdit(&dialog);stop->setObjectName("f044Stop");
+        auto *stopUnit=new QComboBox(&dialog);stopUnit->setObjectName("f044StopUnit");
+        for(auto *unit:{startUnit,stopUnit})unit->addItems({"Hz","kHz","MHz","GHz"});
+        auto rationalText=[](const QJsonObject &value) {
+            const QString numerator=value.value("numerator").toString();
+            const QString denominator=value.value("denominator").toString();
+            return denominator=="1"?numerator:numerator+"/"+denominator;
+        };
+        if(existing.isEmpty()) {
+            start->setText("0");startUnit->setCurrentIndex(0);
+            stop->setText("30");stopUnit->setCurrentIndex(3);
+        } else {
+            start->setText(rationalText(existing.value("start_hz").toObject()));
+            stop->setText(rationalText(existing.value("stop_hz").toObject()));
+            startUnit->setCurrentIndex(0);stopUnit->setCurrentIndex(0);
+        }
+        auto *startRow=new QWidget(&dialog);auto *startLayout=new QHBoxLayout(startRow);
+        startLayout->setContentsMargins(0,0,0,0);startLayout->addWidget(start);startLayout->addWidget(startUnit);
+        form->addRow("Start Frequency",startRow);
+        auto *stopRow=new QWidget(&dialog);auto *stopLayout=new QHBoxLayout(stopRow);
+        stopLayout->setContentsMargins(0,0,0,0);stopLayout->addWidget(stop);stopLayout->addWidget(stopUnit);
+        form->addRow("Stop Frequency",stopRow);
+        auto *points=new QSpinBox(&dialog);points->setObjectName("f044PointCount");
+        points->setRange(2,100000);points->setValue(existing.value("point_count").toInt(31));
+        form->addRow("Point Count",points);
+        auto *dc=new QComboBox(&dialog);dc->setObjectName("f044IncludeDc");
+        dc->addItem("Include DC",true);dc->addItem("Exclude DC",false);
+        const int dcIndex=dc->findData(existing.value("include_dc").toBool(true));
+        dc->setCurrentIndex(dcIndex<0?0:dcIndex);form->addRow("DC Point",dc);
+        auto *note=new QLabel("Linear: endpoint-inclusive uniform spacing; DC is the first point when Start = 0. Logarithmic: positive endpoints; optional DC is a separate point. This profile is saved only; no solver is run.",&dialog);
+        note->setWordWrap(true);form->addRow(note);
+        auto *buttons=new QDialogButtonBox(QDialogButtonBox::Ok|QDialogButtonBox::Cancel,&dialog);
+        connect(buttons,&QDialogButtonBox::accepted,&dialog,&QDialog::accept);
+        connect(buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
+        form->addRow(buttons);
+        if(dialog.exec()!=QDialog::Accepted || !stillCurrent())return;
+        bool profileIdOk=false;
+        const auto parsedProfileId=profileId->text().toULongLong(&profileIdOk);
+        if(!profileIdOk || parsedProfileId==0 || QString::number(parsedProfileId)!=profileId->text() ||
+           revision->text().trimmed().isEmpty() || start->text().trimmed().isEmpty() || stop->text().trimmed().isEmpty()) {
+            state("FAILED / invalid Frequency Sweep input");return;
+        }
+        const QString sweepMode=mode->currentData().toString();
+        QJsonObject request{{"operation","set"},{"profile_id",profileId->text()},
+            {"revision",revision->text()},{"mode",sweepMode},
+            {"start_value",start->text().trimmed()},{"start_unit",startUnit->currentText()},
+            {"stop_value",stop->text().trimmed()},{"stop_unit",stopUnit->currentText()},
+            {"point_count",points->value()},{"include_dc",dc->currentData().toBool()}};
+        QString target;
+#ifdef BOARDSI_RUNTIME_TEST
+        if(!frequencyTargetForTest_.isEmpty()) {
+            target=frequencyTargetForTest_;frequencyTargetForTest_.clear();
+        } else
+#endif
+        target=QFileDialog::getSaveFileName(this,"Save Frequency Sweep as new Native file",QString(),"BoardSI (*.bsi)");
+        if(target.isEmpty() || !stillCurrent())return;
+        if(!target.endsWith(".bsi"))target+=".bsi";
+        if(QFileInfo::exists(target)) {state("FAILED / F044 destination must be a new .bsi file");return;}
+        expectedFrequencyOperation_="set";expectedFrequencyId_=profileId->text();
+        expectedFrequencyMode_=sweepMode;expectedFrequencyPointCount_=points->value();
+        begin("save-frequency-sweep",target,{"save-frequency-sweep",loaded_,target,acceptedDigest_,
             QString::fromUtf8(QJsonDocument(request).toJson(QJsonDocument::Compact))});
     }
     void editPortConfiguration() {

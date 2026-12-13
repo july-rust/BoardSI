@@ -1,6 +1,7 @@
 //! BoardSI native .bsi v1; all load paths are read-only and fail-closed.
 mod bsig;
 mod encoding;
+mod frequency_evidence;
 mod gerber_evidence;
 mod migration;
 mod port_evidence;
@@ -129,6 +130,7 @@ fn same_semantics(a: &boardsi_model::BoardModel, b: &boardsi_model::BoardModel) 
         && a.reference_assignments == b.reference_assignments
         && a.signal_definitions == b.signal_definitions
         && a.port_configurations == b.port_configurations
+        && a.frequency_sweep == b.frequency_sweep
         && sorted_equal(&a.components, &b.components, |x| &x.meta.id)
         && sorted_equal(&a.pins, &b.pins, |x| &x.meta.id)
         && sorted_equal(&a.traces, &b.traces, |x| &x.meta.id)

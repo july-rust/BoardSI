@@ -1,0 +1,488 @@
+//! F044 snapshot-bound Native fixed-frequency sweep configuration edits.
+use super::{arg_path, arg_text, fail, file_sha256, native_error, receipt};
+use boardsi_model::{
+    FrequencySweepConfiguration, FrequencySweepMode, Rational,
+    FREQUENCY_SWEEP_GRID_ALGORITHM_VERSION,
+};
+use boardsi_native::{load, save_new_with_drill_evidence_guarded, NativeError};
+use serde_json::{json, Value};
+use std::ffi::OsString;
+
+fn positive_digits(raw: &str, code: &str) -> Result<i128, String> {
+    if raw.is_empty() || !raw.bytes().all(|b| b.is_ascii_digit()) {
+        return Err(fail(code));
+    }
+    raw.parse::<i128>().map_err(|_| fail(code))
+}
+
+fn frequency_hz(value: &str, unit: &str) -> Result<Rational, String> {
+    if value.is_empty() || value.len() > 79 || value.starts_with('-') || value.starts_with('+') {
+        return Err(fail("BSI_F044_FREQUENCY"));
+    }
+    let scale = match unit {
+        "Hz" => 1_i64,
+        "kHz" => 1_000_i64,
+        "MHz" => 1_000_000_i64,
+        "GHz" => 1_000_000_000_i64,
+        _ => return Err(fail("BSI_F044_UNIT")),
+    };
+    let entered = if let Some((numerator, denominator)) = value.split_once('/') {
+        if denominator.is_empty() || numerator.is_empty() {
+            return Err(fail("BSI_F044_FREQUENCY"));
+        }
+        Rational::new(
+            positive_digits(numerator, "BSI_F044_FREQUENCY")?,
+            positive_digits(denominator, "BSI_F044_FREQUENCY")?,
+        )
+        .map_err(|_| fail("BSI_F044_FREQUENCY"))?
+    } else {
+        let (whole, fraction) = value.split_once('.').unwrap_or((value, ""));
+        if whole.is_empty() || fraction.len() > 12 || !fraction.bytes().all(|b| b.is_ascii_digit())
+        {
+            return Err(fail("BSI_F044_FREQUENCY"));
+        }
+        let whole = positive_digits(whole, "BSI_F044_FREQUENCY")?;
+        let denominator = 10_i128
+            .checked_pow(fraction.len() as u32)
+            .ok_or_else(|| fail("BSI_F044_FREQUENCY"))?;
+        let fractional = if fraction.is_empty() {
+            0
+        } else {
+            positive_digits(fraction, "BSI_F044_FREQUENCY")?
+        };
+        let numerator = whole
+            .checked_mul(denominator)
+            .and_then(|n| n.checked_add(fractional))
+            .ok_or_else(|| fail("BSI_F044_FREQUENCY"))?;
+        Rational::new(numerator, denominator).map_err(|_| fail("BSI_F044_FREQUENCY"))?
+    };
+    entered
+        .checked_mul(Rational::integer(scale))
+        .map_err(|_| fail("BSI_F044_FREQUENCY"))
+}
+
+fn profile_id(value: &Value) -> Result<u64, String> {
+    let raw = value.as_str().ok_or_else(|| fail("BSI_F044_PROFILE_ID"))?;
+    let parsed = raw
+        .parse::<u64>()
+        .map_err(|_| fail("BSI_F044_PROFILE_ID"))?;
+    if parsed == 0 || parsed.to_string() != raw {
+        return Err(fail("BSI_F044_PROFILE_ID"));
+    }
+    Ok(parsed)
+}
+
+fn parse_profile(request: &Value) -> Result<FrequencySweepConfiguration, String> {
+    let object = request
+        .as_object()
+        .ok_or_else(|| fail("BSI_F044_REQUEST"))?;
+    if object.len() != 10 {
+        return Err(fail("BSI_F044_REQUEST"));
+    }
+    let mode = match request["mode"].as_str() {
+        Some("Linear") => FrequencySweepMode::Linear,
+        Some("Logarithmic") => FrequencySweepMode::Logarithmic,
+        _ => return Err(fail("BSI_F044_MODE")),
+    };
+    let point_count = request["point_count"]
+        .as_u64()
+        .and_then(|n| u32::try_from(n).ok())
+        .ok_or_else(|| fail("BSI_F044_POINT_COUNT"))?;
+    let include_dc = request["include_dc"]
+        .as_bool()
+        .ok_or_else(|| fail("BSI_F044_DC"))?;
+    let revision = request["revision"]
+        .as_str()
+        .ok_or_else(|| fail("BSI_F044_REVISION"))?
+        .to_owned();
+    let profile = FrequencySweepConfiguration {
+        id: profile_id(&request["profile_id"])?,
+        revision,
+        mode,
+        start_hz: frequency_hz(
+            request["start_value"]
+                .as_str()
+                .ok_or_else(|| fail("BSI_F044_FREQUENCY"))?,
+            request["start_unit"]
+                .as_str()
+                .ok_or_else(|| fail("BSI_F044_UNIT"))?,
+        )?,
+        stop_hz: frequency_hz(
+            request["stop_value"]
+                .as_str()
+                .ok_or_else(|| fail("BSI_F044_FREQUENCY"))?,
+            request["stop_unit"]
+                .as_str()
+                .ok_or_else(|| fail("BSI_F044_UNIT"))?,
+        )?,
+        point_count,
+        include_dc,
+        grid_algorithm_version: FREQUENCY_SWEEP_GRID_ALGORITHM_VERSION,
+    };
+    profile
+        .validate()
+        .map_err(|_| fail("BSI_F044_INVALID_PROFILE"))?;
+    Ok(profile)
+}
+
+pub(super) fn run(args: &[OsString]) -> Result<Value, String> {
+    let source = arg_path(args, 1)?;
+    let target = arg_path(args, 2)?;
+    let digest = arg_text(args, 3)?;
+    let raw = arg_text(args, 4)?;
+    if digest.len() != 64 || !digest.bytes().all(|b| b.is_ascii_hexdigit()) || raw.len() > 32_000 {
+        return Err(fail("BSI_F044_REQUEST"));
+    }
+    let digest = digest.to_ascii_lowercase();
+    let request: Value = serde_json::from_str(&raw).map_err(|_| fail("BSI_F044_REQUEST"))?;
+    let object = request
+        .as_object()
+        .ok_or_else(|| fail("BSI_F044_REQUEST"))?;
+    let operation = request["operation"]
+        .as_str()
+        .ok_or_else(|| fail("BSI_F044_OPERATION"))?;
+    let id = profile_id(&request["profile_id"])?;
+    if file_sha256(&source)? != digest {
+        return Err(fail("BSI_SOURCE_CHANGED"));
+    }
+    let loaded = load(&source).map_err(native_error)?;
+    if file_sha256(&source)? != digest {
+        return Err(fail("BSI_SOURCE_CHANGED"));
+    }
+    let (mut board, drill_evidence) = loaded
+        .into_editable_with_drill_evidence()
+        .map_err(native_error)?;
+    let status = match operation {
+        "clear" => {
+            if object.len() != 2 {
+                return Err(fail("BSI_F044_REQUEST"));
+            }
+            if board
+                .frequency_sweep
+                .as_ref()
+                .is_some_and(|old| old.id != id)
+            {
+                return Err(fail("BSI_F044_PROFILE_ID_MISMATCH"));
+            }
+            board.frequency_sweep = None;
+            "CLEARED"
+        }
+        "set" => {
+            let profile = parse_profile(&request)?;
+            if board
+                .frequency_sweep
+                .as_ref()
+                .is_some_and(|old| old.id != id)
+            {
+                return Err(fail("BSI_F044_PROFILE_ID_MISMATCH"));
+            }
+            board.frequency_sweep = Some(profile);
+            "CONFIGURED_NOT_RUN"
+        }
+        _ => return Err(fail("BSI_F044_OPERATION")),
+    };
+    let profile = board.frequency_sweep.as_ref();
+    let count = if profile.is_some() { 1usize } else { 0usize };
+    save_new_with_drill_evidence_guarded(&target, &board, drill_evidence.as_ref(), || {
+        if file_sha256(&source).ok().as_deref() != Some(digest.as_str()) {
+            return Err(NativeError::SourceChanged);
+        }
+        load(&source)?;
+        if file_sha256(&source).ok().as_deref() != Some(digest.as_str()) {
+            return Err(NativeError::SourceChanged);
+        }
+        Ok(())
+    })
+    .map_err(native_error)?;
+    let mut result = receipt("save-frequency-sweep", &target, false)?;
+    result["frequency_sweep_operation"] = json!(operation);
+    result["frequency_sweep_profile_id"] = json!(id.to_string());
+    result["frequency_sweep_status"] = json!(status);
+    result["frequency_sweep_count"] = json!(count);
+    if let Some(profile) = profile {
+        result["frequency_sweep_mode"] = json!(format!("{:?}", profile.mode));
+        result["frequency_sweep_point_count"] = json!(profile.point_count);
+        result["frequency_sweep_include_dc"] = json!(profile.include_dc);
+        result["frequency_sweep_algorithm_version"] = json!(profile.grid_algorithm_version);
+    }
+    result["physical_si"] = json!("NOT_RUN");
+    Ok(result)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use boardsi_native::{load, save};
+    use serde_json::json;
+    use std::{
+        fs,
+        time::{SystemTime, UNIX_EPOCH},
+    };
+
+    fn directory() -> std::path::PathBuf {
+        let nonce = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let path =
+            std::env::temp_dir().join(format!("boardsi-f044-{}-{nonce}", std::process::id()));
+        fs::create_dir_all(&path).unwrap();
+        path
+    }
+    fn request(
+        mode: &str,
+        start: &str,
+        start_unit: &str,
+        stop: &str,
+        stop_unit: &str,
+        points: u64,
+        dc: bool,
+    ) -> String {
+        json!({
+            "operation":"set","profile_id":"1","revision":"A","mode":mode,
+            "start_value":start,"start_unit":start_unit,
+            "stop_value":stop,"stop_unit":stop_unit,
+            "point_count":points,"include_dc":dc
+        })
+        .to_string()
+    }
+    fn invoke(
+        source: &std::path::Path,
+        target: &std::path::Path,
+        body: &str,
+    ) -> Result<Value, String> {
+        let digest = super::super::file_sha256(source)?;
+        let args = vec![
+            OsString::from("save-frequency-sweep"),
+            source.as_os_str().to_owned(),
+            target.as_os_str().to_owned(),
+            OsString::from(digest),
+            OsString::from(body),
+        ];
+        super::run(&args)
+    }
+
+    #[test]
+    fn frequency_unit_conversion_is_exact_and_bounded() {
+        assert_eq!(
+            frequency_hz("1.25", "GHz").unwrap(),
+            Rational::integer(1_250_000_000)
+        );
+        assert_eq!(
+            frequency_hz("1/3", "MHz").unwrap(),
+            Rational::new(1_000_000, 3).unwrap()
+        );
+        assert_eq!(frequency_hz("0", "Hz").unwrap(), Rational::integer(0));
+        assert!(frequency_hz("-1", "GHz").is_err());
+        assert!(frequency_hz("1", "THz").is_err());
+        assert!(frequency_hz("1.1234567890123", "GHz").is_err());
+    }
+
+    #[test]
+    fn linear_and_log_profiles_save_as_and_round_trip_without_losing_previous_extensions() {
+        let dir = directory();
+        let source = dir.join("source.bsi");
+        let linear = dir.join("linear.bsi");
+        let log = dir.join("log.bsi");
+        let mut board = super::super::f043_fixture::fixture();
+        let refs_before = board.reference_assignments.clone();
+        let signals_before = board.signal_definitions.clone();
+        let single_net = match &board
+            .signal_definitions
+            .iter()
+            .find(|d| d.id == 2)
+            .unwrap()
+            .nets
+        {
+            boardsi_model::SignalNets::Single(net) => net.clone(),
+            _ => panic!("F043 fixture single signal definition"),
+        };
+        let reference_net = board
+            .reference_assignments
+            .iter()
+            .next()
+            .unwrap()
+            .net_id
+            .clone();
+        let contact = |name: &str| {
+            board
+                .connectivity
+                .nodes
+                .iter()
+                .find(|node| node.meta.id.source_object == name)
+                .unwrap()
+                .meta
+                .id
+                .clone()
+        };
+        let plane = boardsi_model::PortTerminalPlane {
+            normal_x: 1,
+            normal_y: 0,
+        };
+        let port = |number, endpoint, direction, signal_contact, reference_contact| {
+            boardsi_model::PhysicalPort {
+                number,
+                endpoint,
+                signal_role: boardsi_model::PortSignalRole::Single,
+                direction,
+                termination: boardsi_model::PortTermination::Matched,
+                signal_net: single_net.clone(),
+                reference_net: reference_net.clone(),
+                signal_contact,
+                reference_contact,
+                zref_ohms: Rational::integer(50),
+                terminal_plane: plane,
+            }
+        };
+        let configuration = boardsi_model::PortConfiguration {
+            id: 1,
+            signal_definition_id: 2,
+            kind: boardsi_model::PortConfigurationType::SingleEnded,
+            ports: vec![
+                port(
+                    1,
+                    boardsi_model::PortEndpoint::Near,
+                    boardsi_model::PortDirection::Source,
+                    contact("se-near"),
+                    contact("gnd-near"),
+                ),
+                port(
+                    2,
+                    boardsi_model::PortEndpoint::Far,
+                    boardsi_model::PortDirection::Load,
+                    contact("se-far"),
+                    contact("gnd-far"),
+                ),
+            ],
+            document: "F043 preserved by F044".into(),
+            revision: "A".into(),
+            status: boardsi_model::PortConfigurationStatus::ConfiguredUnvalidated,
+        };
+        let ports_before =
+            boardsi_model::PortConfigurations::from_records(&board, [configuration]).unwrap();
+        board.port_configurations = ports_before.clone();
+        save(&source, &board).unwrap();
+        let source_digest = super::super::file_sha256(&source).unwrap();
+        let linear_request = request("Linear", "0", "Hz", "30", "GHz", 31, true);
+        let receipt = invoke(&source, &linear, &linear_request).unwrap();
+        assert_eq!(receipt["frequency_sweep_status"], "CONFIGURED_NOT_RUN");
+
+        // Independent SQLite and payload oracle: do not rely on the Native reader for these assertions.
+        let sqlite = rusqlite::Connection::open(&linear).unwrap();
+        let (version, required, payload): (i64, i64, Vec<u8>) = sqlite
+            .query_row(
+                "SELECT extension_version, required, payload FROM extensions WHERE extension_name=?1",
+                ["org.boardsi.user.frequency-sweep"],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
+            .unwrap();
+        assert_eq!(version, 1);
+        assert_eq!(required, 1);
+        assert_eq!(&payload[..8], b"BFREQ001");
+        assert_eq!(payload.len(), 125);
+        assert_eq!(u64::from_le_bytes(payload[8..16].try_into().unwrap()), 1);
+        assert_eq!(payload[16], 1); // Linear
+        assert_eq!(payload[17], 1); // Include DC
+        assert_eq!(u16::from_le_bytes(payload[18..20].try_into().unwrap()), 1);
+        assert_eq!(u32::from_le_bytes(payload[20..24].try_into().unwrap()), 31);
+        assert_eq!(u32::from_le_bytes(payload[24..28].try_into().unwrap()), 1);
+        assert_eq!(&payload[28..29], b"A");
+        assert_eq!(i128::from_le_bytes(payload[29..45].try_into().unwrap()), 0);
+        assert_eq!(i128::from_le_bytes(payload[45..61].try_into().unwrap()), 1);
+        assert_eq!(
+            i128::from_le_bytes(payload[61..77].try_into().unwrap()),
+            30_000_000_000
+        );
+        assert_eq!(i128::from_le_bytes(payload[77..93].try_into().unwrap()), 1);
+        use sha2::{Digest, Sha256};
+        let checksum = Sha256::digest(&payload[..payload.len() - 32]);
+        assert_eq!(checksum.as_slice(), &payload[payload.len() - 32..]);
+        drop(sqlite);
+
+        let unsupported = dir.join("unsupported-required-version.bsi");
+        fs::copy(&linear, &unsupported).unwrap();
+        let sqlite = rusqlite::Connection::open(&unsupported).unwrap();
+        sqlite
+            .execute(
+                "UPDATE extensions SET extension_version=2 WHERE extension_name=?1",
+                ["org.boardsi.user.frequency-sweep"],
+            )
+            .unwrap();
+        drop(sqlite);
+        assert!(matches!(
+            load(&unsupported),
+            Err(NativeError::UnsupportedRequired)
+        ));
+        assert_eq!(receipt["frequency_sweep_count"], 1);
+        let loaded = load(&linear).unwrap();
+        let profile = loaded.model().frequency_sweep.as_ref().unwrap();
+        assert_eq!(profile.start_hz, Rational::integer(0));
+        assert_eq!(profile.stop_hz, Rational::integer(30_000_000_000));
+        assert_eq!(profile.point_count, 31);
+        assert!(profile.include_dc);
+        assert_eq!(loaded.model().reference_assignments, refs_before);
+        assert_eq!(loaded.model().signal_definitions, signals_before);
+        assert_eq!(loaded.model().port_configurations, ports_before);
+        assert_eq!(super::super::file_sha256(&source).unwrap(), source_digest);
+        let log_request = request("Logarithmic", "1.25", "MHz", "30", "GHz", 61, true);
+        invoke(&linear, &log, &log_request).unwrap();
+        let reopened = load(&log).unwrap();
+        let profile = reopened.model().frequency_sweep.as_ref().unwrap();
+        assert_eq!(profile.mode, FrequencySweepMode::Logarithmic);
+        assert_eq!(profile.start_hz, Rational::integer(1_250_000));
+        assert_eq!(profile.stop_hz, Rational::integer(30_000_000_000));
+        assert_eq!(profile.point_count, 61);
+        assert!(profile.include_dc);
+    }
+
+    #[test]
+    fn invalid_profile_stale_source_and_occupied_destination_fail_closed() {
+        let dir = directory();
+        let source = dir.join("source.bsi");
+        let target = dir.join("target.bsi");
+        save(&source, &super::super::f043_fixture::fixture()).unwrap();
+        let digest = super::super::file_sha256(&source).unwrap();
+        let invalid = request("Logarithmic", "0", "Hz", "30", "GHz", 31, true);
+        assert!(invoke(&source, &target, &invalid).is_err());
+        assert!(!target.exists());
+        fs::write(&target, b"keep-existing").unwrap();
+        let valid = request("Linear", "0", "Hz", "30", "GHz", 31, true);
+        assert!(invoke(&source, &target, &valid).is_err());
+        assert_eq!(fs::read(&target).unwrap(), b"keep-existing");
+        fs::remove_file(&target).unwrap();
+        let args = vec![
+            OsString::from("save-frequency-sweep"),
+            source.as_os_str().to_owned(),
+            target.as_os_str().to_owned(),
+            OsString::from("0".repeat(64)),
+            OsString::from(valid),
+        ];
+        assert_eq!(super::run(&args).unwrap_err(), "BSI_SOURCE_CHANGED");
+        assert!(!target.exists());
+        assert_eq!(super::super::file_sha256(&source).unwrap(), digest);
+    }
+
+    #[test]
+    fn clear_requires_matching_profile_identity_and_preserves_source() {
+        let dir = directory();
+        let source = dir.join("source.bsi");
+        let set = dir.join("set.bsi");
+        let cleared = dir.join("cleared.bsi");
+        save(&source, &super::super::f043_fixture::fixture()).unwrap();
+        invoke(
+            &source,
+            &set,
+            &request("Linear", "0", "Hz", "10", "GHz", 11, true),
+        )
+        .unwrap();
+        let digest = super::super::file_sha256(&set).unwrap();
+        let bad = json!({"operation":"clear","profile_id":"2"}).to_string();
+        assert!(invoke(&set, &cleared, &bad).is_err());
+        assert!(!cleared.exists());
+        let good = json!({"operation":"clear","profile_id":"1"}).to_string();
+        let result = invoke(&set, &cleared, &good).unwrap();
+        assert_eq!(result["frequency_sweep_status"], "CLEARED");
+        assert!(load(&cleared).unwrap().model().frequency_sweep.is_none());
+        assert_eq!(super::super::file_sha256(&set).unwrap(), digest);
+    }
+}

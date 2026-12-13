@@ -426,6 +426,18 @@ impl BoardModel {
                 "invalid user port configuration",
             );
         }
+        if self
+            .frequency_sweep
+            .as_ref()
+            .is_some_and(|profile| profile.validate().is_err())
+        {
+            report.add(
+                Severity::Error,
+                ModelError::InvalidFrequencySweep,
+                None,
+                "invalid user frequency sweep profile",
+            );
+        }
         let mut source_ids = BTreeSet::new();
         for source in &self.sources {
             if !source_ids.insert(&source.id) {
