@@ -1790,8 +1790,10 @@ public:
         connect(buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
         form->addRow(buttons);
         if(dialog.exec()!=QDialog::Accepted || !stillCurrent())return;
-        if(profileId->text()!="1" || revision->text().trimmed().isEmpty() ||
-           start->text().trimmed().isEmpty() || stop->text().trimmed().isEmpty()) {
+        bool profileIdOk=false;
+        const auto parsedProfileId=profileId->text().toULongLong(&profileIdOk);
+        if(!profileIdOk || parsedProfileId==0 || QString::number(parsedProfileId)!=profileId->text() ||
+           revision->text().trimmed().isEmpty() || start->text().trimmed().isEmpty() || stop->text().trimmed().isEmpty()) {
             state("FAILED / invalid Frequency Sweep input");return;
         }
         const QString sweepMode=mode->currentData().toString();
