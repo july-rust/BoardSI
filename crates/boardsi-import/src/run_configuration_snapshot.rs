@@ -1350,5 +1350,4 @@ mod tests {
         // 22. persistence_read_only
         assert_changed(fresh(), |board| board.persistence_read_only = true);
     }
-
 }
