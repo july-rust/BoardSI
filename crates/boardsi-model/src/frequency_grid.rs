@@ -338,6 +338,33 @@ mod tests {
         assert!((middle[1] - 100.0).abs() < 1e-6, "second decade point: {}", middle[1]);
     }
 
+
+    #[test]
+    fn logarithmic_grid_matches_independent_high_precision_reference_vector() {
+        // Decimal reference values generated independently at 60-digit precision:
+        // f(i)=exp(ln(1000)*i/6), i=1..5.
+        let p = profile(
+            FrequencySweepMode::Logarithmic,
+            Rational::integer(1),
+            Rational::integer(1000),
+            7,
+            false,
+        );
+        let grid = materialize_frequency_grid(&p).unwrap();
+        let reference = [
+            3.1622776601683793_f64,
+            10.0,
+            31.622776601683793,
+            100.0,
+            316.22776601683793,
+        ];
+        for (point, expected) in grid.points()[1..6].iter().zip(reference) {
+            let actual = point.to_f64_hz().unwrap();
+            assert!((actual - expected).abs() < 1.0e-6,
+                "actual={actual:.15}, expected={expected:.15}");
+        }
+    }
+
     #[test]
     fn logarithmic_dc_is_separate_from_rf_point_count() {
         let p = profile(FrequencySweepMode::Logarithmic, Rational::integer(1), Rational::integer(100), 3, true);
