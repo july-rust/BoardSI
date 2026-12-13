@@ -6,6 +6,7 @@
 use crate::{FrequencySweepConfiguration, FrequencySweepMode, ModelError, Rational};
 
 const Q32_ONE: u128 = 1_u128 << 32;
+pub const FREQUENCY_GRID_MATERIALIZATION_ALGORITHM_VERSION: u16 = 1;
 const Q32_ONE_I: i128 = 1_i128 << 32;
 /// Rounded Q32.32 representation of ln(2), fixed by algorithm version 1.
 const LN_2_Q32: i128 = 2_977_044_472;
@@ -68,9 +69,7 @@ pub fn materialize_frequency_grid(
     config.validate()?;
     let total = usize::try_from(config.point_count)
         .map_err(|_| ModelError::InvalidFrequencySweep)?
-        .checked_add(usize::from(
-            config.mode == FrequencySweepMode::Logarithmic && config.include_dc,
-        ))
+        .checked_add(if config.mode == FrequencySweepMode::Logarithmic && config.include_dc { 1 } else { 0 })
         .ok_or(ModelError::InvalidFrequencySweep)?;
     let mut points = Vec::new();
     points.try_reserve_exact(total).map_err(|_| ModelError::InvalidFrequencySweep)?;
@@ -87,7 +86,7 @@ pub fn materialize_frequency_grid(
         profile_id: config.id,
         profile_revision: config.revision.clone(),
         mode: config.mode,
-        algorithm_version: config.grid_algorithm_version,
+        algorithm_version: FREQUENCY_GRID_MATERIALIZATION_ALGORITHM_VERSION,
         rf_point_count: config.point_count,
         includes_dc: config.include_dc,
         points,
