@@ -1101,7 +1101,7 @@ class F0031NativePanel final : public QWidget {
             }
             lines<<"Snapshot SHA-256: "+digest;
             lines<<"GRID_MATERIALIZED_NOT_RUN / Solver NOT RUN";
-            if(frequencyPreviewStatus_)frequencyPreviewStatus_->setText(lines.join("\\n"));
+            if(frequencyPreviewStatus_)frequencyPreviewStatus_->setText(lines.join("\n"));
             state("COMPLETED / Frequency Grid materialized; Solver NOT RUN");
             return;
         }
