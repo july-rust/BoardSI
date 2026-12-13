@@ -579,7 +579,7 @@ mod tests {
             OsString::from("preview-B"),
         ];
         assert_eq!(super::preview(&stale).unwrap_err(), "BSI_F045_PROFILE_STALE");
-        assert_eq!(super::super::file_sha256(&source).unwrap(), receipt["source_sha256"]);
+        assert_eq!(super::super::file_sha256(&source).unwrap(), receipt["source_sha256"].as_str().unwrap());
     }
 
     #[test]
