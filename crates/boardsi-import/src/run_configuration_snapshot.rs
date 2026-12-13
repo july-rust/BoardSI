@@ -291,13 +291,19 @@ impl RunConfigurationSnapshot {
         if !self.verify() {
             return Ok(false);
         }
-        let current = Self::capture(
+        match Self::capture(
             board,
             native_document_sha256,
             port_configuration_id,
             &self.frequency_grid_snapshot,
-        )?;
-        Ok(&current == self)
+        ) {
+            Ok(current) => Ok(&current == self),
+            Err(
+                RunConfigurationSnapshotError::MissingPortConfiguration
+                | RunConfigurationSnapshotError::FrequencyGridDoesNotMatchSweep,
+            ) => Ok(false),
+            Err(error) => Err(error),
+        }
     }
 }
 
@@ -503,8 +509,8 @@ mod tests {
     use boardsi_model::{
         materialize_frequency_grid, ConnectivityNode, ContactSite, CoordinateFrame,
         FrequencySweepConfiguration, FrequencySweepMode, GeometryProvenance, ImportCapability,
-        ImportSource, Layer, LayerKind, Net, NetRole, ObjectMeta, Orientation, PhysicalPort,
-        Point, Property, QuarterTurn, Rational, ReferenceAssignment, ReferenceAssignments,
+        ImportSource, Layer, LayerKind, Net, NetRole, ObjectMeta, Orientation, PhysicalPort, Point,
+        Property, QuarterTurn, Rational, ReferenceAssignment, ReferenceAssignments,
         SignalDefinitions, SourceFile, SourceId, SourceIdentity, Trace,
         FREQUENCY_SWEEP_GRID_ALGORITHM_VERSION,
     };
@@ -844,8 +850,7 @@ mod tests {
             "A",
             30_000_000_000,
         );
-        let snapshot =
-            RunConfigurationSnapshot::capture(&board, [0x11; 32], 11, &grid).unwrap();
+        let snapshot = RunConfigurationSnapshot::capture(&board, [0x11; 32], 11, &grid).unwrap();
         assert!(snapshot.verify());
         assert_eq!(snapshot.signal_definition_id(), 1);
         assert_eq!(snapshot.frequency_grid_snapshot_schema_version(), 1);
@@ -965,6 +970,59 @@ mod tests {
         assert!(!snapshot.verify_against(&board_b, [0x11; 32], 11).unwrap());
         assert!(!snapshot.verify_against(&board_a, [0x12; 32], 11).unwrap());
         assert!(snapshot.verify_against(&board_a, [0x11; 32], 11).unwrap());
+    }
+
+
+    #[test]
+    fn port_impedance_changes_semantic_snapshot_identity() {
+        let (mut board, grid) = fixture(
+            PortConfigurationType::SingleEnded,
+            FrequencySweepMode::Linear,
+            "A",
+            "A",
+            30_000_000_000,
+        );
+        let before =
+            RunConfigurationSnapshot::capture(&board, [0x11; 32], 11, &grid).unwrap();
+        let mut port = board.port_configurations.get(11).unwrap().clone();
+        port.ports[0].zref_ohms = Rational::integer(75);
+        board.port_configurations =
+            boardsi_model::PortConfigurations::from_records(&board, [port]).unwrap();
+        let after = RunConfigurationSnapshot::capture(&board, [0x11; 32], 11, &grid).unwrap();
+        assert_ne!(before.port_configuration_digest(), after.port_configuration_digest());
+        assert_ne!(before.digest(), after.digest());
+    }
+
+    #[test]
+    fn verify_against_returns_false_for_valid_changed_frequency_sweep() {
+        let (mut board, grid) = fixture(
+            PortConfigurationType::SingleEnded,
+            FrequencySweepMode::Logarithmic,
+            "A",
+            "A",
+            30_000_000_000,
+        );
+        let snapshot =
+            RunConfigurationSnapshot::capture(&board, [0x11; 32], 11, &grid).unwrap();
+        board.frequency_sweep.as_mut().unwrap().stop_hz = Rational::integer(29_000_000_000);
+        assert!(!snapshot.verify_against(&board, [0x11; 32], 11).unwrap());
+    }
+
+    #[test]
+    fn verify_against_returns_false_when_selected_port_is_removed() {
+        let (mut board, grid) = fixture(
+            PortConfigurationType::SingleEnded,
+            FrequencySweepMode::Linear,
+            "A",
+            "A",
+            30_000_000_000,
+        );
+        let snapshot =
+            RunConfigurationSnapshot::capture(&board, [0x11; 32], 11, &grid).unwrap();
+        let mut configurations = std::mem::take(&mut board.port_configurations);
+        configurations.remove(&board, 11).unwrap();
+        board.port_configurations = configurations;
+        assert!(!snapshot.verify_against(&board, [0x11; 32], 11).unwrap());
     }
 
     #[test]
