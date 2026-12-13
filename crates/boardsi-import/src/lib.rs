@@ -216,7 +216,9 @@ pub mod d053_midspan_repair;
 pub mod digest;
 // F_045 deterministic, immutable runtime frequency-grid snapshot.
 pub mod frequency_grid_snapshot;
-// F_046 immutable, content-bound Native run-configuration identity.
+// F_047 complete, deterministic Canonical BoardModel content identity.
+pub mod board_model_digest;
+// F_046/F_047 immutable, content-bound Native run-configuration identity.
 pub mod run_configuration_snapshot;
 // D_056_03 opt-in source-scope graph qualification; never fabrication/SI proof.
 pub mod electrical_graph_qualification;
