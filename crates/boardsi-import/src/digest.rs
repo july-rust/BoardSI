@@ -169,6 +169,20 @@ mod tests {
     }
 
     #[test]
+    fn standard_multiblock_and_million_byte_vectors() {
+        let multi = b"abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq";
+        assert_eq!(
+            hex(&sha256(multi)),
+            "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1"
+        );
+        let million = vec![b'a'; 1_000_000];
+        assert_eq!(
+            hex(&sha256(&million)),
+            "cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0"
+        );
+    }
+
+    #[test]
     fn incremental_chunk_boundaries_match_one_shot() {
         let input: Vec<u8> = (0..4097).map(|value| (value % 251) as u8).collect();
         let expected = sha256(&input);
