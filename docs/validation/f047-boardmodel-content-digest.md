@@ -1,6 +1,6 @@
 # F_047 — Native .bsi Full BoardModel Content Digest Binding
 
-**Status:** IMPLEMENTATION IN PROGRESS — not qualified or merged.  
+**Status:** DEFINED-SCOPE QUALIFICATION COMPLETE — implemented, merged, and Main Push CI verified on 2026-12-14 KST.  
 **Repository:** july-rust/BoardSI  
 **Baseline:** `main@848b2546a749be2b194f749026688611fa702904`  
 **Issue:** [#731](https://github.com/july-rust/BoardSI/issues/731)  
@@ -82,7 +82,7 @@ The v2 top-level digest binds the BoardModel digest in addition to the existing 
 
 ## 6. Qualification evidence
 
-Pending exact-HEAD CI and independent review.
+The following qualification receipt was verified against GitHub and the Main numerical job logs on 2026-12-14 KST.
 
 Required evidence:
 - SHA-256 published vectors and incremental chunk-boundary equivalence.
@@ -97,7 +97,23 @@ Required evidence:
 - Exact-HEAD independent review and resolution of actionable findings.
 - Protected squash merge and exact Main Push CI.
 
-Final counts, exact HEAD/merge SHAs, review disposition and workflow links will be recorded here only after evidence is available.
+### Final receipt
+
+- Reviewed PR HEAD: `ec7117eb6d0db8b5cd269af5f66d32095a330bd6`.
+- [Codex exact-HEAD code-review summary](https://github.com/july-rust/BoardSI/pull/731#issuecomment-7670967633): completed; no findings or unresolved findings. The separate security-review request has no completed receipt in that summary.
+- [PR Numerical core](https://github.com/july-rust/BoardSI/actions/runs/49101663594) and [PR Qt runtime](https://github.com/july-rust/BoardSI/actions/runs/49101663820): success.
+- Protected squash merge [d45f84f4](https://github.com/july-rust/BoardSI/commit/d45f84f4da0692f9b0851d4cab5b90e08c8747bb), full SHA `d45f84f4da0692f9b0851d4cab5b90e08c8747bb`, completed 2026-12-13 20:34:38 KST.
+- [Main Numerical core](https://github.com/july-rust/BoardSI/actions/runs/49104518349), [Main Qt runtime](https://github.com/july-rust/BoardSI/actions/runs/49104518388), [Main documentation validation](https://github.com/july-rust/BoardSI/actions/runs/49104518326), and [Main CodeQL workflow](https://github.com/july-rust/BoardSI/actions/runs/49104517479): success. CodeQL workflow success is not a claim of zero open alerts.
+- Exact merge SHA: 12/12 Push workflows plus the dynamic CodeQL workflow succeeded; 48/48 check runs succeeded. Last Push workflow completed 2026-12-13 21:06:34 KST.
+
+| Main numerical job | Debug + release passed | Failed |
+|---|---:|---:|
+| [Linux x64](https://github.com/july-rust/BoardSI/actions/runs/49104518349/job/151050038867) | 2294 | 0 |
+| [macOS ARM64](https://github.com/july-rust/BoardSI/actions/runs/49104518349/job/151050038845) | 2294 | 0 |
+| [Windows x64](https://github.com/july-rust/BoardSI/actions/runs/49104518349/job/151050038880) | 2292 | 0 |
+| [Windows ARM64](https://github.com/july-rust/BoardSI/actions/runs/49104518349/job/151050038895) | 2292 | 0 |
+
+These counts sum test executions across debug and release, not unique test cases. Each platform's logs explicitly show successful 22-field coverage, independent BoardModel golden-vector, and unselected-geometry stale-snapshot tests in both profiles. Qt runtime also succeeded on all four platforms. Scope limitations in section 7 remain unchanged.
 
 ## 7. Explicit limitations
 
