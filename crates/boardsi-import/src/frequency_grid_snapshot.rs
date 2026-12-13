@@ -3,6 +3,7 @@
 use crate::digest::sha256;
 use boardsi_model::{FrequencyGrid, FrequencyGridPoint, FrequencySweepMode};
 
+pub const FREQUENCY_GRID_SNAPSHOT_SCHEMA_VERSION: u16 = 1;
 const DOMAIN: &[u8] = b"BoardSI/FrequencyGridSnapshot/v1\0";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
