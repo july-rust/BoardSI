@@ -598,6 +598,45 @@ mod tests {
         );
     }
 
+
+    #[test]
+    fn linear_preview_materializes_exact_rational_grid_and_preserves_source() {
+        let dir = directory();
+        let source = dir.join("linear-preview.bsi");
+        let mut board = super::super::f043_fixture::fixture();
+        board.frequency_sweep = Some(FrequencySweepConfiguration {
+            id: 8,
+            revision: "linear-preview-A".into(),
+            mode: FrequencySweepMode::Linear,
+            start_hz: Rational::integer(0),
+            stop_hz: Rational::integer(10),
+            point_count: 6,
+            include_dc: true,
+            grid_algorithm_version: FREQUENCY_SWEEP_GRID_ALGORITHM_VERSION,
+        });
+        save(&source, &board).unwrap();
+        let before = super::super::file_sha256(&source).unwrap();
+        let args = vec![
+            OsString::from("preview-frequency-grid"),
+            source.as_os_str().to_owned(),
+            OsString::from(before.clone()),
+            OsString::from("8"),
+            OsString::from("linear-preview-A"),
+        ];
+        let receipt = super::preview(&args).unwrap();
+        assert_eq!(receipt["mode"], "Linear");
+        assert_eq!(receipt["rf_point_count"], 6);
+        assert_eq!(receipt["total_point_count"], 6);
+        assert_eq!(receipt["includes_dc"], true);
+        assert_eq!(receipt["grid_status"], "GRID_MATERIALIZED_NOT_RUN");
+        let samples = receipt["samples"].as_array().unwrap();
+        assert_eq!(samples.len(), 3);
+        assert_eq!(samples[0]["canonical"], "0/1 Hz");
+        assert_eq!(samples[1]["canonical"], "6/1 Hz");
+        assert_eq!(samples[2]["canonical"], "10/1 Hz");
+        assert_eq!(super::super::file_sha256(&source).unwrap(), before);
+    }
+
     #[test]
     fn clear_requires_matching_profile_identity_and_preserves_source() {
         let dir = directory();
