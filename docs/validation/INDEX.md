@@ -24,12 +24,13 @@
 
 - [Exact downstream Z reconstruction, preview and guarded new-only Save As](f038-native-stackup-z-reflow-qualification.md) — **implemented scope qualified / original scope PARTIAL**
 
-## F_041–F_044 Native Reference, Signal, Port and Frequency Configuration · 2026-12-13 KST
+## F_041–F_045 Native Reference, Signal, Port, Frequency Configuration and Grid Snapshot · 2026-12-13 KST
 
 - [F_041 Native Reference Net Assignment](f041-native-reference-net-assignment.md) — defined scope complete; PR #719.
 - [F_042 Native Signal Definition](f042-native-signal-definition-qualification.md) — defined scope complete; PR #720. Initial Windows ARM64 failure retained; targeted retry passed.
 - [F_043 Manual Single-Ended / Differential Port Configuration](f043-native-port-configuration-qualification.md) — **DEFINED-SCOPE QUALIFIED**; PR #722, implementation HEAD `1898904`, PR CI 17/17, Worker 3/3 native platforms, actual Qt 3/3 native platforms, exact-HEAD Codex review with no major findings. Physical contact and physical SI remain unqualified.
 - [F_044 Fixed Linear/Logarithmic Frequency Sweep Configuration](f044-native-frequency-sweep-configuration.md) — **DEFINED-SCOPE QUALIFIED**; PR #723 CI 17/17, exact-HEAD Codex no major findings, Main Push 13/13, Native Model/Extension/Worker 3/3 and actual Qt 3/3 native platforms. Frequency grid materialization and Solver execution remain excluded.
+- [F_045 Deterministic Frequency Grid Materialization and Immutable Snapshot](f045-deterministic-frequency-grid.md) — **IN PROGRESS**; PR #727, Issue #726. Exact Rational Linear grid, integer-only Q24.40/Q32.32 Logarithmic grid, schema-versioned SHA-256 snapshot, read-only Native preview and asynchronous Qt preview. Three-platform exact-HEAD qualification and independent review pending.
 
 ## F_003 Native BSI Writer/Reader · 2026-11-15 KST
 
