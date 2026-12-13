@@ -1,8 +1,8 @@
 //! Deterministic materialization of F044 frequency-sweep profiles.
 //!
 //! Linear samples remain exact Canonical Rational Hz values. Logarithmic
-//! samples use a platform-independent integer-only Q32.32 output with Q24.40 internal logarithmic arithmetic; no
-//! platform libm transcendental function participates in grid generation.
+//! samples use deterministic Q32.32 output with Q24.40 internal logarithmic
+//! arithmetic. No platform libm transcendental function participates in grid generation.
 use crate::{FrequencySweepConfiguration, FrequencySweepMode, ModelError, Rational};
 
 const Q32_ONE: u128 = 1_u128 << 32;
@@ -53,15 +53,33 @@ pub struct FrequencyGrid {
 }
 
 impl FrequencyGrid {
-    pub fn profile_id(&self) -> u64 { self.profile_id }
-    pub fn profile_revision(&self) -> &str { &self.profile_revision }
-    pub fn mode(&self) -> FrequencySweepMode { self.mode }
-    pub fn configuration_version(&self) -> u16 { self.configuration_version }
-    pub fn algorithm_version(&self) -> u16 { self.algorithm_version }
-    pub fn rf_point_count(&self) -> u32 { self.rf_point_count }
-    pub fn includes_dc(&self) -> bool { self.includes_dc }
-    pub fn total_point_count(&self) -> usize { self.points.len() }
-    pub fn points(&self) -> &[FrequencyGridPoint] { &self.points }
+    pub fn profile_id(&self) -> u64 {
+        self.profile_id
+    }
+    pub fn profile_revision(&self) -> &str {
+        &self.profile_revision
+    }
+    pub fn mode(&self) -> FrequencySweepMode {
+        self.mode
+    }
+    pub fn configuration_version(&self) -> u16 {
+        self.configuration_version
+    }
+    pub fn algorithm_version(&self) -> u16 {
+        self.algorithm_version
+    }
+    pub fn rf_point_count(&self) -> u32 {
+        self.rf_point_count
+    }
+    pub fn includes_dc(&self) -> bool {
+        self.includes_dc
+    }
+    pub fn total_point_count(&self) -> usize {
+        self.points.len()
+    }
+    pub fn points(&self) -> &[FrequencyGridPoint] {
+        &self.points
+    }
 }
 
 /// Materialize the validated F044 profile without changing its persisted source.
@@ -72,10 +90,18 @@ pub fn materialize_frequency_grid(
     config.validate()?;
     let total = usize::try_from(config.point_count)
         .map_err(|_| ModelError::InvalidFrequencySweep)?
-        .checked_add(if config.mode == FrequencySweepMode::Logarithmic && config.include_dc { 1 } else { 0 })
+        .checked_add(
+            if config.mode == FrequencySweepMode::Logarithmic && config.include_dc {
+                1
+            } else {
+                0
+            },
+        )
         .ok_or(ModelError::InvalidFrequencySweep)?;
     let mut points = Vec::new();
-    points.try_reserve_exact(total).map_err(|_| ModelError::InvalidFrequencySweep)?;
+    points
+        .try_reserve_exact(total)
+        .map_err(|_| ModelError::InvalidFrequencySweep)?;
 
     match config.mode {
         FrequencySweepMode::Linear => materialize_linear(config, &mut points)?,
@@ -104,7 +130,8 @@ fn materialize_linear(
     let intervals = i128::from(config.point_count - 1);
     let span = config.start_hz.checked_neg()?.checked_add(config.stop_hz)?;
     // F044 validation already proves this exact step is representable.
-    let step_denominator = span.denominator()
+    let step_denominator = span
+        .denominator()
         .checked_mul(intervals)
         .ok_or(ModelError::CoordinateOverflow)?;
     let step = Rational::new(span.numerator(), step_denominator)?;
@@ -137,7 +164,9 @@ fn materialize_logarithmic(
 
     let ln_start = ln_rational_q40(config.start_hz)?;
     let ln_stop = ln_rational_q40(config.stop_hz)?;
-    let delta = ln_stop.checked_sub(ln_start).ok_or(ModelError::CoordinateOverflow)?;
+    let delta = ln_stop
+        .checked_sub(ln_start)
+        .ok_or(ModelError::CoordinateOverflow)?;
     if delta <= 0 {
         return Err(ModelError::PrecisionLoss);
     }
@@ -149,9 +178,12 @@ fn materialize_logarithmic(
         } else if index + 1 == config.point_count {
             stop_q
         } else {
-            let fraction = delta.checked_mul(i128::from(index))
-                .ok_or(ModelError::CoordinateOverflow)? / intervals;
-            let ln_value = ln_start.checked_add(fraction)
+            let fraction = delta
+                .checked_mul(i128::from(index))
+                .ok_or(ModelError::CoordinateOverflow)?
+                / intervals;
+            let ln_value = ln_start
+                .checked_add(fraction)
                 .ok_or(ModelError::CoordinateOverflow)?;
             exp_q32(ln_value)?
         };
@@ -164,7 +196,11 @@ fn materialize_logarithmic(
         previous = value;
         points.push(if index == 0 || index + 1 == config.point_count {
             // Preserve configured endpoints exactly, not merely as Q32.32 approximations.
-            FrequencyGridPoint::ExactHz(if index == 0 { config.start_hz } else { config.stop_hz })
+            FrequencyGridPoint::ExactHz(if index == 0 {
+                config.start_hz
+            } else {
+                config.stop_hz
+            })
         } else {
             FrequencyGridPoint::LogarithmicHzQ32(value)
         });
@@ -188,7 +224,9 @@ fn rational_to_q32(value: Rational) -> Result<u128, ModelError> {
     let mut result = whole << 32;
     for bit in (0..32).rev() {
         // remainder < denominator <= i128::MAX, so doubling fits u128.
-        remainder = remainder.checked_mul(2).ok_or(ModelError::CoordinateOverflow)?;
+        remainder = remainder
+            .checked_mul(2)
+            .ok_or(ModelError::CoordinateOverflow)?;
         if remainder >= denominator {
             remainder -= denominator;
             result |= 1_u128 << bit;
@@ -203,7 +241,7 @@ fn rational_to_q32(value: Rational) -> Result<u128, ModelError> {
 
 fn q40_mul(a: u128, b: u128) -> Result<u128, ModelError> {
     a.checked_mul(b)
-        .map(|product| product >> 32)
+        .map(|product| product >> 40)
         .ok_or(ModelError::CoordinateOverflow)
 }
 
@@ -217,14 +255,17 @@ fn ln_u128_q40(value: u128) -> Result<i128, ModelError> {
     let mantissa = if exponent >= 40 {
         value >> (exponent - 40)
     } else {
-        value.checked_shl((40 - exponent) as u32)
+        value
+            .checked_shl((40 - exponent) as u32)
             .ok_or(ModelError::CoordinateOverflow)?
     };
     let mantissa = i128::try_from(mantissa).map_err(|_| ModelError::CoordinateOverflow)?;
     let one = Q40_ONE_I;
-    let numerator = (mantissa - one).checked_mul(one)
+    let numerator = (mantissa - one)
+        .checked_mul(one)
         .ok_or(ModelError::CoordinateOverflow)?;
-    let denominator = mantissa.checked_add(one)
+    let denominator = mantissa
+        .checked_add(one)
         .ok_or(ModelError::CoordinateOverflow)?;
     let z = numerator / denominator;
     let z_u = u128::try_from(z).map_err(|_| ModelError::PrecisionLoss)?;
@@ -233,7 +274,8 @@ fn ln_u128_q40(value: u128) -> Result<i128, ModelError> {
     let mut sum = z;
     for odd in (3_i128..=39).step_by(2) {
         power = q40_mul(power, z2)?;
-        sum = sum.checked_add(i128::try_from(power).map_err(|_| ModelError::CoordinateOverflow)? / odd)
+        sum = sum
+            .checked_add(i128::try_from(power).map_err(|_| ModelError::CoordinateOverflow)? / odd)
             .ok_or(ModelError::CoordinateOverflow)?;
     }
     sum.checked_mul(2)
@@ -245,8 +287,10 @@ fn ln_rational_q40(value: Rational) -> Result<i128, ModelError> {
     if !value.positive() {
         return Err(ModelError::InvalidFrequencySweep);
     }
-    let numerator = u128::try_from(value.numerator()).map_err(|_| ModelError::InvalidFrequencySweep)?;
-    let denominator = u128::try_from(value.denominator()).map_err(|_| ModelError::InvalidFrequencySweep)?;
+    let numerator =
+        u128::try_from(value.numerator()).map_err(|_| ModelError::InvalidFrequencySweep)?;
+    let denominator =
+        u128::try_from(value.denominator()).map_err(|_| ModelError::InvalidFrequencySweep)?;
     ln_u128_q40(numerator)?
         .checked_sub(ln_u128_q40(denominator)?)
         .ok_or(ModelError::CoordinateOverflow)
@@ -261,7 +305,9 @@ fn exp_q32(value: i128) -> Result<u128, ModelError> {
     let mut sum = Q40_ONE;
     for divisor in 1_u128..=32 {
         term = q40_mul(term, remainder)? / divisor;
-        sum = sum.checked_add(term).ok_or(ModelError::CoordinateOverflow)?;
+        sum = sum
+            .checked_add(term)
+            .ok_or(ModelError::CoordinateOverflow)?;
     }
     // Convert the Q24.40 Taylor result to Q32.32 only after range reduction.
     if exponent >= 0 {
@@ -278,7 +324,11 @@ fn exp_q32(value: i128) -> Result<u128, ModelError> {
             return Err(ModelError::PrecisionLoss);
         }
         let result = sum >> total_shift;
-        if result == 0 { Err(ModelError::PrecisionLoss) } else { Ok(result) }
+        if result == 0 {
+            Err(ModelError::PrecisionLoss)
+        } else {
+            Ok(result)
+        }
     }
 }
 
@@ -286,7 +336,13 @@ fn exp_q32(value: i128) -> Result<u128, ModelError> {
 mod tests {
     use super::*;
 
-    fn profile(mode: FrequencySweepMode, start: Rational, stop: Rational, count: u32, dc: bool) -> FrequencySweepConfiguration {
+    fn profile(
+        mode: FrequencySweepMode,
+        start: Rational,
+        stop: Rational,
+        count: u32,
+        dc: bool,
+    ) -> FrequencySweepConfiguration {
         FrequencySweepConfiguration {
             id: 17,
             revision: "rev-A".into(),
@@ -301,11 +357,20 @@ mod tests {
 
     #[test]
     fn linear_grid_is_exact_and_endpoint_inclusive() {
-        let p = profile(FrequencySweepMode::Linear, Rational::integer(0), Rational::integer(10), 6, true);
+        let p = profile(
+            FrequencySweepMode::Linear,
+            Rational::integer(0),
+            Rational::integer(10),
+            6,
+            true,
+        );
         let grid = materialize_frequency_grid(&p).unwrap();
         let expected = [0, 2, 4, 6, 8, 10];
         for (point, expected) in grid.points().iter().zip(expected) {
-            assert_eq!(*point, FrequencyGridPoint::ExactHz(Rational::integer(expected)));
+            assert_eq!(
+                *point,
+                FrequencyGridPoint::ExactHz(Rational::integer(expected))
+            );
         }
         assert_eq!(grid.total_point_count(), 6);
     }
@@ -333,15 +398,37 @@ mod tests {
 
     #[test]
     fn logarithmic_grid_matches_decade_reference_and_preserves_endpoints() {
-        let p = profile(FrequencySweepMode::Logarithmic, Rational::integer(1), Rational::integer(1000), 4, false);
+        let p = profile(
+            FrequencySweepMode::Logarithmic,
+            Rational::integer(1),
+            Rational::integer(1000),
+            4,
+            false,
+        );
         let grid = materialize_frequency_grid(&p).unwrap();
-        assert_eq!(grid.points()[0], FrequencyGridPoint::ExactHz(Rational::integer(1)));
-        assert_eq!(grid.points()[3], FrequencyGridPoint::ExactHz(Rational::integer(1000)));
-        let middle: Vec<f64> = grid.points()[1..3].iter().map(|point| point.to_f64_hz().unwrap()).collect();
-        assert!((middle[0] - 10.0).abs() < 1e-7, "first decade point: {}", middle[0]);
-        assert!((middle[1] - 100.0).abs() < 1e-6, "second decade point: {}", middle[1]);
+        assert_eq!(
+            grid.points()[0],
+            FrequencyGridPoint::ExactHz(Rational::integer(1))
+        );
+        assert_eq!(
+            grid.points()[3],
+            FrequencyGridPoint::ExactHz(Rational::integer(1000))
+        );
+        let middle: Vec<f64> = grid.points()[1..3]
+            .iter()
+            .map(|point| point.to_f64_hz().unwrap())
+            .collect();
+        assert!(
+            (middle[0] - 10.0).abs() < 1e-7,
+            "first decade point: {}",
+            middle[0]
+        );
+        assert!(
+            (middle[1] - 100.0).abs() < 1e-6,
+            "second decade point: {}",
+            middle[1]
+        );
     }
-
 
     #[test]
     fn logarithmic_grid_matches_independent_high_precision_reference_vector() {
@@ -364,38 +451,77 @@ mod tests {
         ];
         for (point, expected) in grid.points()[1..6].iter().zip(reference) {
             let actual = point.to_f64_hz().unwrap();
-            assert!((actual - expected).abs() < 1.0e-6,
-                "actual={actual:.15}, expected={expected:.15}");
+            assert!(
+                (actual - expected).abs() < 1.0e-6,
+                "actual={actual:.15}, expected={expected:.15}"
+            );
         }
     }
 
     #[test]
     fn logarithmic_dc_is_separate_from_rf_point_count() {
-        let p = profile(FrequencySweepMode::Logarithmic, Rational::integer(1), Rational::integer(100), 3, true);
+        let p = profile(
+            FrequencySweepMode::Logarithmic,
+            Rational::integer(1),
+            Rational::integer(100),
+            3,
+            true,
+        );
         let grid = materialize_frequency_grid(&p).unwrap();
         assert_eq!(grid.rf_point_count(), 3);
         assert_eq!(grid.total_point_count(), 4);
-        assert_eq!(grid.points()[0], FrequencyGridPoint::ExactHz(Rational::integer(0)));
+        assert_eq!(
+            grid.points()[0],
+            FrequencyGridPoint::ExactHz(Rational::integer(0))
+        );
     }
 
     #[test]
     fn logarithmic_grid_is_strictly_increasing_and_fails_on_precision_collapse() {
-        let p = profile(FrequencySweepMode::Logarithmic, Rational::integer(1), Rational::integer(1_000_000), 100_000, false);
+        let p = profile(
+            FrequencySweepMode::Logarithmic,
+            Rational::integer(1),
+            Rational::integer(1_000_000),
+            100_000,
+            false,
+        );
         let grid = materialize_frequency_grid(&p).unwrap();
         assert_eq!(grid.total_point_count(), 100_000);
-        let q: Vec<u128> = grid.points().iter().map(|point| match point {
-            FrequencyGridPoint::ExactHz(value) => rational_to_q32(*value).unwrap(),
-            FrequencyGridPoint::LogarithmicHzQ32(value) => *value,
-        }).collect();
+        let q: Vec<u128> = grid
+            .points()
+            .iter()
+            .map(|point| match point {
+                FrequencyGridPoint::ExactHz(value) => rational_to_q32(*value).unwrap(),
+                FrequencyGridPoint::LogarithmicHzQ32(value) => *value,
+            })
+            .collect();
         assert!(q.windows(2).all(|pair| pair[0] < pair[1]));
 
-        let collapsed = profile(FrequencySweepMode::Logarithmic, Rational::integer(1), Rational::new(1_000_000_001, 1_000_000_000).unwrap(), 100_000, false);
-        assert_eq!(materialize_frequency_grid(&collapsed), Err(ModelError::PrecisionLoss));
+        let collapsed = profile(
+            FrequencySweepMode::Logarithmic,
+            Rational::integer(1),
+            Rational::new(1_000_000_001, 1_000_000_000).unwrap(),
+            100_000,
+            false,
+        );
+        assert_eq!(
+            materialize_frequency_grid(&collapsed),
+            Err(ModelError::PrecisionLoss)
+        );
     }
 
     #[test]
     fn identical_profile_materializes_identical_grid() {
-        let p = profile(FrequencySweepMode::Logarithmic, Rational::integer(1_000_000), Rational::integer(30_000_000_000), 101, true);
-        assert_eq!(materialize_frequency_grid(&p).unwrap(), materialize_frequency_grid(&p).unwrap());
+        let p = profile(
+            FrequencySweepMode::Logarithmic,
+            Rational::integer(1_000_000),
+            Rational::integer(30_000_000_000),
+            101,
+            true,
+        );
+        assert_eq!(
+            materialize_frequency_grid(&p).unwrap(),
+            materialize_frequency_grid(&p).unwrap()
+        );
     }
 }
