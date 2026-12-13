@@ -125,6 +125,78 @@ fn parse_profile(request: &Value) -> Result<FrequencySweepConfiguration, String>
     Ok(profile)
 }
 
+
+/// Read-only F045 materialization. Source identity and profile identity are
+/// checked before and after work; no Native write or derived extension occurs.
+pub(super) fn preview(args: &[OsString]) -> Result<Value, String> {
+    let source = arg_path(args, 1)?;
+    let digest = arg_text(args, 2)?;
+    let expected_id = arg_text(args, 3)?;
+    let expected_revision = arg_text(args, 4)?;
+    if digest.len() != 64 || !digest.bytes().all(|b| b.is_ascii_hexdigit())
+        || expected_id.is_empty() || expected_revision.is_empty()
+    {
+        return Err(fail("BSI_F045_REQUEST"));
+    }
+    let digest = digest.to_ascii_lowercase();
+    if file_sha256(&source)? != digest {
+        return Err(fail("BSI_SOURCE_CHANGED"));
+    }
+    let loaded = load(&source).map_err(native_error)?;
+    if file_sha256(&source)? != digest {
+        return Err(fail("BSI_SOURCE_CHANGED"));
+    }
+    let profile = loaded.model().frequency_sweep.as_ref()
+        .ok_or_else(|| fail("BSI_F045_PROFILE_MISSING"))?;
+    if profile.id.to_string() != expected_id || profile.revision != expected_revision {
+        return Err(fail("BSI_F045_PROFILE_STALE"));
+    }
+    let grid = boardsi_model::materialize_frequency_grid(profile)
+        .map_err(|_| fail("BSI_F045_GRID_INVALID"))?;
+    let snapshot = boardsi_import::frequency_grid_snapshot::FrequencyGridSnapshot::capture(grid);
+    if !snapshot.verify() {
+        return Err(fail("BSI_F045_SNAPSHOT_INTEGRITY"));
+    }
+    if file_sha256(&source)? != digest {
+        return Err(fail("BSI_SOURCE_CHANGED"));
+    }
+    let grid = snapshot.grid();
+    let indexes = [0usize, grid.total_point_count() / 2, grid.total_point_count() - 1];
+    let mut samples = Vec::new();
+    for index in indexes {
+        if samples.iter().any(|row: &Value| row["index"].as_u64() == Some(index as u64)) {
+            continue;
+        }
+        let point = grid.points()[index];
+        let canonical = match point {
+            boardsi_model::FrequencyGridPoint::ExactHz(value) =>
+                format!("{}/{} Hz", value.numerator(), value.denominator()),
+            boardsi_model::FrequencyGridPoint::LogarithmicHzQ32(value) =>
+                format!("Q32.32:{value}"),
+        };
+        let hz = point.to_f64_hz().map_err(|_| fail("BSI_F045_PRECISION"))?;
+        samples.push(json!({"index":index,"canonical":canonical,"frequency_hz":hz}));
+    }
+    Ok(json!({
+        "protocol":"BSI_NATIVE_FILE_V1",
+        "action":"preview-frequency-grid",
+        "source_sha256":digest,
+        "profile_id":grid.profile_id().to_string(),
+        "profile_revision":grid.profile_revision(),
+        "mode":format!("{:?}",grid.mode()),
+        "configuration_version":grid.configuration_version(),
+        "algorithm_version":grid.algorithm_version(),
+        "rf_point_count":grid.rf_point_count(),
+        "total_point_count":grid.total_point_count(),
+        "includes_dc":grid.includes_dc(),
+        "snapshot_sha256":snapshot.digest_hex(),
+        "samples":samples,
+        "grid_status":"GRID_MATERIALIZED_NOT_RUN",
+        "solver_readiness":"NOT_RUN",
+        "physical_si":"NOT_RUN"
+    }))
+}
+
 pub(super) fn run(args: &[OsString]) -> Result<Value, String> {
     let source = arg_path(args, 1)?;
     let target = arg_path(args, 2)?;
