@@ -389,7 +389,10 @@ mod tests {
         assert_eq!(&payload[28..29], b"A");
         assert_eq!(i128::from_le_bytes(payload[29..45].try_into().unwrap()), 0);
         assert_eq!(i128::from_le_bytes(payload[45..61].try_into().unwrap()), 1);
-        assert_eq!(i128::from_le_bytes(payload[61..77].try_into().unwrap()), 30_000_000_000);
+        assert_eq!(
+            i128::from_le_bytes(payload[61..77].try_into().unwrap()),
+            30_000_000_000
+        );
         assert_eq!(i128::from_le_bytes(payload[77..93].try_into().unwrap()), 1);
         use sha2::{Digest, Sha256};
         let checksum = Sha256::digest(&payload[..payload.len() - 32]);
@@ -406,7 +409,10 @@ mod tests {
             )
             .unwrap();
         drop(sqlite);
-        assert!(matches!(load(&unsupported), Err(NativeError::UnsupportedRequired)));
+        assert!(matches!(
+            load(&unsupported),
+            Err(NativeError::UnsupportedRequired)
+        ));
         assert_eq!(receipt["frequency_sweep_count"], 1);
         let loaded = load(&linear).unwrap();
         let profile = loaded.model().frequency_sweep.as_ref().unwrap();
