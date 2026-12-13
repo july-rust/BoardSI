@@ -1070,16 +1070,17 @@ class F0031NativePanel final : public QWidget {
                     .arg(row.value("frequency_hz").toDouble(),0,'g',15);
             }
             summary_->setPlainText(
-                "FREQUENCY GRID / IMMUTABLE SNAPSHOT\\n"
-                "Profile: "+expectedFrequencyId_+" / "+expectedFrequencyRevision_+"\\n"+
-                "Mode: "+expectedFrequencyMode_+"\\n"+
-                QString("RF points: %1 / total points: %2\\n")
+                "FREQUENCY GRID / IMMUTABLE SNAPSHOT\n"
+                "Profile: "+expectedFrequencyId_+" / "+expectedFrequencyRevision_+"\n"+
+                "Mode: "+expectedFrequencyMode_+"\n"+
+                QString("RF points: %1 / total points: %2\n")
                     .arg(expectedFrequencyPointCount_).arg(total)+
-                QString("DC included: %1\\n")
+                QString("DC included: %1\n")
                     .arg(expectedFrequencyPreviewRow_.value("include_dc").toBool()?"YES":"NO")+
-                "Algorithm: Q32.32 deterministic materialization v1\\n"+
-                "Snapshot SHA-256: "+receipt.value("snapshot_sha256").toString()+"\\n"+
-                "Representative samples:\\n"+sampleText.join("\\n")+"\\n\\n"+
+                "Algorithm: "+(expectedFrequencyMode_=="Linear"?"Exact Rational":"Q32.32 deterministic")+
+                " materialization v1\n"+
+                "Snapshot SHA-256: "+receipt.value("snapshot_sha256").toString()+"\n"+
+                "Representative samples:\n"+sampleText.join("\n")+"\n\n"+
                 "Grid materialized; Solver NOT_RUN; physical SI NOT_RUN.");
             state("COMPLETED / Frequency Grid Preview (NOT_RUN)");
             return;
