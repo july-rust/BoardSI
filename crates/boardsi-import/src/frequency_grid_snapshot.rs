@@ -1,7 +1,7 @@
 //! Immutable content-bound capture of a materialized F044 frequency grid.
 //! This is a runtime-derived snapshot; it is not persisted as a Native extension.
-use boardsi_model::{FrequencyGrid, FrequencyGridPoint, FrequencySweepMode};
 use crate::digest::sha256;
+use boardsi_model::{FrequencyGrid, FrequencyGridPoint, FrequencySweepMode};
 
 const DOMAIN: &[u8] = b"BoardSI/FrequencyGridSnapshot/v1\0";
 
@@ -18,8 +18,12 @@ impl FrequencyGridSnapshot {
         Self { grid, digest }
     }
 
-    pub fn grid(&self) -> &FrequencyGrid { &self.grid }
-    pub fn digest(&self) -> [u8; 32] { self.digest }
+    pub fn grid(&self) -> &FrequencyGrid {
+        &self.grid
+    }
+    pub fn digest(&self) -> [u8; 32] {
+        self.digest
+    }
     pub fn digest_hex(&self) -> String {
         const HEX: &[u8; 16] = b"0123456789abcdef";
         let mut out = String::with_capacity(64);
