@@ -498,7 +498,8 @@ class F0031NativePanel final : public QWidget {
             artworkLayer_->setEnabled(false);artworkFit_->setEnabled(false);
         }
         state_->setText(value);
-        if(frequencyPreviewStatus_ && operation_=="preview-frequency-grid" && value.startsWith("FAILED"))
+        if(frequencyPreviewStatus_ && operation_=="preview-frequency-grid" &&
+           (value.startsWith("FAILED") || value.startsWith("CANCELLED")))
             frequencyPreviewStatus_->setText("Frequency Grid preview failed: "+value);
         if(materialEdit_)materialEdit_->setEnabled(!running_ && !readOnly_ && !loaded_.isEmpty());
         if(thicknessEdit_)thicknessEdit_->setEnabled(!running_ && !readOnly_ && !loaded_.isEmpty());
@@ -1059,6 +1060,8 @@ class F0031NativePanel final : public QWidget {
                receipt.value("frequency_grid_status")!="GRID_MATERIALIZED_NOT_RUN" ||
                (mode!="Linear" && mode!="Logarithmic") ||
                rfCount<2 || rfCount>100000 || totalCount!=expectedTotal ||
+               !receipt.value("frequency_grid_include_dc").isBool() ||
+               !receipt.value("frequency_grid_dc_is_separate").isBool() ||
                separateDc!=(mode=="Logarithmic" && includeDc) ||
                receipt.value("frequency_grid_profile_id").toString().isEmpty() ||
                receipt.value("frequency_grid_revision").toString().isEmpty() ||
@@ -1068,8 +1071,8 @@ class F0031NativePanel final : public QWidget {
                receipt.value("frequency_grid_profile_algorithm_version").toInt(-1)!=1 ||
                receipt.value("frequency_grid_materialization_algorithm_version").toInt(-1)!=1 ||
                !QRegularExpression("^[0-9a-f]{64}$").match(digest).hasMatch() ||
-               samples.isEmpty() || samples.size()>5 ||
-               receipt.value("solver_ready")!=false ||
+               samples.size()<2 || samples.size()>5 ||
+               !receipt.value("solver_ready").isBool() || receipt.value("solver_ready").toBool() ||
                receipt.value("physical_si")!="NOT_RUN" ||
                !receipt.value("read_only").toBool()) {
                 state("FAILED / Frequency Grid preview receipt mismatch");
@@ -1082,13 +1085,18 @@ class F0031NativePanel final : public QWidget {
             lines<<"First RF: "+receipt.value("frequency_grid_first_rf_hz").toString()+" Hz";
             lines<<"Middle RF: "+receipt.value("frequency_grid_middle_rf_hz").toString()+" Hz";
             lines<<"Last RF: "+receipt.value("frequency_grid_last_rf_hz").toString()+" Hz";
+            int previousSampleIndex=-1;
             for(const auto &sample:samples) {
                 const auto row=sample.toObject();
-                if(!row.value("index").isDouble() || row.value("frequency_hz").toString().isEmpty()) {
+                const int sampleIndex=row.value("index").toInt(-1);
+                if(!row.value("index").isDouble() || sampleIndex<=previousSampleIndex ||
+                   sampleIndex<0 || sampleIndex>=totalCount ||
+                   row.value("frequency_hz").toString().isEmpty()) {
                     state("FAILED / invalid Frequency Grid sample receipt");
                     return;
                 }
-                lines<<QString("Sample %1: %2 Hz").arg(row.value("index").toInt())
+                previousSampleIndex=sampleIndex;
+                lines<<QString("Sample %1: %2 Hz").arg(sampleIndex)
                     .arg(row.value("frequency_hz").toString());
             }
             lines<<"Snapshot SHA-256: "+digest;

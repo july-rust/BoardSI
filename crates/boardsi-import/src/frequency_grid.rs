@@ -61,11 +61,9 @@ impl FrequencyGridPoint {
             Self::ExactRational(value) if value.denominator() == 1 => {
                 Ok(value.numerator().to_string())
             }
-            Self::ExactRational(value) => Ok(format!(
-                "{}/{}",
-                value.numerator(),
-                value.denominator()
-            )),
+            Self::ExactRational(value) => {
+                Ok(format!("{}/{}", value.numerator(), value.denominator()))
+            }
             Self::Binary64 { bits } => {
                 let value = f64::from_bits(bits);
                 if value.is_finite() && value > 0.0 {
@@ -88,9 +86,7 @@ pub struct FrequencyGridSnapshot {
 }
 
 impl FrequencyGridSnapshot {
-    pub fn build(
-        profile: &FrequencySweepConfiguration,
-    ) -> Result<Self, FrequencyGridError> {
+    pub fn build(profile: &FrequencySweepConfiguration) -> Result<Self, FrequencyGridError> {
         profile
             .validate()
             .map_err(|_| FrequencyGridError::InvalidProfile)?;
@@ -106,10 +102,7 @@ impl FrequencyGridSnapshot {
         // F044 Logarithmic DC is a separate zero-Hz point and is deliberately
         // excluded from the configured positive RF Point Count.
         if profile.mode == FrequencySweepMode::Logarithmic && profile.include_dc {
-            points.insert(
-                0,
-                FrequencyGridPoint::ExactRational(Rational::integer(0)),
-            );
+            points.insert(0, FrequencyGridPoint::ExactRational(Rational::integer(0)));
         }
 
         validate_monotonic(&points)?;
@@ -176,9 +169,7 @@ fn linear_points(
             profile.stop_hz
         } else {
             let fraction = Rational::new(i128::from(index), intervals)?;
-            profile
-                .start_hz
-                .checked_add(span.checked_mul(fraction)?)?
+            profile.start_hz.checked_add(span.checked_mul(fraction)?)?
         };
         points.push(FrequencyGridPoint::ExactRational(value));
     }
@@ -434,8 +425,14 @@ mod tests {
         let grid = FrequencyGridSnapshot::build(&value).unwrap();
         assert_eq!(grid.rf_point_count(), 31);
         assert_eq!(grid.sample_count(), 31);
-        assert_eq!(grid.points()[0], FrequencyGridPoint::ExactRational(Rational::integer(0)));
-        assert_eq!(grid.points()[30], FrequencyGridPoint::ExactRational(Rational::integer(30_000_000_000)));
+        assert_eq!(
+            grid.points()[0],
+            FrequencyGridPoint::ExactRational(Rational::integer(0))
+        );
+        assert_eq!(
+            grid.points()[30],
+            FrequencyGridPoint::ExactRational(Rational::integer(30_000_000_000))
+        );
     }
 
     #[test]
@@ -450,9 +447,18 @@ mod tests {
         let grid = FrequencyGridSnapshot::build(&value).unwrap();
         assert_eq!(grid.rf_point_count(), 4);
         assert_eq!(grid.sample_count(), 5);
-        assert_eq!(grid.points()[0], FrequencyGridPoint::ExactRational(Rational::integer(0)));
-        assert_eq!(grid.points()[1], FrequencyGridPoint::ExactRational(Rational::integer(1_000_000)));
-        assert_eq!(grid.points()[4], FrequencyGridPoint::ExactRational(Rational::integer(1_000_000_000)));
+        assert_eq!(
+            grid.points()[0],
+            FrequencyGridPoint::ExactRational(Rational::integer(0))
+        );
+        assert_eq!(
+            grid.points()[1],
+            FrequencyGridPoint::ExactRational(Rational::integer(1_000_000))
+        );
+        assert_eq!(
+            grid.points()[4],
+            FrequencyGridPoint::ExactRational(Rational::integer(1_000_000_000))
+        );
         assert!((grid.point_hz(2).unwrap() - 10_000_000.0).abs() < 1e-6);
         assert!((grid.point_hz(3).unwrap() - 100_000_000.0).abs() < 1e-5);
     }
@@ -502,7 +508,10 @@ mod tests {
         for (index, reference) in references {
             let actual = grid.point_hz(index).unwrap();
             let relative_error = (actual - reference).abs() / reference;
-            assert!(relative_error < 5e-15, "index={index}, relative_error={relative_error:e}");
+            assert!(
+                relative_error < 5e-15,
+                "index={index}, relative_error={relative_error:e}"
+            );
         }
     }
 
@@ -532,8 +541,16 @@ mod tests {
         );
         let grid = FrequencyGridSnapshot::build(&value).unwrap();
         assert_eq!(grid.sample_count(), 100_000);
-        assert_eq!(grid.points().first(), Some(&FrequencyGridPoint::ExactRational(Rational::integer(0))));
-        assert_eq!(grid.points().last(), Some(&FrequencyGridPoint::ExactRational(Rational::integer(30_000_000_000))));
+        assert_eq!(
+            grid.points().first(),
+            Some(&FrequencyGridPoint::ExactRational(Rational::integer(0)))
+        );
+        assert_eq!(
+            grid.points().last(),
+            Some(&FrequencyGridPoint::ExactRational(Rational::integer(
+                30_000_000_000
+            )))
+        );
     }
 
     #[test]

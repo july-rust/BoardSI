@@ -45,8 +45,8 @@ pub(super) fn run(args: &[OsString]) -> Result<Value, String> {
         return Err(fail("BSI_SOURCE_CHANGED"));
     }
 
-    let separate_dc = profile.mode == boardsi_model::FrequencySweepMode::Logarithmic
-        && profile.include_dc;
+    let separate_dc =
+        profile.mode == boardsi_model::FrequencySweepMode::Logarithmic && profile.include_dc;
     let rf_offset = if separate_dc { 1usize } else { 0usize };
     let first_rf_index = rf_offset;
     let middle_rf_index = rf_offset + (profile.point_count as usize - 1) / 2;
@@ -199,7 +199,10 @@ mod tests {
         assert_eq!(first["frequency_grid_rf_count"], 61);
         assert_eq!(first["frequency_grid_total_count"], 62);
         assert_eq!(first["frequency_grid_dc_is_separate"], true);
-        assert_eq!(first["frequency_grid_sha256"], second["frequency_grid_sha256"]);
+        assert_eq!(
+            first["frequency_grid_sha256"],
+            second["frequency_grid_sha256"]
+        );
         assert_eq!(first["frequency_grid_samples"].as_array().unwrap().len(), 5);
         assert_eq!(super::super::file_sha256(&path).unwrap(), before);
         fs::remove_file(path).unwrap();
