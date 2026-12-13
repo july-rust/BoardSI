@@ -10,7 +10,7 @@ const Q56_ONE: u128 = 1_u128 << 56;
 const Q56_ONE_I: i128 = 1_i128 << 56;
 pub const FREQUENCY_GRID_MATERIALIZATION_ALGORITHM_VERSION: u16 = 1;
 /// Rounded Q8.56 representation of ln(2), fixed by algorithm version 1.
-const LN_2_Q56: i128 = 49_946_518_145_322_872;
+const LN_2_Q56: i128 = 49_946_518_145_322_874;
 
 /// A frequency point retains its canonical representation.
 /// Linear and DC values are exact Rational Hz; logarithmic RF points are
@@ -354,6 +354,11 @@ mod tests {
             include_dc: dc,
             grid_algorithm_version: crate::FREQUENCY_SWEEP_GRID_ALGORITHM_VERSION,
         }
+    }
+
+    #[test]
+    fn ln2_q8_56_constant_is_correctly_rounded() {
+        assert_eq!(LN_2_Q56, 49_946_518_145_322_874);
     }
 
     #[test]
