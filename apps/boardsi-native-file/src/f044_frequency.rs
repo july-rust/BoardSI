@@ -534,6 +534,54 @@ mod tests {
         assert_eq!(super::super::file_sha256(&source).unwrap(), digest);
     }
 
+
+    #[test]
+    fn preview_materializes_immutable_grid_without_modifying_native_source() {
+        let dir = directory();
+        let source = dir.join("preview.bsi");
+        let mut board = super::super::f043_fixture::fixture();
+        board.frequency_sweep = Some(FrequencySweepConfiguration {
+            id: 7,
+            revision: "preview-A".into(),
+            mode: FrequencySweepMode::Logarithmic,
+            start_hz: Rational::integer(1_000_000),
+            stop_hz: Rational::integer(30_000_000_000),
+            point_count: 61,
+            include_dc: true,
+            grid_algorithm_version: FREQUENCY_SWEEP_GRID_ALGORITHM_VERSION,
+        });
+        save(&source, &board).unwrap();
+        let before = super::super::file_sha256(&source).unwrap();
+        let args = vec![
+            OsString::from("preview-frequency-grid"),
+            source.as_os_str().to_owned(),
+            OsString::from(before.clone()),
+            OsString::from("7"),
+            OsString::from("preview-A"),
+        ];
+        let receipt = super::preview(&args).unwrap();
+        assert_eq!(receipt["action"], "preview-frequency-grid");
+        assert_eq!(receipt["grid_status"], "GRID_MATERIALIZED_NOT_RUN");
+        assert_eq!(receipt["solver_readiness"], "NOT_RUN");
+        assert_eq!(receipt["physical_si"], "NOT_RUN");
+        assert_eq!(receipt["rf_point_count"], 61);
+        assert_eq!(receipt["total_point_count"], 62);
+        assert_eq!(receipt["includes_dc"], true);
+        assert_eq!(receipt["snapshot_sha256"].as_str().unwrap().len(), 64);
+        assert_eq!(receipt["samples"].as_array().unwrap().len(), 3);
+        assert_eq!(super::super::file_sha256(&source).unwrap(), before);
+
+        let stale = vec![
+            OsString::from("preview-frequency-grid"),
+            source.as_os_str().to_owned(),
+            OsString::from(before),
+            OsString::from("7"),
+            OsString::from("preview-B"),
+        ];
+        assert_eq!(super::preview(&stale).unwrap_err(), "BSI_F045_PROFILE_STALE");
+        assert_eq!(super::super::file_sha256(&source).unwrap(), receipt["source_sha256"]);
+    }
+
     #[test]
     fn clear_requires_matching_profile_identity_and_preserves_source() {
         let dir = directory();
