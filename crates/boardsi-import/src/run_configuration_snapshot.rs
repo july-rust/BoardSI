@@ -1017,8 +1017,7 @@ mod tests {
             "A",
             30_000_000_000,
         );
-        let snapshot =
-            RunConfigurationSnapshot::capture(&board, [0x11; 32], 11, &grid).unwrap();
+        let snapshot = RunConfigurationSnapshot::capture(&board, [0x11; 32], 11, &grid).unwrap();
         let mut configurations = std::mem::take(&mut board.port_configurations);
         configurations.remove(&board, 11).unwrap();
         board.port_configurations = configurations;
