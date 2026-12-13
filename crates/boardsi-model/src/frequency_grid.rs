@@ -510,6 +510,95 @@ mod tests {
         );
     }
 
+
+    #[test]
+    fn two_point_grids_and_fractional_logarithmic_endpoints_are_exact() {
+        let linear = profile(
+            FrequencySweepMode::Linear,
+            Rational::new(1, 3).unwrap(),
+            Rational::new(10, 3).unwrap(),
+            2,
+            false,
+        );
+        let linear_grid = materialize_frequency_grid(&linear).unwrap();
+        assert_eq!(
+            linear_grid.points(),
+            &[
+                FrequencyGridPoint::ExactHz(Rational::new(1, 3).unwrap()),
+                FrequencyGridPoint::ExactHz(Rational::new(10, 3).unwrap()),
+            ]
+        );
+
+        let logarithmic = profile(
+            FrequencySweepMode::Logarithmic,
+            Rational::new(1, 3).unwrap(),
+            Rational::new(1000, 3).unwrap(),
+            4,
+            false,
+        );
+        let logarithmic_grid = materialize_frequency_grid(&logarithmic).unwrap();
+        assert_eq!(
+            logarithmic_grid.points()[0],
+            FrequencyGridPoint::ExactHz(Rational::new(1, 3).unwrap())
+        );
+        assert_eq!(
+            logarithmic_grid.points()[3],
+            FrequencyGridPoint::ExactHz(Rational::new(1000, 3).unwrap())
+        );
+        let q: Vec<u128> = logarithmic_grid
+            .points()
+            .iter()
+            .map(|point| match point {
+                FrequencyGridPoint::ExactHz(value) => rational_to_q32(*value).unwrap(),
+                FrequencyGridPoint::LogarithmicHzQ32(value) => *value,
+            })
+            .collect();
+        assert!(q.windows(2).all(|pair| pair[0] < pair[1]));
+
+        let logarithmic_two = profile(
+            FrequencySweepMode::Logarithmic,
+            Rational::integer(2),
+            Rational::integer(200),
+            2,
+            false,
+        );
+        let two_grid = materialize_frequency_grid(&logarithmic_two).unwrap();
+        assert_eq!(
+            two_grid.points(),
+            &[
+                FrequencyGridPoint::ExactHz(Rational::integer(2)),
+                FrequencyGridPoint::ExactHz(Rational::integer(200)),
+            ]
+        );
+    }
+
+    #[test]
+    fn logarithmic_grid_rejects_values_outside_q32_32_frequency_range() {
+        let below_resolution = profile(
+            FrequencySweepMode::Logarithmic,
+            Rational::new(1, 1_i128 << 40).unwrap(),
+            Rational::integer(1),
+            2,
+            false,
+        );
+        assert_eq!(
+            materialize_frequency_grid(&below_resolution),
+            Err(ModelError::PrecisionLoss)
+        );
+
+        let above_range = profile(
+            FrequencySweepMode::Logarithmic,
+            Rational::integer(1),
+            Rational::new(1_i128 << 100, 1).unwrap(),
+            2,
+            false,
+        );
+        assert_eq!(
+            materialize_frequency_grid(&above_range),
+            Err(ModelError::PrecisionLoss)
+        );
+    }
+
     #[test]
     fn identical_profile_materializes_identical_grid() {
         let p = profile(
