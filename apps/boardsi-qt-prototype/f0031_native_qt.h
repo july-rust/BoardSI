@@ -1622,6 +1622,7 @@ public:
     void forget() {
         if(!running_) {
             loaded_.clear();acceptedDigest_.clear();readOnly_=true;
+            if(frequencyPreviewStatus_)frequencyPreviewStatus_->setText("Frequency Grid: not materialized");
             clearSignalCapture();
             inspector_->setDocument(QString(),QString());
             replaceWithEmptyArtwork();
