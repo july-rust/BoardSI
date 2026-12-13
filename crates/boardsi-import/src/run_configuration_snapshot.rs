@@ -739,7 +739,10 @@ mod tests {
                         PortSignalRole::Positive,
                         PortDirection::Source,
                         (positive.clone(), gnd.clone()),
-                        (node_id(&board, &format!("{positive_name}-near")), gnd_near.clone()),
+                        (
+                            node_id(&board, &format!("{positive_name}-near")),
+                            gnd_near.clone(),
+                        ),
                     ),
                     physical_port(
                         2,
@@ -755,7 +758,10 @@ mod tests {
                         PortSignalRole::Positive,
                         PortDirection::Load,
                         (positive, gnd.clone()),
-                        (node_id(&board, &format!("{positive_name}-far")), gnd_far.clone()),
+                        (
+                            node_id(&board, &format!("{positive_name}-far")),
+                            gnd_far.clone(),
+                        ),
                     ),
                     physical_port(
                         4,
