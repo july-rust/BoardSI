@@ -1,6 +1,6 @@
 # F_045 Deterministic Frequency Grid Materialization & Immutable Sweep Snapshot
 
-**Status: IN PROGRESS — not accepted or merged**  
+**Status: DEFINED-SCOPE QUALIFIED — implementation merged; exact-head CI, independent review, and Main Push CI passed**  
 **Date:** 2026-12-13 KST  
 **Repository:** july-rust/BoardSI  
 **Prerequisite:** F_044, PR #723  
@@ -96,7 +96,18 @@ Implemented tests include:
 - Native Logarithmic and Linear preview, stale profile rejection, and source SHA preservation.
 - Actual Qt preview receipt validation and source preservation.
 
-The current PR must still complete the exact-head CI matrix on Windows x64, Windows ARM64, and macOS ARM64, including the dedicated model, snapshot, Native Worker, and actual Qt runtime qualification. No three-platform PASS or final acceptance is asserted in this in-progress ledger.
+**Final qualification receipt — 2026-12-13 KST**
+
+- Implementation PR: [#727](https://github.com/july-rust/BoardSI/pull/727), final source HEAD `199472b2a5a0cb8f788fb795b91f8073392787b4`.
+- Exact-HEAD PR CI: **17/17 workflows SUCCESS**.
+- Native model / snapshot / Worker qualification: **Windows x64, Windows ARM64, and macOS ARM64 — 3/3 PASS**.
+- Actual Qt runtime qualification: **Windows x64, Windows ARM64, and macOS ARM64 — 3/3 PASS**. Linux x86_64 offscreen Qt is provisional and is not counted as a native-platform PASS.
+- Exact-HEAD Codex review: reviewed `199472b2a5a0cb8f788fb795b91f8073392787b4`; [final review receipt](https://github.com/july-rust/BoardSI/pull/727#issuecomment-7667440380) reported no major issues. The two earlier actionable P2 findings (logarithmic exponent restoration and Qt source-watch invalidation) were corrected, and both review threads are resolved.
+- Protected squash merge: [main commit `7088eed9fe8d450e0f9fea57d9179eec6265b938`](https://github.com/july-rust/BoardSI/commit/7088eed9fe8d450e0f9fea57d9179eec6265b938), parent `e1b5bb7a255bcedf3a0764ee2abc69cff3769a85`; merge completed 2026-12-13 16:04:14 KST.
+- Exact merge-commit Main Push CI: **13/13 workflows SUCCESS**.
+- [Issue #726](https://github.com/july-rust/BoardSI/issues/726) is closed as completed.
+
+The three native target platforms are counted separately from the provisional Linux offscreen Qt job. The result qualifies the implemented F_045 software scope only; it is not a full product or physical-SI acceptance.
 
 ## 6. Explicit exclusions
 
@@ -110,6 +121,8 @@ The current PR must still complete the exact-head CI matrix on Windows x64, Wind
 
 ## 7. Definition of completion
 
-F_045 is complete only after all required exact-HEAD tests pass, the independent review gate is satisfied, all actionable findings are resolved, the protected squash merge is verified, the exact Main Push CI passes, and the final validation index/checklist are updated.
+**F_045 defined-scope qualification is COMPLETE (2026-12-13 KST).** All required implementation, model/snapshot/Worker tests, three-native-platform qualification, actual Qt runtime qualification, exact-HEAD Codex review, actionable finding closure, protected squash merge, exact Main Push CI, and final validation index/checklist updates are verified.
 
-F_046 must not begin before F_045 is fully qualified.
+The accepted runtime states remain `GRID_MATERIALIZED_NOT_RUN`, Solver readiness `NOT_RUN`, and physical SI `NOT_RUN`. This completion does not claim a full PCB Run Snapshot, Solver execution, RLGC/S-parameter analysis, physical connectivity validation, or physical SI qualification.
+
+The F_045 prerequisite for F_046 is satisfied; F_046 itself has not been started.
