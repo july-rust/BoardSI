@@ -1439,6 +1439,7 @@ static bool runF044FrequencyQualification(const QString &nativeBinary,
     if(!panel->busy())return false;
     inspector->invalidateSourceWatchForTest();
     if(!until([&]{return !panel->busy() && panel->status().startsWith("FAILED");}) ||
+       !panel->status().contains("source watch invalidated") ||
        panel->status().contains("COMPLETED") || inspector->sourceWatchValid() ||
        inspector->sourceWatchGeneration()==sourceWatchGeneration)return false;
     evidence=QJsonObject{{"linear_round_trip",true},{"logarithmic_round_trip",true},
