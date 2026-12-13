@@ -9,9 +9,9 @@ use boardsi_model::{
     ImportSource, Layer, LayerKind, Material, Net, NetRole, ObjectId, ObjectKind, ObjectMeta,
     Orientation, Outline, Pad, PadRole, PadShape, Padstack, PadstackLayer, PhysicalPort,
     Pin, Placement, PortConfiguration, PortConfigurationStatus, PortConfigurationType,
-    PortDirection, PortEndpoint, PortSignalRole, PortTerminalPlane, PortTermination,
+    PortDirection, PortEndpoint, PortSignalRole, PortTermination,
     Property, PropertySource, QuarterTurn, Rational, ReferenceAssignment, SignalDefinition,
-    SignalNets, SourceFile, SourceFormat, SourceIdentity, Stackup, Trace, Via, ViaKind, ViaSpan,
+    SignalNets, SourceFile, SourceFormat, SourceIdentity, Trace, Via, ViaKind, ViaSpan,
 };
 
 pub const BOARD_MODEL_DIGEST_SCHEMA_VERSION: u16 = 1;
@@ -98,10 +98,6 @@ impl CanonicalEncoder {
     }
 
     fn i64(&mut self, value: i64) {
-        self.raw(&value.to_le_bytes());
-    }
-
-    fn u128(&mut self, value: u128) {
         self.raw(&value.to_le_bytes());
     }
 
