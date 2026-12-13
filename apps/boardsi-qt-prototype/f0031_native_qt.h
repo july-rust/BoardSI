@@ -1036,6 +1036,8 @@ class F0031NativePanel final : public QWidget {
                 receipt.value("mode").toString()==expectedFrequencyMode_ &&
                 receipt.value("rf_point_count").toInt(-1)==expectedFrequencyPointCount_ &&
                 receipt.value("total_point_count").toInt(-1)==total &&
+                receipt.value("includes_dc").isBool() &&
+                receipt.value("includes_dc").toBool()==expectedFrequencyPreviewRow_.value("include_dc").toBool() &&
                 receipt.value("configuration_version").toInt(-1)==1 &&
                 receipt.value("algorithm_version").toInt(-1)==1 &&
                 receipt.value("grid_status").toString()=="GRID_MATERIALIZED_NOT_RUN" &&
