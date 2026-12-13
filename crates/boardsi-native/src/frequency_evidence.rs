@@ -202,7 +202,16 @@ mod tests {
         assert!(decode(&payload[..payload.len() - 1]).is_err());
         let mut trailing = payload.clone();
         trailing.push(0);
+        let trailing_digest = Sha256::digest(&trailing[..trailing.len() - 32]);
+        let trailing_len = trailing.len();
+        trailing[trailing_len - 32..].copy_from_slice(&trailing_digest);
         assert!(decode(&trailing).is_err());
+        let mut noncanonical = payload.clone();
+        noncanonical[45..61].copy_from_slice(&2_i128.to_le_bytes());
+        let noncanonical_digest = Sha256::digest(&noncanonical[..noncanonical.len() - 32]);
+        let noncanonical_len = noncanonical.len();
+        noncanonical[noncanonical_len - 32..].copy_from_slice(&noncanonical_digest);
+        assert!(decode(&noncanonical).is_err());
         let mut unknown = payload.clone();
         unknown[16] = 9;
         let digest = Sha256::digest(&unknown[..unknown.len() - 32]);

@@ -2062,6 +2062,15 @@ public:
         const auto row=item->data(0,Qt::UserRole+2).value<QJsonObject>();
         return row==publishedMemberRefs_.at(index).toObject()?row:QJsonObject();
     }
+    int frequencySweepProfileCount() const {
+        if(!ready_ || changed_ || suspended_ || stopping_ || completing_ || publishing_ ||
+           path_.isEmpty() || !worker_ || worker_->state()!=QProcess::Running ||
+           !pendingSelection_.isEmpty() || !pendingSearchText_.isEmpty() || !selection_.isEmpty() ||
+           category_!="frequency-sweep" || publishedCategory_!=category_ ||
+           categoryBox_->currentData()!=category_ ||
+           publishedMemberRefs_.size()!=fields_->topLevelItemCount())return -1;
+        return publishedMemberRefs_.size();
+    }
     QString frequencySelectionToken() const {
         return document_+":"+session_+":"+generation_+":"+category_+":"+QString::number(referenceSelectionRevision_);
     }

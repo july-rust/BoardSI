@@ -1396,6 +1396,9 @@ static bool runF044FrequencyQualification(const QString &nativeBinary,
     if(!window.openNativeCandidate(linear) || !finish())return false;
     category->setCurrentIndex(category->findData("frequency-sweep"));query->click();
     if(!until([&]{return query->isEnabled() && fields->topLevelItemCount()==1 && status->text().startsWith("Native snapshot /");}))return false;
+    const auto unselectedTarget=dir.filePath("f044-unselected-edit-must-not-overwrite.bsi");
+    panel->setFrequencyTargetForTest(unselectedTarget);edit->click();
+    if(QFileInfo::exists(unselectedTarget) || panel->findChild<QDialog *>("f044FrequencyDialog"))return false;
     fields->setCurrentItem(fields->topLevelItem(0));
     auto row=inspector->selectedFrequencySweepRow();
     if(row.value("mode")!="Linear" || row.value("profile_id")!="1" || row.value("point_count").toInt(-1)!=31 ||

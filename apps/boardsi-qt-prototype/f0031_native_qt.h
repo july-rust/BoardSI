@@ -1725,7 +1725,12 @@ public:
     }
     void editFrequencySweep() {
         if(running_ || readOnly_ || loaded_.isEmpty())return;
+        const int profileCount=inspector_->frequencySweepProfileCount();
+        if(profileCount<0) {state("Inspect Frequency Sweep before configuring it");return;}
         const auto existing=inspector_->selectedFrequencySweepRow();
+        if(profileCount>0 && existing.isEmpty()) {
+            state("Select the existing Frequency Sweep profile before editing it");return;
+        }
         const QString path=loaded_,digest=acceptedDigest_;
         const QString token=inspector_->frequencySelectionToken();
         const auto stillCurrent=[&] {
