@@ -7,6 +7,7 @@ const DOMAIN: &[u8] = b"BoardSI/FrequencyGridSnapshot/v1\0";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FrequencyGridSnapshot {
+    schema_version: u16,
     grid: FrequencyGrid,
     digest: [u8; 32],
 }
@@ -14,10 +15,18 @@ pub struct FrequencyGridSnapshot {
 impl FrequencyGridSnapshot {
     /// Capture a fully materialized grid and bind every identity/configuration/sample field.
     pub fn capture(grid: FrequencyGrid) -> Self {
-        let digest = digest_grid(&grid);
-        Self { grid, digest }
+        let schema_version = FREQUENCY_GRID_SNAPSHOT_SCHEMA_VERSION;
+        let digest = digest_grid(schema_version, &grid);
+        Self {
+            schema_version,
+            grid,
+            digest,
+        }
     }
 
+    pub fn schema_version(&self) -> u16 {
+        self.schema_version
+    }
     pub fn grid(&self) -> &FrequencyGrid {
         &self.grid
     }
@@ -36,13 +45,15 @@ impl FrequencyGridSnapshot {
 
     /// Recompute the canonical digest. A mismatch fails closed.
     pub fn verify(&self) -> bool {
-        digest_grid(&self.grid) == self.digest
+        self.schema_version == FREQUENCY_GRID_SNAPSHOT_SCHEMA_VERSION
+            && digest_grid(self.schema_version, &self.grid) == self.digest
     }
 }
 
-fn digest_grid(grid: &FrequencyGrid) -> [u8; 32] {
+fn digest_grid(schema_version: u16, grid: &FrequencyGrid) -> [u8; 32] {
     let mut bytes = Vec::with_capacity(96 + grid.total_point_count() * 40);
     bytes.extend_from_slice(DOMAIN);
+    bytes.extend_from_slice(&schema_version.to_le_bytes());
     bytes.extend_from_slice(&grid.profile_id().to_le_bytes());
     let revision = grid.profile_revision().as_bytes();
     bytes.extend_from_slice(&(revision.len() as u64).to_le_bytes());
@@ -98,6 +109,7 @@ mod tests {
     fn identical_grid_has_identical_domain_separated_digest() {
         let a = FrequencyGridSnapshot::capture(grid("r1", 30_000_000_000));
         let b = FrequencyGridSnapshot::capture(grid("r1", 30_000_000_000));
+        assert_eq!(a.schema_version(), FREQUENCY_GRID_SNAPSHOT_SCHEMA_VERSION);
         assert_eq!(a.digest(), b.digest());
         assert!(a.verify());
         assert_eq!(a.digest_hex().len(), 64);
