@@ -11,7 +11,7 @@ use std::cmp::Ordering;
 pub const FREQUENCY_GRID_MATERIALIZATION_ALGORITHM_VERSION: u16 = 1;
 const SNAPSHOT_SCHEMA: &str = "boardsi-frequency-grid-snapshot-v1";
 const SNAPSHOT_DOMAIN: &[u8] = b"BoardSI F045 frequency-grid snapshot v1\0";
-const LN_2: f64 = 0.693147180559945309417232121458176568;
+const LN_2: f64 = 0.6931471805599453;
 const SQRT_2: f64 = 1.4142135623730951;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -527,14 +527,15 @@ mod tests {
         );
         let grid = FrequencyGridSnapshot::build(&value).unwrap();
         let references = [
-            (1usize, 1_478_813.9329091715671352658_f64),
-            (7, 4_054_475.2892502931484291136_f64),
-            (15, 15_558_324.4322119583226486082_f64),
-            (30, 193_649_167.3103708442589632699_f64),
-            (45, 2_410_285_256.8339551887200808656_f64),
-            (59, 25_358_159_782.974699571904236544_f64),
+            (1usize, "1478813.9329091715671352658"),
+            (7, "4054475.2892502931484291136"),
+            (15, "15558324.4322119583226486082"),
+            (30, "193649167.3103708442589632699"),
+            (45, "2410285256.8339551887200808656"),
+            (59, "25358159782.974699571904236544"),
         ];
         for (index, reference) in references {
+            let reference = reference.parse::<f64>().unwrap();
             let actual = grid.point_hz(index).unwrap();
             let relative_error = (actual - reference).abs() / reference;
             assert!(
