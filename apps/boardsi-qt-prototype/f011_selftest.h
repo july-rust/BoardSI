@@ -1414,12 +1414,14 @@ static bool runF044FrequencyQualification(const QString &nativeBinary,
     auto *gridPreview=panel->findChild<QPushButton *>("f045FrequencyPreview");
     auto *nativeSummary=panel->findChild<QPlainTextEdit *>("f0031NativeSummary");
     if(!gridPreview || !nativeSummary || !gridPreview->isEnabled())return false;
+    const auto logarithmicDigest=digestOf(logarithmic);
+    if(logarithmicDigest.size()!=32)return false;
     gridPreview->click();
     if(!finish() || !panel->status().contains("Frequency Grid Preview") ||
        !nativeSummary->toPlainText().contains("FREQUENCY GRID / IMMUTABLE SNAPSHOT") ||
        !nativeSummary->toPlainText().contains("Solver NOT_RUN") ||
        !QRegularExpression("Snapshot SHA-256: [0-9a-f]{64}")
-            .match(nativeSummary->toPlainText()).hasMatch() || digestOf(logarithmic).isEmpty())return false;
+            .match(nativeSummary->toPlainText()).hasMatch() || digestOf(logarithmic)!=logarithmicDigest)return false;
     if(!configure(invalid,"Logarithmic","0","Hz","30","GHz",31,true,false) || QFileInfo::exists(invalid) || digestOf(file)!=sourceDigest)return false;
     evidence=QJsonObject{{"linear_round_trip",true},{"logarithmic_round_trip",true},
         {"frequency_grid_preview",true},{"immutable_snapshot_digest",true},
