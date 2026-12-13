@@ -598,7 +598,6 @@ mod tests {
         );
     }
 
-
     #[test]
     fn linear_preview_materializes_exact_rational_grid_and_preserves_source() {
         let dir = directory();
