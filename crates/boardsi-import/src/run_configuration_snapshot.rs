@@ -972,7 +972,6 @@ mod tests {
         assert!(snapshot.verify_against(&board_a, [0x11; 32], 11).unwrap());
     }
 
-
     #[test]
     fn port_impedance_changes_semantic_snapshot_identity() {
         let (mut board, grid) = fixture(
@@ -982,14 +981,16 @@ mod tests {
             "A",
             30_000_000_000,
         );
-        let before =
-            RunConfigurationSnapshot::capture(&board, [0x11; 32], 11, &grid).unwrap();
+        let before = RunConfigurationSnapshot::capture(&board, [0x11; 32], 11, &grid).unwrap();
         let mut port = board.port_configurations.get(11).unwrap().clone();
         port.ports[0].zref_ohms = Rational::integer(75);
         board.port_configurations =
             boardsi_model::PortConfigurations::from_records(&board, [port]).unwrap();
         let after = RunConfigurationSnapshot::capture(&board, [0x11; 32], 11, &grid).unwrap();
-        assert_ne!(before.port_configuration_digest(), after.port_configuration_digest());
+        assert_ne!(
+            before.port_configuration_digest(),
+            after.port_configuration_digest()
+        );
         assert_ne!(before.digest(), after.digest());
     }
 
@@ -1002,8 +1003,7 @@ mod tests {
             "A",
             30_000_000_000,
         );
-        let snapshot =
-            RunConfigurationSnapshot::capture(&board, [0x11; 32], 11, &grid).unwrap();
+        let snapshot = RunConfigurationSnapshot::capture(&board, [0x11; 32], 11, &grid).unwrap();
         board.frequency_sweep.as_mut().unwrap().stop_hz = Rational::integer(29_000_000_000);
         assert!(!snapshot.verify_against(&board, [0x11; 32], 11).unwrap());
     }
