@@ -1354,8 +1354,11 @@ static bool runF044FrequencyQualification(const QString &nativeBinary,
     auto *status=panel->findChild<QLabel *>("f012InspectionStatus");
     auto *fields=panel->findChild<QTreeWidget *>("f012InspectionFields");
     auto *edit=panel->findChild<QPushButton *>("f044FrequencyEdit");
+    auto *preview=panel->findChild<QPushButton *>("f045FrequencyGridPreview");
+    auto *previewStatus=panel->findChild<QLabel *>("f045FrequencyGridStatus");
     auto *inspector=static_cast<F012Inspector *>(category?category->parentWidget():nullptr);
-    if(!toggle || !category || !query || !status || !fields || !edit || !inspector)return false;
+    if(!toggle || !category || !query || !status || !fields || !edit ||
+       !preview || !previewStatus || !inspector)return false;
     if(!window.openNativeCandidate(file))return false;
     const auto until=[&](const std::function<bool()> &condition) {
         if(condition())return true;
@@ -1393,7 +1396,16 @@ static bool runF044FrequencyQualification(const QString &nativeBinary,
         return until([&]{return !panel->busy();}) && panel->status().startsWith("FAILED");
     };
     if(!configure(linear,"Linear","0","Hz","30","GHz",31,true,true) || !QFileInfo::exists(linear) || digestOf(file)!=sourceDigest)return false;
-    if(!window.openNativeCandidate(linear) || !finish())return false;
+    if(!window.openNativeCandidate(linear) || !finish() || !preview->isEnabled())return false;
+    const auto linearDigest=digestOf(linear);
+    preview->click();
+    if(!finish() || !previewStatus->text().contains("RF points: 31") ||
+       !previewStatus->text().contains("Total samples: 31") ||
+       !previewStatus->text().contains("GRID_MATERIALIZED_NOT_RUN") ||
+       !previewStatus->text().contains("Solver NOT RUN") || digestOf(linear)!=linearDigest)return false;
+    const QRegularExpression gridHashPattern("Snapshot SHA-256: ([0-9a-f]{64})");
+    const auto linearHash=gridHashPattern.match(previewStatus->text());
+    if(!linearHash.hasMatch())return false;
     category->setCurrentIndex(category->findData("frequency-sweep"));query->click();
     if(!until([&]{return query->isEnabled() && fields->topLevelItemCount()==1 && status->text().startsWith("Native snapshot /");}))return false;
     const auto unselectedTarget=dir.filePath("f044-unselected-edit-must-not-overwrite.bsi");
@@ -1404,7 +1416,24 @@ static bool runF044FrequencyQualification(const QString &nativeBinary,
     if(row.value("mode")!="Linear" || row.value("profile_id")!="1" || row.value("point_count").toInt(-1)!=31 ||
        !row.value("include_dc").toBool() || row.value("status")!="CONFIGURED_NOT_RUN" || row.value("physical_si")!="NOT_RUN")return false;
     if(!configure(logarithmic,"Logarithmic","1.25","MHz","30","GHz",61,true,true) || !QFileInfo::exists(logarithmic) || digestOf(file)!=sourceDigest)return false;
+    if(!window.openNativeCandidate(logarithmic) || !finish() || !preview->isEnabled())return false;
+    const auto logarithmicDigest=digestOf(logarithmic);
+    preview->click();
+    if(!finish() || !previewStatus->text().contains("RF points: 61") ||
+       !previewStatus->text().contains("Total samples: 62") ||
+       !previewStatus->text().contains("DC: included") ||
+       !previewStatus->text().contains("GRID_MATERIALIZED_NOT_RUN") ||
+       !previewStatus->text().contains("Solver NOT RUN") ||
+       digestOf(logarithmic)!=logarithmicDigest)return false;
+    const auto logarithmicHash=gridHashPattern.match(previewStatus->text());
+    if(!logarithmicHash.hasMatch())return false;
+    // Reopen and rematerialize to prove the same source profile yields the same
+    // canonical digest, without relying on the currently selected Inspector row.
     if(!window.openNativeCandidate(logarithmic) || !finish())return false;
+    preview->click();
+    if(!finish() || !previewStatus->text().contains("RF points: 61") ||
+       gridHashPattern.match(previewStatus->text()).captured(1)!=logarithmicHash.captured(1) ||
+       digestOf(logarithmic)!=logarithmicDigest)return false;
     category->setCurrentIndex(category->findData("frequency-sweep"));query->click();
     if(!until([&]{return query->isEnabled() && fields->topLevelItemCount()==1 && status->text().startsWith("Native snapshot /");}))return false;
     fields->setCurrentItem(fields->topLevelItem(0));row=inspector->selectedFrequencySweepRow();
@@ -1414,8 +1443,10 @@ static bool runF044FrequencyQualification(const QString &nativeBinary,
     if(!configure(invalid,"Logarithmic","0","Hz","30","GHz",31,true,false) || QFileInfo::exists(invalid) || digestOf(file)!=sourceDigest)return false;
     evidence=QJsonObject{{"linear_round_trip",true},{"logarithmic_round_trip",true},
         {"invalid_log_zero_rejected",true},{"save_as_new_only",true},{"source_sha_unchanged",true},
-        {"physical_si","NOT_RUN"},{"profile_status","CONFIGURED_NOT_RUN"}};
-    qInfo()<<"F044 actual Native Qt Linear/Logarithmic frequency profile create/edit/fail-closed/reopen PASS";
+        {"linear_grid_materialized",true},{"logarithmic_grid_materialized",true},
+        {"reopen_snapshot_digest_stable",true},{"preview_independent_of_inspector_selection",true},
+        {"solver_execution","NOT_RUN"},{"physical_si","NOT_RUN"},{"profile_status","CONFIGURED_NOT_RUN"}};
+    qInfo()<<"F045 actual Native Qt Linear/Logarithmic grid materialization, immutable snapshot and reopen digest PASS";
     return true;
 }
 

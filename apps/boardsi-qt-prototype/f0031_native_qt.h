@@ -459,7 +459,8 @@ class F0031NativePanel final : public QWidget {
     QPushButton *signalCapture_=nullptr,*signalEdit_=nullptr,*signalClear_=nullptr;
     QPushButton *portEdit_=nullptr,*portRemove_=nullptr;
     QString expectedPortOperation_,expectedPortId_;
-    QPushButton *frequencyEdit_=nullptr;
+    QPushButton *frequencyEdit_=nullptr,*frequencyPreview_=nullptr;
+    QLabel *frequencyPreviewStatus_=nullptr;
     QString expectedFrequencyOperation_,expectedFrequencyId_,expectedFrequencyMode_;
     int expectedFrequencyPointCount_=-1;
     QLabel *signalCaptureStatus_=nullptr;
@@ -497,6 +498,8 @@ class F0031NativePanel final : public QWidget {
             artworkLayer_->setEnabled(false);artworkFit_->setEnabled(false);
         }
         state_->setText(value);
+        if(frequencyPreviewStatus_ && operation_=="preview-frequency-grid" && value.startsWith("FAILED"))
+            frequencyPreviewStatus_->setText("Frequency Grid preview failed: "+value);
         if(materialEdit_)materialEdit_->setEnabled(!running_ && !readOnly_ && !loaded_.isEmpty());
         if(thicknessEdit_)thicknessEdit_->setEnabled(!running_ && !readOnly_ && !loaded_.isEmpty());
         if(reflowEdit_)reflowEdit_->setEnabled(!running_ && !readOnly_ && !loaded_.isEmpty());
@@ -506,6 +509,7 @@ class F0031NativePanel final : public QWidget {
         if(portEdit_)portEdit_->setEnabled(!running_ && !readOnly_ && !loaded_.isEmpty());
         if(portRemove_)portRemove_->setEnabled(!running_ && !readOnly_ && !loaded_.isEmpty());
         if(frequencyEdit_)frequencyEdit_->setEnabled(!running_ && !readOnly_ && !loaded_.isEmpty());
+        if(frequencyPreview_)frequencyPreview_->setEnabled(!running_ && !loaded_.isEmpty());
         if(inspector_) {
             const bool resumed=inspectorSuspended_ && !running_;
             inspectorSuspended_=running_;
@@ -1041,6 +1045,58 @@ class F0031NativePanel final : public QWidget {
                 return;
             }
         }
+        if(operation_=="preview-frequency-grid") {
+            const auto mode=receipt.value("frequency_grid_mode").toString();
+            const int rfCount=receipt.value("frequency_grid_rf_count").toInt(-1);
+            const int totalCount=receipt.value("frequency_grid_total_count").toInt(-1);
+            const bool includeDc=receipt.value("frequency_grid_include_dc").toBool(false);
+            const bool separateDc=receipt.value("frequency_grid_dc_is_separate").toBool(false);
+            const auto samples=receipt.value("frequency_grid_samples").toArray();
+            const auto digest=receipt.value("frequency_grid_sha256").toString();
+            const int expectedTotal=rfCount+((mode=="Logarithmic" && includeDc)?1:0);
+            if(receipt.value("sha256").toString()!=acceptedDigest_ ||
+               receipt.value("path").toString()!=loaded_ ||
+               receipt.value("frequency_grid_status")!="GRID_MATERIALIZED_NOT_RUN" ||
+               (mode!="Linear" && mode!="Logarithmic") ||
+               rfCount<2 || rfCount>100000 || totalCount!=expectedTotal ||
+               separateDc!=(mode=="Logarithmic" && includeDc) ||
+               receipt.value("frequency_grid_profile_id").toString().isEmpty() ||
+               receipt.value("frequency_grid_revision").toString().isEmpty() ||
+               receipt.value("frequency_grid_first_rf_hz").toString().isEmpty() ||
+               receipt.value("frequency_grid_last_rf_hz").toString().isEmpty() ||
+               receipt.value("frequency_grid_middle_rf_hz").toString().isEmpty() ||
+               receipt.value("frequency_grid_profile_algorithm_version").toInt(-1)!=1 ||
+               receipt.value("frequency_grid_materialization_algorithm_version").toInt(-1)!=1 ||
+               !QRegularExpression("^[0-9a-f]{64}$").match(digest).hasMatch() ||
+               samples.isEmpty() || samples.size()>5 ||
+               receipt.value("solver_ready")!=false ||
+               receipt.value("physical_si")!="NOT_RUN" ||
+               !receipt.value("read_only").toBool()) {
+                state("FAILED / Frequency Grid preview receipt mismatch");
+                return;
+            }
+            QStringList lines;
+            lines<<QString("%1 | RF points: %2 | Total samples: %3 | DC: %4")
+                .arg(mode).arg(rfCount).arg(totalCount)
+                .arg(includeDc?"included":"excluded");
+            lines<<"First RF: "+receipt.value("frequency_grid_first_rf_hz").toString()+" Hz";
+            lines<<"Middle RF: "+receipt.value("frequency_grid_middle_rf_hz").toString()+" Hz";
+            lines<<"Last RF: "+receipt.value("frequency_grid_last_rf_hz").toString()+" Hz";
+            for(const auto &sample:samples) {
+                const auto row=sample.toObject();
+                if(!row.value("index").isDouble() || row.value("frequency_hz").toString().isEmpty()) {
+                    state("FAILED / invalid Frequency Grid sample receipt");
+                    return;
+                }
+                lines<<QString("Sample %1: %2 Hz").arg(row.value("index").toInt())
+                    .arg(row.value("frequency_hz").toString());
+            }
+            lines<<"Snapshot SHA-256: "+digest;
+            lines<<"GRID_MATERIALIZED_NOT_RUN / Solver NOT RUN";
+            if(frequencyPreviewStatus_)frequencyPreviewStatus_->setText(lines.join("\\n"));
+            state("COMPLETED / Frequency Grid materialized; Solver NOT RUN");
+            return;
+        }
         if(operation_=="save-signal-definition" &&
            (receipt.value("signal_operation")!=expectedSignalOperation_ ||
             receipt.value("signal_definition_id")!=expectedSignalId_ ||
@@ -1289,6 +1345,7 @@ class F0031NativePanel final : public QWidget {
                                      openDocument_,openSession_,openGeneration_);
         } else inspector_->setDocument(loaded_,acceptedDigest_);
         readOnly_=receipt.value("read_only").toBool();
+        if(frequencyPreviewStatus_)frequencyPreviewStatus_->setText("Frequency Grid: not materialized");
         clearSignalCapture();
         QStringList counts;
         for(const auto &name:{"layers","nets","sources","traces","arcs","areas","pads","vias","drills"})
@@ -1454,6 +1511,17 @@ public:
         frequencyEdit_->setToolTip("Configure fixed Linear or Logarithmic frequency points. This saves settings only; no SI solver is run.");
         layout->addWidget(frequencyEdit_);
         connect(frequencyEdit_,&QPushButton::clicked,this,[this]{editFrequencySweep();});
+        frequencyPreview_=new QPushButton("Preview Materialized Frequency Grid",this);
+        frequencyPreview_->setObjectName("f045FrequencyGridPreview");
+        frequencyPreview_->setEnabled(false);
+        frequencyPreview_->setToolTip("Read-only preview of the deterministic frequency grid. This does not execute a Solver.");
+        layout->addWidget(frequencyPreview_);
+        frequencyPreviewStatus_=new QLabel("Frequency Grid: not materialized",this);
+        frequencyPreviewStatus_->setObjectName("f045FrequencyGridStatus");
+        frequencyPreviewStatus_->setTextFormat(Qt::PlainText);
+        frequencyPreviewStatus_->setWordWrap(true);
+        layout->addWidget(frequencyPreviewStatus_);
+        connect(frequencyPreview_,&QPushButton::clicked,this,[this]{previewFrequencyGrid();});
         connect(inspectToggle_,&QPushButton::toggled,inspector_,&QWidget::setVisible);
         connect(inspectToggle_,&QPushButton::toggled,this,[this](bool visible){
             if(!visible)inspector_->cancelSelection();
@@ -1722,6 +1790,15 @@ public:
         expectedSignalOperation_=action;expectedSignalId_=id->text();
         begin("save-signal-definition",target,{"save-signal-definition",loaded_,target,acceptedDigest_,
             QString::fromUtf8(QJsonDocument(request).toJson(QJsonDocument::Compact))});
+    }
+    void previewFrequencyGrid() {
+        if(running_ || loaded_.isEmpty() || acceptedDigest_.isEmpty())return;
+        if(frequencyPreviewStatus_)
+            frequencyPreviewStatus_->setText("Materializing deterministic Frequency Grid...");
+        if(!begin("preview-frequency-grid",loaded_,
+                  {"preview-frequency-grid",loaded_,acceptedDigest_}) &&
+           frequencyPreviewStatus_)
+            frequencyPreviewStatus_->setText("Frequency Grid preview was not started.");
     }
     void editFrequencySweep() {
         if(running_ || readOnly_ || loaded_.isEmpty())return;

@@ -6,6 +6,7 @@ on:
     paths:
       - "apps/boardsi-native-file/**"
       - "crates/boardsi-model/**"
+      - "crates/boardsi-import/**"
       - "crates/boardsi-native/**"
       - "Cargo.toml"
       - "Cargo.lock"
@@ -15,6 +16,7 @@ on:
     paths:
       - "apps/boardsi-native-file/**"
       - "crates/boardsi-model/**"
+      - "crates/boardsi-import/**"
       - "crates/boardsi-native/**"
       - "Cargo.toml"
       - "Cargo.lock"
@@ -54,6 +56,9 @@ jobs:
 
       - name: Run F044 Frequency Sweep and F043 Canonical Port Model tests
         run: cargo test -p boardsi-model --locked -- --nocapture
+
+      - name: Run F045 deterministic Frequency Grid and Snapshot tests
+        run: cargo test -p boardsi-import --locked frequency_grid -- --nocapture
 
       - name: Run F044 Frequency Sweep and F043 Native Worker tests
         run: cargo test -p boardsi-native-file --locked -- --nocapture
