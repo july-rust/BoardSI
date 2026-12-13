@@ -444,11 +444,11 @@ mod tests {
         );
         let grid = materialize_frequency_grid(&p).unwrap();
         let reference = [
-            3.1622776601683793_f64,
+            3.162_277_660_168_379_f64,
             10.0,
             31.622776601683793,
             100.0,
-            316.22776601683793,
+            316.227_766_016_837_9,
         ];
         for (point, expected) in grid.points()[1..6].iter().zip(reference) {
             let actual = point.to_f64_hz().unwrap();
