@@ -2082,7 +2082,7 @@ public:
         return sourceWatchGeneration_;
     }
     bool sourceWatchValid() const {
-        return !path_.isEmpty() && !changed_ && watcher_.files().contains(path_);
+        return !path_.isEmpty() && !changed_;
     }
 #ifdef BOARDSI_RUNTIME_TEST
     void invalidateSourceWatchForTest() {
