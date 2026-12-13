@@ -52,8 +52,11 @@ jobs:
       - name: Verify formatting
         run: cargo fmt --all -- --check
 
-      - name: Run F044 Frequency Sweep and F043 Canonical Port Model tests
+      - name: Run F044/F045 Frequency Grid and F043 Canonical Port Model tests
         run: cargo test -p boardsi-model --locked -- --nocapture
 
-      - name: Run F044 Frequency Sweep and F043 Native Worker tests
+      - name: Run F045 immutable Frequency Grid Snapshot tests
+        run: cargo test -p boardsi-import --locked -- --nocapture
+
+      - name: Run F044/F045 Native preview and F043 Native Worker tests
         run: cargo test -p boardsi-native-file --locked -- --nocapture
