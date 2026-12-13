@@ -237,7 +237,7 @@ fn ln_u128_q40(value: u128) -> Result<i128, ModelError> {
             .ok_or(ModelError::CoordinateOverflow)?;
     }
     sum.checked_mul(2)
-        .and_then(|fraction| fraction.checked_add(i128::from(exponent) * LN_2_Q32))
+        .and_then(|fraction| fraction.checked_add(i128::from(exponent) * LN_2_Q40))
         .ok_or(ModelError::CoordinateOverflow)
 }
 
