@@ -35,7 +35,7 @@ The grid snapshot is not a full Board/Run Snapshot. It does not prove electrical
 - Optional DC is a separate exact zero-frequency point and does not increase the RF Point Count.
 
 Algorithm version 1 uses:
-- Rounded Q8.56 ln(2): 49946518145322872.
+- Rounded Q8.56 ln(2): 49946518145322874.
 - ln(m) = 2 × (z + z³/3 + … + z⁵⁹/59), with z=(m-1)/(m+1), normalized 1≤m<2.
 - A 40-term range-reduced Taylor expansion for the exponential.
 - Q32.32 output truncation as part of the versioned representation.
