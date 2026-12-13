@@ -8,11 +8,10 @@ use crate::frequency_grid_snapshot::{
     FrequencyGridSnapshot, FREQUENCY_GRID_SNAPSHOT_SCHEMA_VERSION,
 };
 use boardsi_model::{
-    materialize_frequency_grid, BoardKind, BoardModel, FrequencySweepMode, ModelError,
-    ObjectId, ObjectKind, PortConfiguration, PortConfigurationError, PortConfigurationStatus,
-    PortConfigurationType, PortDirection, PortEndpoint, PortSignalRole, PortTermination,
-    Rational, ReferenceAssignmentError, SignalDefinition, SignalDefinitionError, SignalNets,
-    SourceFormat,
+    materialize_frequency_grid, BoardKind, BoardModel, ModelError, ObjectId, ObjectKind,
+    PortConfiguration, PortConfigurationError, PortConfigurationStatus, PortConfigurationType,
+    PortDirection, PortEndpoint, PortSignalRole, PortTermination, ReferenceAssignmentError,
+    SignalDefinition, SignalDefinitionError, SignalNets, SourceFormat,
 };
 
 pub const RUN_CONFIGURATION_SNAPSHOT_SCHEMA_VERSION: u16 = 1;
@@ -38,14 +37,32 @@ pub enum RunConfigurationSnapshotState {
     CapturedNotRun,
 }
 
+impl RunConfigurationSnapshotState {
+    pub const fn as_str(self) -> &'static str {
+        "RUN_CONFIGURATION_SNAPSHOT_CAPTURED_NOT_RUN"
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SolverReadinessState {
     NotRun,
 }
 
+impl SolverReadinessState {
+    pub const fn as_str(self) -> &'static str {
+        "NOT_RUN"
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PhysicalSiState {
     NotRun,
+}
+
+impl PhysicalSiState {
+    pub const fn as_str(self) -> &'static str {
+        "NOT_RUN"
+    }
 }
 
 /// Immutable-by-interface identity of one exact configuration selection.
@@ -106,8 +123,7 @@ impl RunConfigurationSnapshot {
             .ok_or(RunConfigurationSnapshotError::MissingSignalDefinition)?;
 
         if !frequency_grid_snapshot.verify()
-            || frequency_grid_snapshot.schema_version()
-                != FREQUENCY_GRID_SNAPSHOT_SCHEMA_VERSION
+            || frequency_grid_snapshot.schema_version() != FREQUENCY_GRID_SNAPSHOT_SCHEMA_VERSION
         {
             return Err(RunConfigurationSnapshotError::InvalidFrequencyGridSnapshot);
         }
@@ -485,11 +501,12 @@ fn hex(bytes: &[u8]) -> String {
 mod tests {
     use super::*;
     use boardsi_model::{
-        materialize_frequency_grid, ConnectivityNode, CoordinateFrame, ContactSite,
-        FrequencySweepConfiguration, GeometryProvenance, ImportCapability, ImportSource,
-        Layer, LayerKind, Net, NetRole, ObjectMeta, Orientation, PhysicalPort, Point, Property,
-        QuarterTurn, ReferenceAssignment, ReferenceAssignments, SignalDefinitions, SourceFile,
-        SourceId, SourceIdentity, Trace, FREQUENCY_SWEEP_GRID_ALGORITHM_VERSION,
+        materialize_frequency_grid, ConnectivityNode, ContactSite, CoordinateFrame,
+        FrequencySweepConfiguration, FrequencySweepMode, GeometryProvenance, ImportCapability,
+        ImportSource, Layer, LayerKind, Net, NetRole, ObjectMeta, Orientation, PhysicalPort,
+        Point, Property, QuarterTurn, Rational, ReferenceAssignment, ReferenceAssignments,
+        SignalDefinitions, SourceFile, SourceId, SourceIdentity, Trace,
+        FREQUENCY_SWEEP_GRID_ALGORITHM_VERSION,
     };
     use std::sync::Arc;
 
@@ -608,7 +625,11 @@ mod tests {
             board.nets.push(Net {
                 meta: net_meta,
                 name: name.clone(),
-                role: if is_reference { NetRole::Ground } else { NetRole::Signal },
+                role: if is_reference {
+                    NetRole::Ground
+                } else {
+                    NetRole::Signal
+                },
             });
             let trace_meta = meta(&source, ObjectKind::Trace, &format!("trace-{name}"));
             let trace_id = trace_meta.id.clone();
@@ -617,8 +638,14 @@ mod tests {
                 layer: layer.id.clone(),
                 net: Some(net_ids.last().unwrap().1.clone()),
                 centreline: vec![
-                    Point { frame: frame.id.clone(), ticks: [0, *y] },
-                    Point { frame: frame.id.clone(), ticks: [100, *y] },
+                    Point {
+                        frame: frame.id.clone(),
+                        ticks: [0, *y],
+                    },
+                    Point {
+                        frame: frame.id.clone(),
+                        ticks: [100, *y],
+                    },
                 ],
                 width_m: Rational::new(1, 100_000).unwrap(),
             });
@@ -677,13 +704,23 @@ mod tests {
                 let signal = net(&name);
                 vec![
                     physical_port(
-                        1, PortEndpoint::Near, PortSignalRole::Single, PortDirection::Source,
-                        signal.clone(), gnd.clone(), node_id(&board, &format!("{name}-near")),
+                        1,
+                        PortEndpoint::Near,
+                        PortSignalRole::Single,
+                        PortDirection::Source,
+                        signal.clone(),
+                        gnd.clone(),
+                        node_id(&board, &format!("{name}-near")),
                         gnd_near.clone(),
                     ),
                     physical_port(
-                        2, PortEndpoint::Far, PortSignalRole::Single, PortDirection::Load,
-                        signal, gnd.clone(), node_id(&board, &format!("{name}-far")),
+                        2,
+                        PortEndpoint::Far,
+                        PortSignalRole::Single,
+                        PortDirection::Load,
+                        signal,
+                        gnd.clone(),
+                        node_id(&board, &format!("{name}-far")),
                         gnd_far.clone(),
                     ),
                 ]
@@ -695,23 +732,43 @@ mod tests {
                 let negative = net(&negative_name);
                 vec![
                     physical_port(
-                        1, PortEndpoint::Near, PortSignalRole::Positive, PortDirection::Source,
-                        positive.clone(), gnd.clone(), node_id(&board, &format!("{positive_name}-near")),
+                        1,
+                        PortEndpoint::Near,
+                        PortSignalRole::Positive,
+                        PortDirection::Source,
+                        positive.clone(),
+                        gnd.clone(),
+                        node_id(&board, &format!("{positive_name}-near")),
                         gnd_near.clone(),
                     ),
                     physical_port(
-                        2, PortEndpoint::Near, PortSignalRole::Negative, PortDirection::Source,
-                        negative.clone(), gnd.clone(), node_id(&board, &format!("{negative_name}-near")),
+                        2,
+                        PortEndpoint::Near,
+                        PortSignalRole::Negative,
+                        PortDirection::Source,
+                        negative.clone(),
+                        gnd.clone(),
+                        node_id(&board, &format!("{negative_name}-near")),
                         gnd_near,
                     ),
                     physical_port(
-                        3, PortEndpoint::Far, PortSignalRole::Positive, PortDirection::Load,
-                        positive, gnd.clone(), node_id(&board, &format!("{positive_name}-far")),
+                        3,
+                        PortEndpoint::Far,
+                        PortSignalRole::Positive,
+                        PortDirection::Load,
+                        positive,
+                        gnd.clone(),
+                        node_id(&board, &format!("{positive_name}-far")),
                         gnd_far.clone(),
                     ),
                     physical_port(
-                        4, PortEndpoint::Far, PortSignalRole::Negative, PortDirection::Load,
-                        negative, gnd, node_id(&board, &format!("{negative_name}-far")),
+                        4,
+                        PortEndpoint::Far,
+                        PortSignalRole::Negative,
+                        PortDirection::Load,
+                        negative,
+                        gnd,
+                        node_id(&board, &format!("{negative_name}-far")),
                         gnd_far,
                     ),
                 ]
@@ -759,12 +816,20 @@ mod tests {
             "A",
             30_000_000_000,
         );
-        let snapshot =
-            RunConfigurationSnapshot::capture(&board, [0x11; 32], 11, &grid).unwrap();
+        let snapshot = RunConfigurationSnapshot::capture(&board, [0x11; 32], 11, &grid).unwrap();
         assert!(snapshot.verify());
-        assert_eq!(snapshot.state(), RunConfigurationSnapshotState::CapturedNotRun);
+        assert_eq!(
+            snapshot.state(),
+            RunConfigurationSnapshotState::CapturedNotRun
+        );
+        assert_eq!(
+            snapshot.state().as_str(),
+            "RUN_CONFIGURATION_SNAPSHOT_CAPTURED_NOT_RUN"
+        );
         assert_eq!(snapshot.solver_readiness(), SolverReadinessState::NotRun);
+        assert_eq!(snapshot.solver_readiness().as_str(), "NOT_RUN");
         assert_eq!(snapshot.physical_si(), PhysicalSiState::NotRun);
+        assert_eq!(snapshot.physical_si().as_str(), "NOT_RUN");
         assert_eq!(snapshot.port_configuration_revision(), "A");
         assert_eq!(snapshot.frequency_profile_id(), 21);
         assert_eq!(snapshot.frequency_profile_revision(), "sweep-A");
@@ -853,11 +918,13 @@ mod tests {
             "A",
             30_000_000_000,
         );
-        let before =
-            RunConfigurationSnapshot::capture(&board, [0x11; 32], 11, &grid).unwrap();
+        let before = RunConfigurationSnapshot::capture(&board, [0x11; 32], 11, &grid).unwrap();
         board.frequency_sweep.as_mut().unwrap().stop_hz = Rational::integer(29_000_000_000);
         let error = RunConfigurationSnapshot::capture(&board, [0x11; 32], 11, &grid).unwrap_err();
-        assert_eq!(error, RunConfigurationSnapshotError::FrequencyGridDoesNotMatchSweep);
+        assert_eq!(
+            error,
+            RunConfigurationSnapshotError::FrequencyGridDoesNotMatchSweep
+        );
         assert!(before.verify());
     }
 
@@ -871,7 +938,10 @@ mod tests {
             30_000_000_000,
         );
         let error = RunConfigurationSnapshot::capture(&board, [0x11; 32], 99, &grid).unwrap_err();
-        assert_eq!(error, RunConfigurationSnapshotError::MissingPortConfiguration);
+        assert_eq!(
+            error,
+            RunConfigurationSnapshotError::MissingPortConfiguration
+        );
     }
 
     #[test]
@@ -914,6 +984,9 @@ mod tests {
             1,
             &[0x44; 32],
         );
-        assert_eq!(hex(&digest), "2cae158e837bdc4e4064a0b158a9728f7e651e66d26bc4e59462673bec62040c");
+        assert_eq!(
+            hex(&digest),
+            "2cae158e837bdc4e4064a0b158a9728f7e651e66d26bc4e59462673bec62040c"
+        );
     }
 }
