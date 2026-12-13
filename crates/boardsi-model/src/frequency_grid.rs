@@ -576,6 +576,47 @@ mod tests {
         );
     }
 
+
+    #[test]
+    fn narrow_ghz_logarithmic_sweeps_preserve_sub_hz_spacing() {
+        let three = profile(
+            FrequencySweepMode::Logarithmic,
+            Rational::integer(1_000_000_000),
+            Rational::integer(1_000_000_001),
+            3,
+            false,
+        );
+        let three_grid = materialize_frequency_grid(&three).unwrap();
+        let midpoint = three_grid.points()[1].to_f64_hz().unwrap();
+        assert!(
+            (midpoint - 1_000_000_000.5).abs() < 1.0e-5,
+            "three-point midpoint: {midpoint:.9}"
+        );
+
+        let ten = profile(
+            FrequencySweepMode::Logarithmic,
+            Rational::integer(1_000_000_000),
+            Rational::integer(1_000_000_001),
+            10,
+            false,
+        );
+        let ten_grid = materialize_frequency_grid(&ten).unwrap();
+        assert_eq!(ten_grid.total_point_count(), 10);
+        let actual: Vec<f64> = ten_grid
+            .points()
+            .iter()
+            .map(|point| point.to_f64_hz().unwrap())
+            .collect();
+        for (index, frequency) in actual.iter().enumerate() {
+            let expected = 1_000_000_000.0 + index as f64 / 9.0;
+            assert!(
+                (frequency - expected).abs() < 1.0e-5,
+                "point {index}: actual={frequency:.9}, expected={expected:.9}"
+            );
+        }
+        assert!(actual.windows(2).all(|pair| pair[0] < pair[1]));
+    }
+
     #[test]
     fn logarithmic_grid_rejects_values_outside_q32_32_frequency_range() {
         let below_resolution = profile(
