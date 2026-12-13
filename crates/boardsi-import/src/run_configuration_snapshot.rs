@@ -1127,20 +1127,22 @@ mod tests {
         assert_changed(fresh(), |board| {
             let mut record = board.reference_assignments.iter().next().unwrap().clone();
             record.revision.push_str("-changed");
-            board.reference_assignments =
-                ReferenceAssignments::from_records(board, [record]).unwrap();
+            let updated = ReferenceAssignments::from_records(board, [record]).unwrap();
+            board.reference_assignments = updated;
         });
         // 8. signal definitions
         assert_changed(fresh(), |board| {
             let mut record = board.signal_definitions.iter().next().unwrap().clone();
             record.id += 1;
-            board.signal_definitions = SignalDefinitions::from_records(board, [record]).unwrap();
+            let updated = SignalDefinitions::from_records(board, [record]).unwrap();
+            board.signal_definitions = updated;
         });
         // 9. port configurations
         assert_changed(fresh(), |board| {
             let mut record = board.port_configurations.get(11).unwrap().clone();
             record.revision.push_str("-changed");
-            board.port_configurations = PortConfigurations::from_records(board, [record]).unwrap();
+            let updated = PortConfigurations::from_records(board, [record]).unwrap();
+            board.port_configurations = updated;
         });
         // 10. frequency sweep
         assert_changed(fresh(), |board| {
