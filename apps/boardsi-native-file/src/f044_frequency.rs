@@ -125,6 +125,90 @@ fn parse_profile(request: &Value) -> Result<FrequencySweepConfiguration, String>
     Ok(profile)
 }
 
+/// Read-only F045 materialization. Source identity and profile identity are
+/// checked before and after work; no Native write or derived extension occurs.
+pub(super) fn preview(args: &[OsString]) -> Result<Value, String> {
+    let source = arg_path(args, 1)?;
+    let digest = arg_text(args, 2)?;
+    let expected_id = arg_text(args, 3)?;
+    let expected_revision = arg_text(args, 4)?;
+    if digest.len() != 64
+        || !digest.bytes().all(|b| b.is_ascii_hexdigit())
+        || expected_id.is_empty()
+        || expected_revision.is_empty()
+    {
+        return Err(fail("BSI_F045_REQUEST"));
+    }
+    let digest = digest.to_ascii_lowercase();
+    if file_sha256(&source)? != digest {
+        return Err(fail("BSI_SOURCE_CHANGED"));
+    }
+    let loaded = load(&source).map_err(native_error)?;
+    if file_sha256(&source)? != digest {
+        return Err(fail("BSI_SOURCE_CHANGED"));
+    }
+    let profile = loaded
+        .model()
+        .frequency_sweep
+        .as_ref()
+        .ok_or_else(|| fail("BSI_F045_PROFILE_MISSING"))?;
+    if profile.id.to_string() != expected_id || profile.revision != expected_revision {
+        return Err(fail("BSI_F045_PROFILE_STALE"));
+    }
+    let grid = boardsi_model::materialize_frequency_grid(profile)
+        .map_err(|_| fail("BSI_F045_GRID_INVALID"))?;
+    let snapshot = boardsi_import::frequency_grid_snapshot::FrequencyGridSnapshot::capture(grid);
+    if !snapshot.verify() {
+        return Err(fail("BSI_F045_SNAPSHOT_INTEGRITY"));
+    }
+    if file_sha256(&source)? != digest {
+        return Err(fail("BSI_SOURCE_CHANGED"));
+    }
+    let grid = snapshot.grid();
+    let indexes = [
+        0usize,
+        grid.total_point_count() / 2,
+        grid.total_point_count() - 1,
+    ];
+    let mut samples = Vec::new();
+    for index in indexes {
+        if samples
+            .iter()
+            .any(|row: &Value| row["index"].as_u64() == Some(index as u64))
+        {
+            continue;
+        }
+        let point = grid.points()[index];
+        let canonical = match point {
+            boardsi_model::FrequencyGridPoint::ExactHz(value) => {
+                format!("{}/{} Hz", value.numerator(), value.denominator())
+            }
+            boardsi_model::FrequencyGridPoint::LogarithmicHzQ32(value) => format!("Q32.32:{value}"),
+        };
+        let hz = point.to_f64_hz().map_err(|_| fail("BSI_F045_PRECISION"))?;
+        samples.push(json!({"index":index,"canonical":canonical,"frequency_hz":hz}));
+    }
+    Ok(json!({
+        "protocol":"BSI_NATIVE_FILE_V1",
+        "action":"preview-frequency-grid",
+        "source_sha256":digest,
+        "profile_id":grid.profile_id().to_string(),
+        "profile_revision":grid.profile_revision(),
+        "mode":format!("{:?}",grid.mode()),
+        "configuration_version":grid.configuration_version(),
+        "algorithm_version":grid.algorithm_version(),
+        "rf_point_count":grid.rf_point_count(),
+        "total_point_count":grid.total_point_count(),
+        "includes_dc":grid.includes_dc(),
+        "snapshot_schema_version":snapshot.schema_version(),
+        "snapshot_sha256":snapshot.digest_hex(),
+        "samples":samples,
+        "grid_status":"GRID_MATERIALIZED_NOT_RUN",
+        "solver_readiness":"NOT_RUN",
+        "physical_si":"NOT_RUN"
+    }))
+}
+
 pub(super) fn run(args: &[OsString]) -> Result<Value, String> {
     let source = arg_path(args, 1)?;
     let target = arg_path(args, 2)?;
@@ -460,6 +544,98 @@ mod tests {
         assert_eq!(super::run(&args).unwrap_err(), "BSI_SOURCE_CHANGED");
         assert!(!target.exists());
         assert_eq!(super::super::file_sha256(&source).unwrap(), digest);
+    }
+
+    #[test]
+    fn preview_materializes_immutable_grid_without_modifying_native_source() {
+        let dir = directory();
+        let source = dir.join("preview.bsi");
+        let mut board = super::super::f043_fixture::fixture();
+        board.frequency_sweep = Some(FrequencySweepConfiguration {
+            id: 7,
+            revision: "preview-A".into(),
+            mode: FrequencySweepMode::Logarithmic,
+            start_hz: Rational::integer(1_000_000),
+            stop_hz: Rational::integer(30_000_000_000),
+            point_count: 61,
+            include_dc: true,
+            grid_algorithm_version: FREQUENCY_SWEEP_GRID_ALGORITHM_VERSION,
+        });
+        save(&source, &board).unwrap();
+        let before = super::super::file_sha256(&source).unwrap();
+        let args = vec![
+            OsString::from("preview-frequency-grid"),
+            source.as_os_str().to_owned(),
+            OsString::from(before.clone()),
+            OsString::from("7"),
+            OsString::from("preview-A"),
+        ];
+        let receipt = super::preview(&args).unwrap();
+        assert_eq!(receipt["action"], "preview-frequency-grid");
+        assert_eq!(receipt["grid_status"], "GRID_MATERIALIZED_NOT_RUN");
+        assert_eq!(receipt["solver_readiness"], "NOT_RUN");
+        assert_eq!(receipt["physical_si"], "NOT_RUN");
+        assert_eq!(receipt["rf_point_count"], 61);
+        assert_eq!(receipt["total_point_count"], 62);
+        assert_eq!(receipt["includes_dc"], true);
+        assert_eq!(receipt["snapshot_schema_version"], 1);
+        assert_eq!(receipt["snapshot_sha256"].as_str().unwrap().len(), 64);
+        assert_eq!(receipt["samples"].as_array().unwrap().len(), 3);
+        assert_eq!(super::super::file_sha256(&source).unwrap(), before);
+
+        let stale = vec![
+            OsString::from("preview-frequency-grid"),
+            source.as_os_str().to_owned(),
+            OsString::from(before),
+            OsString::from("7"),
+            OsString::from("preview-B"),
+        ];
+        assert_eq!(
+            super::preview(&stale).unwrap_err(),
+            "BSI_F045_PROFILE_STALE"
+        );
+        assert_eq!(
+            super::super::file_sha256(&source).unwrap(),
+            receipt["source_sha256"].as_str().unwrap()
+        );
+    }
+
+    #[test]
+    fn linear_preview_materializes_exact_rational_grid_and_preserves_source() {
+        let dir = directory();
+        let source = dir.join("linear-preview.bsi");
+        let mut board = super::super::f043_fixture::fixture();
+        board.frequency_sweep = Some(FrequencySweepConfiguration {
+            id: 8,
+            revision: "linear-preview-A".into(),
+            mode: FrequencySweepMode::Linear,
+            start_hz: Rational::integer(0),
+            stop_hz: Rational::integer(10),
+            point_count: 6,
+            include_dc: true,
+            grid_algorithm_version: FREQUENCY_SWEEP_GRID_ALGORITHM_VERSION,
+        });
+        save(&source, &board).unwrap();
+        let before = super::super::file_sha256(&source).unwrap();
+        let args = vec![
+            OsString::from("preview-frequency-grid"),
+            source.as_os_str().to_owned(),
+            OsString::from(before.clone()),
+            OsString::from("8"),
+            OsString::from("linear-preview-A"),
+        ];
+        let receipt = super::preview(&args).unwrap();
+        assert_eq!(receipt["mode"], "Linear");
+        assert_eq!(receipt["rf_point_count"], 6);
+        assert_eq!(receipt["total_point_count"], 6);
+        assert_eq!(receipt["includes_dc"], true);
+        assert_eq!(receipt["grid_status"], "GRID_MATERIALIZED_NOT_RUN");
+        let samples = receipt["samples"].as_array().unwrap();
+        assert_eq!(samples.len(), 3);
+        assert_eq!(samples[0]["canonical"], "0/1 Hz");
+        assert_eq!(samples[1]["canonical"], "6/1 Hz");
+        assert_eq!(samples[2]["canonical"], "10/1 Hz");
+        assert_eq!(super::super::file_sha256(&source).unwrap(), before);
     }
 
     #[test]
