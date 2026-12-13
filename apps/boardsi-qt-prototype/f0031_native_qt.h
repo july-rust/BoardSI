@@ -1040,6 +1040,7 @@ class F0031NativePanel final : public QWidget {
                 receipt.value("includes_dc").toBool()==expectedFrequencyPreviewRow_.value("include_dc").toBool() &&
                 receipt.value("configuration_version").toInt(-1)==1 &&
                 receipt.value("algorithm_version").toInt(-1)==1 &&
+                receipt.value("snapshot_schema_version").toInt(-1)==1 &&
                 receipt.value("grid_status").toString()=="GRID_MATERIALIZED_NOT_RUN" &&
                 receipt.value("solver_readiness").toString()=="NOT_RUN" &&
                 receipt.value("physical_si").toString()=="NOT_RUN" &&
