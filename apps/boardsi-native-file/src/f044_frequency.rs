@@ -259,7 +259,7 @@ mod tests {
             OsString::from(digest),
             OsString::from(body),
         ];
-        super::super::run(&args)
+        super::run(&args)
     }
 
     #[test]
@@ -410,7 +410,7 @@ mod tests {
             OsString::from("0".repeat(64)),
             OsString::from(valid),
         ];
-        assert_eq!(super::super::run(&args).unwrap_err(), "BSI_SOURCE_CHANGED");
+        assert_eq!(super::run(&args).unwrap_err(), "BSI_SOURCE_CHANGED");
         assert!(!target.exists());
         assert_eq!(super::super::file_sha256(&source).unwrap(), digest);
     }

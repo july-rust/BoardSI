@@ -467,7 +467,7 @@ pub(crate) fn write_board(tx: &Transaction<'_>, board: &BoardModel, uuid: &str) 
     if let Some(profile) = board.frequency_sweep.as_ref() {
         use crate::frequency_evidence::{encode, NAME, VERSION};
         let payload = encode(profile)?;
-        user_extension_bytes = crate::port_evidence::checked_total_user_extension_bytes(
+        crate::port_evidence::checked_total_user_extension_bytes(
             user_extension_bytes,
             payload.len(),
         )?;
