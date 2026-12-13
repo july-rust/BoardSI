@@ -44,6 +44,7 @@ pub struct FrequencyGrid {
     profile_id: u64,
     profile_revision: String,
     mode: FrequencySweepMode,
+    configuration_version: u16,
     algorithm_version: u16,
     rf_point_count: u32,
     includes_dc: bool,
@@ -54,6 +55,7 @@ impl FrequencyGrid {
     pub fn profile_id(&self) -> u64 { self.profile_id }
     pub fn profile_revision(&self) -> &str { &self.profile_revision }
     pub fn mode(&self) -> FrequencySweepMode { self.mode }
+    pub fn configuration_version(&self) -> u16 { self.configuration_version }
     pub fn algorithm_version(&self) -> u16 { self.algorithm_version }
     pub fn rf_point_count(&self) -> u32 { self.rf_point_count }
     pub fn includes_dc(&self) -> bool { self.includes_dc }
@@ -86,6 +88,7 @@ pub fn materialize_frequency_grid(
         profile_id: config.id,
         profile_revision: config.revision.clone(),
         mode: config.mode,
+        configuration_version: config.grid_algorithm_version,
         algorithm_version: FREQUENCY_GRID_MATERIALIZATION_ALGORITHM_VERSION,
         rf_point_count: config.point_count,
         includes_dc: config.include_dc,
@@ -355,7 +358,7 @@ mod tests {
         }).collect();
         assert!(q.windows(2).all(|pair| pair[0] < pair[1]));
 
-        let collapsed = profile(FrequencySweepMode::Logarithmic, Rational::integer(1), Rational::new(1_000_001, 1_000_000).unwrap(), 100_000, false);
+        let collapsed = profile(FrequencySweepMode::Logarithmic, Rational::integer(1), Rational::new(1_000_000_001, 1_000_000_000).unwrap(), 100_000, false);
         assert_eq!(materialize_frequency_grid(&collapsed), Err(ModelError::PrecisionLoss));
     }
 
