@@ -11,8 +11,8 @@ use std::cmp::Ordering;
 pub const FREQUENCY_GRID_MATERIALIZATION_ALGORITHM_VERSION: u16 = 1;
 const SNAPSHOT_SCHEMA: &str = "boardsi-frequency-grid-snapshot-v1";
 const SNAPSHOT_DOMAIN: &[u8] = b"BoardSI F045 frequency-grid snapshot v1\0";
-const LN_2: f64 = 0.6931471805599453;
-const SQRT_2: f64 = 1.4142135623730951;
+const LN_2: f64 = std::f64::consts::LN_2;
+const SQRT_2: f64 = std::f64::consts::SQRT_2;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FrequencyGridError {
