@@ -1411,8 +1411,18 @@ static bool runF044FrequencyQualification(const QString &nativeBinary,
     if(row.value("mode")!="Logarithmic" || row.value("point_count").toInt(-1)!=61 ||
        row.value("start_hz").toObject().value("numerator")!="1250000" ||
        row.value("stop_hz").toObject().value("numerator")!="30000000000")return false;
+    auto *gridPreview=panel->findChild<QPushButton *>("f045FrequencyPreview");
+    auto *nativeSummary=panel->findChild<QPlainTextEdit *>("f0031NativeSummary");
+    if(!gridPreview || !nativeSummary || !gridPreview->isEnabled())return false;
+    gridPreview->click();
+    if(!finish() || !panel->status().contains("Frequency Grid Preview") ||
+       !nativeSummary->toPlainText().contains("FREQUENCY GRID / IMMUTABLE SNAPSHOT") ||
+       !nativeSummary->toPlainText().contains("Solver NOT_RUN") ||
+       !QRegularExpression("Snapshot SHA-256: [0-9a-f]{64}")
+            .match(nativeSummary->toPlainText()).hasMatch() || digestOf(logarithmic).isEmpty())return false;
     if(!configure(invalid,"Logarithmic","0","Hz","30","GHz",31,true,false) || QFileInfo::exists(invalid) || digestOf(file)!=sourceDigest)return false;
     evidence=QJsonObject{{"linear_round_trip",true},{"logarithmic_round_trip",true},
+        {"frequency_grid_preview",true},{"immutable_snapshot_digest",true},
         {"invalid_log_zero_rejected",true},{"save_as_new_only",true},{"source_sha_unchanged",true},
         {"physical_si","NOT_RUN"},{"profile_status","CONFIGURED_NOT_RUN"}};
     qInfo()<<"F044 actual Native Qt Linear/Logarithmic frequency profile create/edit/fail-closed/reopen PASS";
