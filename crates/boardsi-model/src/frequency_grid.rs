@@ -520,12 +520,14 @@ mod tests {
             false,
         );
         let linear_grid = materialize_frequency_grid(&linear).unwrap();
+        assert_eq!(linear_grid.total_point_count(), 2);
         assert_eq!(
-            linear_grid.points(),
-            &[
-                FrequencyGridPoint::ExactHz(Rational::new(1, 3).unwrap()),
-                FrequencyGridPoint::ExactHz(Rational::new(10, 3).unwrap()),
-            ]
+            linear_grid.points()[0],
+            FrequencyGridPoint::ExactHz(Rational::new(1, 3).unwrap())
+        );
+        assert_eq!(
+            linear_grid.points()[1],
+            FrequencyGridPoint::ExactHz(Rational::new(10, 3).unwrap())
         );
 
         let logarithmic = profile(
@@ -562,12 +564,14 @@ mod tests {
             false,
         );
         let two_grid = materialize_frequency_grid(&logarithmic_two).unwrap();
+        assert_eq!(two_grid.total_point_count(), 2);
         assert_eq!(
-            two_grid.points(),
-            &[
-                FrequencyGridPoint::ExactHz(Rational::integer(2)),
-                FrequencyGridPoint::ExactHz(Rational::integer(200)),
-            ]
+            two_grid.points()[0],
+            FrequencyGridPoint::ExactHz(Rational::integer(2))
+        );
+        assert_eq!(
+            two_grid.points()[1],
+            FrequencyGridPoint::ExactHz(Rational::integer(200))
         );
     }
 
