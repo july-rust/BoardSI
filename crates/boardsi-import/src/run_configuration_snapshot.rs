@@ -531,8 +531,8 @@ mod tests {
         ImportSource, Layer, LayerKind, Material, Net, NetRole, ObjectMeta, Orientation, Outline,
         Pad, PadRole, PadShape, Padstack, PadstackLayer, PhysicalPort, Pin, Placement, Point,
         PortConfigurations, Property, QuarterTurn, Rational, ReferenceAssignment,
-        ReferenceAssignments, SignalDefinitions, SourceFile, SourceId, SourceIdentity, Trace,
-        Via, ViaKind, ViaSpan, FREQUENCY_SWEEP_GRID_ALGORITHM_VERSION,
+        ReferenceAssignments, SignalDefinitions, SourceFile, SourceId, SourceIdentity, Trace, Via,
+        ViaKind, ViaSpan, FREQUENCY_SWEEP_GRID_ALGORITHM_VERSION,
     };
     use std::sync::Arc;
 
@@ -1072,7 +1072,10 @@ mod tests {
         );
         let snapshot = RunConfigurationSnapshot::capture(&board, [0x11; 32], 11, &grid).unwrap();
         let captured_board_digest = snapshot.board_model_digest();
-        assert_eq!(snapshot.board_model_digest_schema_version(), BOARD_MODEL_DIGEST_SCHEMA_VERSION);
+        assert_eq!(
+            snapshot.board_model_digest_schema_version(),
+            BOARD_MODEL_DIGEST_SCHEMA_VERSION
+        );
         assert!(snapshot.verify());
 
         // The selected port and frequency grid are unchanged. An unrelated trace
@@ -1080,7 +1083,10 @@ mod tests {
         board.traces[0].width_m = Rational::new(2, 100_000).unwrap();
         assert!(snapshot.verify());
         assert!(!snapshot.verify_against(&board, [0x11; 32], 11).unwrap());
-        assert_ne!(captured_board_digest, BoardModelDigest::capture(&board).digest());
+        assert_ne!(
+            captured_board_digest,
+            BoardModelDigest::capture(&board).digest()
+        );
     }
 
     #[test]
@@ -1104,11 +1110,17 @@ mod tests {
         // 1. kind
         assert_changed(fresh(), |board| board.kind = BoardKind::BgaSubstrate);
         // 2. sources
-        assert_changed(fresh(), |board| board.sources[0].producer.push_str("-changed"));
+        assert_changed(fresh(), |board| {
+            board.sources[0].producer.push_str("-changed")
+        });
         // 3. frames
-        assert_changed(fresh(), |board| board.frames[0].unit_label.push_str("-changed"));
+        assert_changed(fresh(), |board| {
+            board.frames[0].unit_label.push_str("-changed")
+        });
         // 4. stackup
-        assert_changed(fresh(), |board| board.stackup.layers[0].name.push_str("-changed"));
+        assert_changed(fresh(), |board| {
+            board.stackup.layers[0].name.push_str("-changed")
+        });
         // 5. materials
         assert_changed(fresh(), |board| {
             let source = board.sources[0].id.clone();
@@ -1146,7 +1158,12 @@ mod tests {
         });
         // 10. frequency sweep
         assert_changed(fresh(), |board| {
-            board.frequency_sweep.as_mut().unwrap().revision.push_str("-changed");
+            board
+                .frequency_sweep
+                .as_mut()
+                .unwrap()
+                .revision
+                .push_str("-changed");
         });
 
         // Shared IDs/coordinates for the remaining geometry and graph fixtures.
@@ -1154,9 +1171,19 @@ mod tests {
         let frame = |board: &BoardModel| board.frames[0].meta.id.clone();
         let layer = |board: &BoardModel| board.stackup.layers[0].meta.id.clone();
         let signal_net = |board: &BoardModel| {
-            board.nets.iter().find(|net| net.name != "GND").unwrap().meta.id.clone()
+            board
+                .nets
+                .iter()
+                .find(|net| net.name != "GND")
+                .unwrap()
+                .meta
+                .id
+                .clone()
         };
-        let point = |frame_id: ObjectId, x, y| Point { frame: frame_id, ticks: [x, y] };
+        let point = |frame_id: ObjectId, x, y| Point {
+            frame: frame_id,
+            ticks: [x, y],
+        };
 
         // 11. components
         assert_changed(fresh(), |board| {
@@ -1217,7 +1244,9 @@ mod tests {
                 meta: meta(&src, ObjectKind::Area, "GND-AREA"),
                 layer: lyr,
                 net: Some(net),
-                outer: Boundary { segments: Vec::new() },
+                outer: Boundary {
+                    segments: Vec::new(),
+                },
                 cutouts: Vec::new(),
             });
         });
@@ -1294,15 +1323,16 @@ mod tests {
             let src = source(board);
             board.outlines.push(Outline {
                 meta: meta(&src, ObjectKind::Outline, "OUTLINE1"),
-                outer: Boundary { segments: Vec::new() },
+                outer: Boundary {
+                    segments: Vec::new(),
+                },
                 cutouts: Vec::new(),
             });
         });
         // 21. connectivity (node and edge content)
         assert_changed(fresh(), |board| {
             let frm = frame(board);
-            board.connectivity.nodes[0].site =
-                ContactSite::TraceInterior(point(frm, 25, 0));
+            board.connectivity.nodes[0].site = ContactSite::TraceInterior(point(frm, 25, 0));
         });
         assert_changed(fresh(), |board| {
             let src = source(board);

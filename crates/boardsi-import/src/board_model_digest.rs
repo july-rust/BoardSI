@@ -7,11 +7,11 @@ use boardsi_model::{
     CoordinateFrame, CopperArea, Cutout, DielectricKind, Drill, FrequencyRange,
     FrequencySweepConfiguration, FrequencySweepMode, GeometryProvenance, ImportCapability,
     ImportSource, Layer, LayerKind, Material, Net, NetRole, ObjectId, ObjectKind, ObjectMeta,
-    Orientation, Outline, Pad, PadRole, PadShape, Padstack, PadstackLayer, PhysicalPort,
-    Pin, Placement, PortConfiguration, PortConfigurationStatus, PortConfigurationType,
-    PortDirection, PortEndpoint, PortSignalRole, PortTermination,
-    Property, PropertySource, QuarterTurn, Rational, ReferenceAssignment, SignalDefinition,
-    SignalNets, SourceFile, SourceFormat, SourceIdentity, Trace, Via, ViaKind, ViaSpan,
+    Orientation, Outline, Pad, PadRole, PadShape, Padstack, PadstackLayer, PhysicalPort, Pin,
+    Placement, PortConfiguration, PortConfigurationStatus, PortConfigurationType, PortDirection,
+    PortEndpoint, PortSignalRole, PortTermination, Property, PropertySource, QuarterTurn, Rational,
+    ReferenceAssignment, SignalDefinition, SignalNets, SourceFile, SourceFormat, SourceIdentity,
+    Trace, Via, ViaKind, ViaSpan,
 };
 
 pub const BOARD_MODEL_DIGEST_SCHEMA_VERSION: u16 = 1;
@@ -298,7 +298,9 @@ impl CanonicalEncoder {
         self.string(&value.document);
         self.string(&value.revision);
         self.string(&value.method);
-        self.option(value.reference_frequency_hz.as_ref(), |out, item| out.f64(*item));
+        self.option(value.reference_frequency_hz.as_ref(), |out, item| {
+            out.f64(*item)
+        });
         self.option(value.temperature_c.as_ref(), |out, item| out.f64(*item));
     }
 
@@ -808,7 +810,9 @@ impl CanonicalEncoder {
         }
 
         // 10. frequency sweep
-        self.option(board.frequency_sweep.as_ref(), |out, item| out.frequency_sweep(item));
+        self.option(board.frequency_sweep.as_ref(), |out, item| {
+            out.frequency_sweep(item)
+        });
 
         // 11-20. identity-keyed physical object collections
         sorted_objects!(&board.components, component);
@@ -883,9 +887,8 @@ mod tests {
         }
     }
 
-
     fn encoded(encode: impl FnOnce(&mut CanonicalEncoder)) -> [u8; 32] {
-        let mut output = CanonicalEncoder::new(b"BoardSI/F047EnumTest/v1\\0");
+        let mut output = CanonicalEncoder::new(b"BoardSI/F047EnumTest/v1\0");
         encode(&mut output);
         output.finish()
     }
@@ -947,14 +950,18 @@ mod tests {
             encoded(|out| out.quarter_turn(QuarterTurn::Three)),
         ]);
         assert_distinct(vec![
-            encoded(|out| out.orientation(&Orientation::Orthogonal {
-                turn: QuarterTurn::Zero,
-                mirror_x: false,
-            })),
-            encoded(|out| out.orientation(&Orientation::PendingRotation {
-                radians: 0.5,
-                mirror_x: false,
-            })),
+            encoded(|out| {
+                out.orientation(&Orientation::Orthogonal {
+                    turn: QuarterTurn::Zero,
+                    mirror_x: false,
+                })
+            }),
+            encoded(|out| {
+                out.orientation(&Orientation::PendingRotation {
+                    radians: 0.5,
+                    mirror_x: false,
+                })
+            }),
         ]);
         assert_distinct(vec![
             encoded(|out| out.board_kind(BoardKind::Pcb)),
@@ -981,41 +988,63 @@ mod tests {
 
         let source = source("enum");
         let frame = ObjectId::new(&source, ObjectKind::Frame, "frame", "");
-        let point = boardsi_model::Point { frame: frame.clone(), ticks: [1, 2] };
-        let other_point = boardsi_model::Point { frame, ticks: [3, 4] };
+        let point = boardsi_model::Point {
+            frame: frame.clone(),
+            ticks: [1, 2],
+        };
+        let other_point = boardsi_model::Point {
+            frame,
+            ticks: [3, 4],
+        };
         let id = ObjectId::new(&source, ObjectKind::Via, "via", "");
         assert_distinct(vec![
-            encoded(|out| out.boundary_segment(&BoundarySegment::Line {
-                start: point.clone(),
-                end: other_point.clone(),
-            })),
-            encoded(|out| out.boundary_segment(&BoundarySegment::Arc {
-                centre: point.clone(),
-                start: point.clone(),
-                end: other_point.clone(),
-                clockwise: false,
-            })),
+            encoded(|out| {
+                out.boundary_segment(&BoundarySegment::Line {
+                    start: point.clone(),
+                    end: other_point.clone(),
+                })
+            }),
+            encoded(|out| {
+                out.boundary_segment(&BoundarySegment::Arc {
+                    centre: point.clone(),
+                    start: point.clone(),
+                    end: other_point.clone(),
+                    clockwise: false,
+                })
+            }),
         ]);
         assert_distinct(vec![
-            encoded(|out| out.pad_shape(&PadShape::Circle {
-                diameter_m: Rational::integer(1),
-            })),
-            encoded(|out| out.pad_shape(&PadShape::Rectangle {
-                size_m: [Rational::integer(1), Rational::integer(2)],
-            })),
-            encoded(|out| out.pad_shape(&PadShape::Annulus {
-                outer_diameter_m: Rational::integer(2),
-                inner_diameter_m: Rational::integer(1),
-            })),
-            encoded(|out| out.pad_shape(&PadShape::Thermal {
-                round: true,
-                centre_size_m: Rational::integer(1),
-                outer_size_m: Rational::integer(2),
-                spoke_width_m: Rational::integer(1),
-                first_spoke_degrees: 45,
-                spoke_count: 4,
-            })),
-            encoded(|out| out.pad_shape(&PadShape::Custom(Boundary { segments: Vec::new() }))),
+            encoded(|out| {
+                out.pad_shape(&PadShape::Circle {
+                    diameter_m: Rational::integer(1),
+                })
+            }),
+            encoded(|out| {
+                out.pad_shape(&PadShape::Rectangle {
+                    size_m: [Rational::integer(1), Rational::integer(2)],
+                })
+            }),
+            encoded(|out| {
+                out.pad_shape(&PadShape::Annulus {
+                    outer_diameter_m: Rational::integer(2),
+                    inner_diameter_m: Rational::integer(1),
+                })
+            }),
+            encoded(|out| {
+                out.pad_shape(&PadShape::Thermal {
+                    round: true,
+                    centre_size_m: Rational::integer(1),
+                    outer_size_m: Rational::integer(2),
+                    spoke_width_m: Rational::integer(1),
+                    first_spoke_degrees: 45,
+                    spoke_count: 4,
+                })
+            }),
+            encoded(|out| {
+                out.pad_shape(&PadShape::Custom(Boundary {
+                    segments: Vec::new(),
+                }))
+            }),
         ]);
         assert_distinct(vec![
             encoded(|out| out.pad_role(PadRole::Conductive)),
@@ -1035,18 +1064,26 @@ mod tests {
             encoded(|out| out.contact_site(&ContactSite::ArcEnd)),
             encoded(|out| out.contact_site(&ContactSite::PadCentre)),
             encoded(|out| out.contact_site(&ContactSite::ViaCentre)),
-            encoded(|out| out.contact_site(&ContactSite::AreaWitness {
-                point: point.clone(),
-                evidence: "witness".into(),
-            })),
+            encoded(|out| {
+                out.contact_site(&ContactSite::AreaWitness {
+                    point: point.clone(),
+                    evidence: "witness".into(),
+                })
+            }),
             encoded(|out| out.contact_site(&ContactSite::AreaInterior(point))),
         ]);
         assert_distinct(vec![
-            encoded(|out| out.connection_evidence(&ConnectionEvidence::SameLayerContact {
-                evidence: "contact".into(),
-            })),
-            encoded(|out| out.connection_evidence(&ConnectionEvidence::ViaBarrel { via: id.clone() })),
-            encoded(|out| out.connection_evidence(&ConnectionEvidence::AreaContinuity { area: id })),
+            encoded(|out| {
+                out.connection_evidence(&ConnectionEvidence::SameLayerContact {
+                    evidence: "contact".into(),
+                })
+            }),
+            encoded(|out| {
+                out.connection_evidence(&ConnectionEvidence::ViaBarrel { via: id.clone() })
+            }),
+            encoded(|out| {
+                out.connection_evidence(&ConnectionEvidence::AreaContinuity { area: id })
+            }),
         ]);
         assert_distinct(vec![
             encoded(|out| out.port_configuration_type(PortConfigurationType::SingleEnded)),
@@ -1086,17 +1123,25 @@ mod tests {
             temperature_c: Some(25.0),
         };
         let missing = encoded(|out| {
-            out.property(&Property::<f64>::Missing, |encoder, value| encoder.f64(*value));
+            out.property(&Property::<f64>::Missing, |encoder, value| {
+                encoder.f64(*value)
+            });
         });
         let assumed = encoded(|out| {
             out.property(
-                &Property::Assumed { value: 4.2, source: source.clone() },
+                &Property::Assumed {
+                    value: 4.2,
+                    source: source.clone(),
+                },
                 |encoder, value| encoder.f64(*value),
             );
         });
         let confirmed = encoded(|out| {
             out.property(
-                &Property::Confirmed { value: 4.2, source: source.clone() },
+                &Property::Confirmed {
+                    value: 4.2,
+                    source: source.clone(),
+                },
                 |encoder, value| encoder.f64(*value),
             );
         });
