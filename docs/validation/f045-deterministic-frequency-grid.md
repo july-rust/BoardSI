@@ -28,16 +28,16 @@ The grid snapshot is not a full Board/Run Snapshot. It does not prove electrical
 
 - Uses endpoint-inclusive RF points.
 - Preserves configured start and stop as exact Rational values.
-- Uses deterministic integer-only Q24.40 logarithm/exponential arithmetic.
+- Uses deterministic integer-only Q8.56 logarithm/exponential arithmetic.
 - Stores interior RF samples as unsigned Q32.32 Hz.
 - Does not call platform log() or pow().
 - Checks strict monotonicity and rejects precision collapse, underflow, or out-of-range endpoints.
 - Optional DC is a separate exact zero-frequency point and does not increase the RF Point Count.
 
 Algorithm version 1 uses:
-- Rounded Q24.40 ln(2): 762123384786.
-- ln(m) = 2 × (z + z³/3 + …), with z=(m-1)/(m+1), normalized 1≤m<2.
-- A 32-term range-reduced Taylor expansion for the exponential.
+- Rounded Q8.56 ln(2): 49946518145322872.
+- ln(m) = 2 × (z + z³/3 + … + z⁵⁹/59), with z=(m-1)/(m+1), normalized 1≤m<2.
+- A 40-term range-reduced Taylor expansion for the exponential.
 - Q32.32 output truncation as part of the versioned representation.
 
 The Q32.32 Hz representation has a positive representable range from 2^-32 Hz up to, but not including, 2^96 Hz. Values outside this range fail closed. Exact configured endpoints remain Rational and are not replaced by their Q32.32 approximations.
