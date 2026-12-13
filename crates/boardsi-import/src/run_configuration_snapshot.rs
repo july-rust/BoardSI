@@ -1176,12 +1176,13 @@ mod tests {
         // 12. pins
         assert_changed(fresh(), |board| {
             let src = source(board);
+            let net = signal_net(board);
             board.pins.push(Pin {
                 meta: meta(&src, ObjectKind::Pin, "U1.1"),
                 component: ObjectId::new(&src, ObjectKind::Component, "U1", ""),
                 number: "1".into(),
                 pad: ObjectId::new(&src, ObjectKind::Pad, "U1.1", ""),
-                net: Some(signal_net(board)),
+                net: Some(net),
             });
         });
         // 13. traces
@@ -1208,10 +1209,12 @@ mod tests {
         // 15. copper areas
         assert_changed(fresh(), |board| {
             let src = source(board);
+            let lyr = layer(board);
+            let net = signal_net(board);
             board.areas.push(CopperArea {
                 meta: meta(&src, ObjectKind::Area, "GND-AREA"),
-                layer: layer(board),
-                net: Some(signal_net(board)),
+                layer: lyr,
+                net: Some(net),
                 outer: Boundary { segments: Vec::new() },
                 cutouts: Vec::new(),
             });
@@ -1236,6 +1239,7 @@ mod tests {
             let src = source(board);
             let frm = frame(board);
             let padstack = ObjectId::new(&src, ObjectKind::Padstack, "PS1", "");
+            let net = signal_net(board);
             board.pads.push(Pad {
                 meta: meta(&src, ObjectKind::Pad, "PAD1"),
                 position: point(frm, 20, 30),
@@ -1244,7 +1248,7 @@ mod tests {
                     mirror_x: false,
                 },
                 padstack,
-                net: Some(signal_net(board)),
+                net: Some(net),
             });
         });
         // 18. drills
@@ -1268,6 +1272,7 @@ mod tests {
             let lyr = layer(board);
             let drill = ObjectId::new(&src, ObjectKind::Drill, "DRILL1", "");
             let padstack = ObjectId::new(&src, ObjectKind::Padstack, "PS1", "");
+            let net = signal_net(board);
             board.vias.push(Via {
                 meta: meta(&src, ObjectKind::Via, "VIA1"),
                 position: point(frm, 40, 40),
@@ -1278,7 +1283,7 @@ mod tests {
                     last_layer: lyr.clone(),
                 },
                 kind: ViaKind::Through,
-                net: Some(signal_net(board)),
+                net: Some(net),
                 connected_layers: vec![lyr],
             });
         });
