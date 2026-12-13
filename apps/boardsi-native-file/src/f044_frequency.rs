@@ -125,7 +125,6 @@ fn parse_profile(request: &Value) -> Result<FrequencySweepConfiguration, String>
     Ok(profile)
 }
 
-
 /// Read-only F045 materialization. Source identity and profile identity are
 /// checked before and after work; no Native write or derived extension occurs.
 pub(super) fn preview(args: &[OsString]) -> Result<Value, String> {
@@ -133,8 +132,10 @@ pub(super) fn preview(args: &[OsString]) -> Result<Value, String> {
     let digest = arg_text(args, 2)?;
     let expected_id = arg_text(args, 3)?;
     let expected_revision = arg_text(args, 4)?;
-    if digest.len() != 64 || !digest.bytes().all(|b| b.is_ascii_hexdigit())
-        || expected_id.is_empty() || expected_revision.is_empty()
+    if digest.len() != 64
+        || !digest.bytes().all(|b| b.is_ascii_hexdigit())
+        || expected_id.is_empty()
+        || expected_revision.is_empty()
     {
         return Err(fail("BSI_F045_REQUEST"));
     }
@@ -146,7 +147,10 @@ pub(super) fn preview(args: &[OsString]) -> Result<Value, String> {
     if file_sha256(&source)? != digest {
         return Err(fail("BSI_SOURCE_CHANGED"));
     }
-    let profile = loaded.model().frequency_sweep.as_ref()
+    let profile = loaded
+        .model()
+        .frequency_sweep
+        .as_ref()
         .ok_or_else(|| fail("BSI_F045_PROFILE_MISSING"))?;
     if profile.id.to_string() != expected_id || profile.revision != expected_revision {
         return Err(fail("BSI_F045_PROFILE_STALE"));
@@ -161,18 +165,25 @@ pub(super) fn preview(args: &[OsString]) -> Result<Value, String> {
         return Err(fail("BSI_SOURCE_CHANGED"));
     }
     let grid = snapshot.grid();
-    let indexes = [0usize, grid.total_point_count() / 2, grid.total_point_count() - 1];
+    let indexes = [
+        0usize,
+        grid.total_point_count() / 2,
+        grid.total_point_count() - 1,
+    ];
     let mut samples = Vec::new();
     for index in indexes {
-        if samples.iter().any(|row: &Value| row["index"].as_u64() == Some(index as u64)) {
+        if samples
+            .iter()
+            .any(|row: &Value| row["index"].as_u64() == Some(index as u64))
+        {
             continue;
         }
         let point = grid.points()[index];
         let canonical = match point {
-            boardsi_model::FrequencyGridPoint::ExactHz(value) =>
-                format!("{}/{} Hz", value.numerator(), value.denominator()),
-            boardsi_model::FrequencyGridPoint::LogarithmicHzQ32(value) =>
-                format!("Q32.32:{value}"),
+            boardsi_model::FrequencyGridPoint::ExactHz(value) => {
+                format!("{}/{} Hz", value.numerator(), value.denominator())
+            }
+            boardsi_model::FrequencyGridPoint::LogarithmicHzQ32(value) => format!("Q32.32:{value}"),
         };
         let hz = point.to_f64_hz().map_err(|_| fail("BSI_F045_PRECISION"))?;
         samples.push(json!({"index":index,"canonical":canonical,"frequency_hz":hz}));
@@ -534,7 +545,6 @@ mod tests {
         assert_eq!(super::super::file_sha256(&source).unwrap(), digest);
     }
 
-
     #[test]
     fn preview_materializes_immutable_grid_without_modifying_native_source() {
         let dir = directory();
@@ -578,8 +588,14 @@ mod tests {
             OsString::from("7"),
             OsString::from("preview-B"),
         ];
-        assert_eq!(super::preview(&stale).unwrap_err(), "BSI_F045_PROFILE_STALE");
-        assert_eq!(super::super::file_sha256(&source).unwrap(), receipt["source_sha256"].as_str().unwrap());
+        assert_eq!(
+            super::preview(&stale).unwrap_err(),
+            "BSI_F045_PROFILE_STALE"
+        );
+        assert_eq!(
+            super::super::file_sha256(&source).unwrap(),
+            receipt["source_sha256"].as_str().unwrap()
+        );
     }
 
     #[test]
