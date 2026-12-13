@@ -273,13 +273,13 @@ fn ln_u128_q56(value: u128) -> Result<i128, ModelError> {
     let mut power = z_u;
     let mut sum = z;
     for odd in (3_i128..=59).step_by(2) {
-        power = q40_mul(power, z2)?;
+        power = q56_mul(power, z2)?;
         sum = sum
             .checked_add(i128::try_from(power).map_err(|_| ModelError::CoordinateOverflow)? / odd)
             .ok_or(ModelError::CoordinateOverflow)?;
     }
     sum.checked_mul(2)
-        .and_then(|fraction| fraction.checked_add(i128::from(exponent) * LN_2_Q40))
+        .and_then(|fraction| fraction.checked_add(i128::from(exponent) * LN_2_Q56))
         .ok_or(ModelError::CoordinateOverflow)
 }
 
