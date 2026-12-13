@@ -42,6 +42,7 @@ class F012Inspector final : public QWidget {
     QProcess *worker_=nullptr;
     QFileSystemWatcher watcher_;
     bool changed_=false;
+    quint64 sourceWatchGeneration_=0;
     QTimer timeout_, publicationTimer_;
     bool publishing_=false;
     QJsonArray publicationRows_;
@@ -1586,6 +1587,7 @@ class F012Inspector final : public QWidget {
     }
     void watchAcceptedPath(const QString &path,const QString &digest) {
         if(!watcher_.files().isEmpty())watcher_.removePaths(watcher_.files());
+        ++sourceWatchGeneration_;
         resetSearchPagination();resetMemberPagination();
         inFlightSearchTotal_=-1;inFlightMemberTotal_=-1;
 #ifdef BOARDSI_RUNTIME_TEST
@@ -1604,6 +1606,7 @@ class F012Inspector final : public QWidget {
 public:
     explicit F012Inspector(const QString &binary,QWidget *parent=nullptr)
         : QWidget(parent),binary_(binary) {
+        setObjectName("f012Inspector");
         auto *layout=new QVBoxLayout(this);
         auto *bar=new QHBoxLayout;
         categoryBox_=new QComboBox(this);
@@ -1854,6 +1857,7 @@ public:
         connect(&watcher_,&QFileSystemWatcher::fileChanged,this,[this](const QString &path){
             if(path!=path_)return;
             changed_=true;
+            ++sourceWatchGeneration_;
             failSession("FAILED / Native file changed; reopen to revalidate");
         });
         publicationTimer_.setSingleShot(true);
@@ -2074,6 +2078,19 @@ public:
     QString frequencySelectionToken() const {
         return document_+":"+session_+":"+generation_+":"+category_+":"+QString::number(referenceSelectionRevision_);
     }
+    quint64 sourceWatchGeneration() const {
+        return sourceWatchGeneration_;
+    }
+    bool sourceWatchValid() const {
+        return !path_.isEmpty() && !changed_ && watcher_.files().contains(path_);
+    }
+#ifdef BOARDSI_RUNTIME_TEST
+    void invalidateSourceWatchForTest() {
+        changed_=true;
+        ++sourceWatchGeneration_;
+        failSession("FAILED / Native file changed; reopen to revalidate");
+    }
+#endif
 
     // Only an accepted, current Material page can authorize an edit.
     QString materialSelectionToken() const {
