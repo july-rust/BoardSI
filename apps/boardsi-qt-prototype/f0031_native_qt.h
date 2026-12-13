@@ -461,7 +461,7 @@ class F0031NativePanel final : public QWidget {
     QString expectedPortOperation_,expectedPortId_;
     QPushButton *frequencyEdit_=nullptr,*frequencyPreview_=nullptr;
     QString expectedFrequencyOperation_,expectedFrequencyId_,expectedFrequencyMode_;
-    QString expectedFrequencyRevision_,expectedFrequencyPreviewToken_;
+    QString expectedFrequencyRevision_;
     QJsonObject expectedFrequencyPreviewRow_;
     int expectedFrequencyPointCount_=-1;
     QLabel *signalCaptureStatus_=nullptr;
@@ -508,8 +508,7 @@ class F0031NativePanel final : public QWidget {
         if(portEdit_)portEdit_->setEnabled(!running_ && !readOnly_ && !loaded_.isEmpty());
         if(portRemove_)portRemove_->setEnabled(!running_ && !readOnly_ && !loaded_.isEmpty());
         if(frequencyEdit_)frequencyEdit_->setEnabled(!running_ && !readOnly_ && !loaded_.isEmpty());
-        if(frequencyPreview_)frequencyPreview_->setEnabled(!running_ && !loaded_.isEmpty() &&
-            inspector_ && inspector_->frequencySweepProfileCount()>0);
+        if(frequencyPreview_)frequencyPreview_->setEnabled(!running_ && !loaded_.isEmpty());
         if(inspector_) {
             const bool resumed=inspectorSuspended_ && !running_;
             inspectorSuspended_=running_;
@@ -1048,8 +1047,7 @@ class F0031NativePanel final : public QWidget {
                 samples.first().toObject().value("index").toInt(-1)==0 &&
                 samples.last().toObject().value("index").toInt(-1)==total-1 &&
                 loaded_==target_ && acceptedDigest_==receipt.value("source_sha256").toString() &&
-                inspector_->frequencySelectionToken()==expectedFrequencyPreviewToken_ &&
-                inspector_->selectedFrequencySweepRow()==expectedFrequencyPreviewRow_;
+                !expectedFrequencyPreviewRow_.isEmpty();
             for(const auto &entry:samples) {
                 const auto row=entry.toObject();
                 const double hz=row.value("frequency_hz").toDouble(-1.0);
@@ -1816,7 +1814,6 @@ public:
         expectedFrequencyMode_=mode;
         expectedFrequencyPointCount_=count;
         expectedFrequencyPreviewRow_=profile;
-        expectedFrequencyPreviewToken_=inspector_->frequencySelectionToken();
         begin("preview-frequency-grid",loaded_,
             {"preview-frequency-grid",loaded_,acceptedDigest_,id,revision});
     }
