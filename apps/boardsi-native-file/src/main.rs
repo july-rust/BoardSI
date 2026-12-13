@@ -1046,6 +1046,7 @@ fn run() -> Result<Value, String> {
         "save-signal-definition" if args.len() == 5 => f042_signal::run(&args),
         "save-port-configuration" if args.len() == 5 => f043_port::run(&args),
         "save-frequency-sweep" if args.len() == 5 => f044_frequency::run(&args),
+        "preview-frequency-grid" if args.len() == 5 => f044_frequency::preview(&args),
         "save-material" if args.len() == 9 => f036_material::run(&args),
         "save-layer-thickness" if args.len() == 8 => f037_thickness::run(&args),
         "preview-layer-thickness-reflow" if args.len() == 7 => f038_reflow::preview(&args, false),
