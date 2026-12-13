@@ -510,7 +510,6 @@ mod tests {
         );
     }
 
-
     #[test]
     fn two_point_grids_and_fractional_logarithmic_endpoints_are_exact() {
         let linear = profile(
