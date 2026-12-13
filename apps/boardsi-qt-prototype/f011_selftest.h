@@ -1441,12 +1441,16 @@ static bool runF044FrequencyQualification(const QString &nativeBinary,
        row.value("start_hz").toObject().value("numerator")!="1250000" ||
        row.value("stop_hz").toObject().value("numerator")!="30000000000")return false;
     if(!configure(invalid,"Logarithmic","0","Hz","30","GHz",31,true,false) || QFileInfo::exists(invalid) || digestOf(file)!=sourceDigest)return false;
+    panel->forget();
+    if(!panel->loadedPath().isEmpty() || preview->isEnabled() ||
+       previewStatus->text()!="Frequency Grid: not materialized")return false;
     evidence=QJsonObject{{"linear_round_trip",true},{"logarithmic_round_trip",true},
         {"invalid_log_zero_rejected",true},{"save_as_new_only",true},{"source_sha_unchanged",true},
         {"linear_grid_materialized",true},{"logarithmic_grid_materialized",true},
         {"reopen_snapshot_digest_stable",true},{"preview_independent_of_inspector_selection",true},
+        {"forget_clears_preview_status",true},
         {"solver_execution","NOT_RUN"},{"physical_si","NOT_RUN"},{"profile_status","CONFIGURED_NOT_RUN"}};
-    qInfo()<<"F045 actual Native Qt Linear/Logarithmic grid materialization, immutable snapshot and reopen digest PASS";
+    qInfo()<<"F045 actual Native Qt Linear/Logarithmic grid materialization, immutable snapshot, reopen digest and forget lifecycle PASS";
     return true;
 }
 
