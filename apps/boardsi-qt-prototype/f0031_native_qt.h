@@ -1077,7 +1077,7 @@ class F0031NativePanel final : public QWidget {
                     .arg(expectedFrequencyPointCount_).arg(total)+
                 QString("DC included: %1\n")
                     .arg(expectedFrequencyPreviewRow_.value("include_dc").toBool()?"YES":"NO")+
-                "Algorithm: "+(expectedFrequencyMode_=="Linear"?"Exact Rational":"Q32.32 deterministic")+
+                QString("Algorithm: ")+(expectedFrequencyMode_=="Linear"?"Exact Rational":"Q32.32 deterministic")+
                 " materialization v1\n"+
                 "Snapshot SHA-256: "+receipt.value("snapshot_sha256").toString()+"\n"+
                 "Representative samples:\n"+sampleText.join("\n")+"\n\n"+
