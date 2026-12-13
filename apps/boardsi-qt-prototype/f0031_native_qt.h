@@ -462,6 +462,7 @@ class F0031NativePanel final : public QWidget {
     QPushButton *frequencyEdit_=nullptr,*frequencyPreview_=nullptr;
     QString expectedFrequencyOperation_,expectedFrequencyId_,expectedFrequencyMode_;
     QString expectedFrequencyRevision_;
+    quint64 expectedFrequencySourceWatchGeneration_=0;
     QJsonObject expectedFrequencyPreviewRow_;
     int expectedFrequencyPointCount_=-1;
     QLabel *signalCaptureStatus_=nullptr;
@@ -1023,6 +1024,12 @@ class F0031NativePanel final : public QWidget {
         streamBytes_=stream_.bytesReceived();streamBatches_=stream_.batchesReceived();
         stream_.reset(QString());
         if(operation_=="preview-frequency-grid") {
+            const bool sourceWatchCurrent=inspector_ && inspector_->sourceWatchValid() &&
+                inspector_->sourceWatchGeneration()==expectedFrequencySourceWatchGeneration_;
+            if(!sourceWatchCurrent) {
+                state("FAILED / Frequency Grid preview rejected: source watch invalidated");
+                return;
+            }
             const auto samples=receipt.value("samples").toArray();
             const int total=expectedFrequencyPointCount_ +
                 ((expectedFrequencyMode_=="Logarithmic" &&
@@ -1798,6 +1805,10 @@ public:
     }
     void previewFrequencyGrid() {
         if(running_ || loaded_.isEmpty())return;
+        if(!inspector_ || !inspector_->sourceWatchValid()) {
+            state("FAILED / Frequency Grid preview unavailable: source watch invalid");
+            return;
+        }
         const auto profile=inspector_->selectedFrequencySweepRow();
         if(profile.isEmpty()) {
             state("Select the Frequency Sweep profile in Inspector before previewing");
@@ -1814,6 +1825,7 @@ public:
         }
         expectedFrequencyId_=id;
         expectedFrequencyRevision_=revision;
+        expectedFrequencySourceWatchGeneration_=inspector_->sourceWatchGeneration();
         expectedFrequencyMode_=mode;
         expectedFrequencyPointCount_=count;
         expectedFrequencyPreviewRow_=profile;
