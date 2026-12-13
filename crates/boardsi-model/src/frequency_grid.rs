@@ -1,15 +1,16 @@
 //! Deterministic materialization of F044 frequency-sweep profiles.
 //!
 //! Linear samples remain exact Canonical Rational Hz values. Logarithmic
-//! samples use a platform-independent integer-only Q32.32 algorithm; no
+//! samples use a platform-independent integer-only Q32.32 output with Q24.40 internal logarithmic arithmetic; no
 //! platform libm transcendental function participates in grid generation.
 use crate::{FrequencySweepConfiguration, FrequencySweepMode, ModelError, Rational};
 
 const Q32_ONE: u128 = 1_u128 << 32;
+const Q40_ONE: u128 = 1_u128 << 40;
+const Q40_ONE_I: i128 = 1_i128 << 40;
 pub const FREQUENCY_GRID_MATERIALIZATION_ALGORITHM_VERSION: u16 = 1;
-const Q32_ONE_I: i128 = 1_i128 << 32;
-/// Rounded Q32.32 representation of ln(2), fixed by algorithm version 1.
-const LN_2_Q32: i128 = 2_977_044_472;
+/// Rounded Q24.40 representation of ln(2), fixed by algorithm version 1.
+const LN_2_Q40: i128 = 762_123_384_786;
 
 /// A frequency point retains its canonical representation.
 /// Linear and DC values are exact Rational Hz; logarithmic RF points are
@@ -134,8 +135,8 @@ fn materialize_logarithmic(
         return Err(ModelError::PrecisionLoss);
     }
 
-    let ln_start = ln_rational_q32(config.start_hz)?;
-    let ln_stop = ln_rational_q32(config.stop_hz)?;
+    let ln_start = ln_rational_q40(config.start_hz)?;
+    let ln_stop = ln_rational_q40(config.stop_hz)?;
     let delta = ln_stop.checked_sub(ln_start).ok_or(ModelError::CoordinateOverflow)?;
     if delta <= 0 {
         return Err(ModelError::PrecisionLoss);
@@ -200,38 +201,38 @@ fn rational_to_q32(value: Rational) -> Result<u128, ModelError> {
     }
 }
 
-fn q32_mul(a: u128, b: u128) -> Result<u128, ModelError> {
+fn q40_mul(a: u128, b: u128) -> Result<u128, ModelError> {
     a.checked_mul(b)
         .map(|product| product >> 32)
         .ok_or(ModelError::CoordinateOverflow)
 }
 
-/// ln(value) in signed Q32.32, using ln(m)=2(z+z^3/3+...) and
+/// ln(value) in signed Q24.40, using ln(m)=2(z+z^3/3+...) and
 /// value=m*2^exponent, where 1<=m<2. All operations are integer-only.
-fn ln_u128_q32(value: u128) -> Result<i128, ModelError> {
+fn ln_u128_q40(value: u128) -> Result<i128, ModelError> {
     if value == 0 {
         return Err(ModelError::InvalidFrequencySweep);
     }
     let exponent = 127_i32 - value.leading_zeros() as i32;
-    let mantissa = if exponent >= 32 {
-        value >> (exponent - 32)
+    let mantissa = if exponent >= 40 {
+        value >> (exponent - 40)
     } else {
-        value.checked_shl((32 - exponent) as u32)
+        value.checked_shl((40 - exponent) as u32)
             .ok_or(ModelError::CoordinateOverflow)?
     };
     let mantissa = i128::try_from(mantissa).map_err(|_| ModelError::CoordinateOverflow)?;
-    let one = Q32_ONE_I;
+    let one = Q40_ONE_I;
     let numerator = (mantissa - one).checked_mul(one)
         .ok_or(ModelError::CoordinateOverflow)?;
     let denominator = mantissa.checked_add(one)
         .ok_or(ModelError::CoordinateOverflow)?;
     let z = numerator / denominator;
     let z_u = u128::try_from(z).map_err(|_| ModelError::PrecisionLoss)?;
-    let z2 = q32_mul(z_u, z_u)?;
+    let z2 = q40_mul(z_u, z_u)?;
     let mut power = z_u;
     let mut sum = z;
     for odd in (3_i128..=39).step_by(2) {
-        power = q32_mul(power, z2)?;
+        power = q40_mul(power, z2)?;
         sum = sum.checked_add(i128::try_from(power).map_err(|_| ModelError::CoordinateOverflow)? / odd)
             .ok_or(ModelError::CoordinateOverflow)?;
     }
@@ -240,40 +241,43 @@ fn ln_u128_q32(value: u128) -> Result<i128, ModelError> {
         .ok_or(ModelError::CoordinateOverflow)
 }
 
-fn ln_rational_q32(value: Rational) -> Result<i128, ModelError> {
+fn ln_rational_q40(value: Rational) -> Result<i128, ModelError> {
     if !value.positive() {
         return Err(ModelError::InvalidFrequencySweep);
     }
     let numerator = u128::try_from(value.numerator()).map_err(|_| ModelError::InvalidFrequencySweep)?;
     let denominator = u128::try_from(value.denominator()).map_err(|_| ModelError::InvalidFrequencySweep)?;
-    ln_u128_q32(numerator)?
-        .checked_sub(ln_u128_q32(denominator)?)
+    ln_u128_q40(numerator)?
+        .checked_sub(ln_u128_q40(denominator)?)
         .ok_or(ModelError::CoordinateOverflow)
 }
 
-/// exp(value) in unsigned Q32.32. Range reduction uses ln(2), followed by
-/// a 24-term Taylor series on [0, ln(2)); all arithmetic is integer-only.
+/// exp(value) in unsigned Q32.32. Range reduction uses Q24.40 ln(2),
+/// followed by a 32-term Taylor series on [0, ln(2)); all arithmetic is integer-only.
 fn exp_q32(value: i128) -> Result<u128, ModelError> {
-    let exponent = value.div_euclid(LN_2_Q32);
-    let remainder = value.rem_euclid(LN_2_Q32) as u128;
-    let mut term = Q32_ONE;
-    let mut sum = Q32_ONE;
-    for divisor in 1_u128..=24 {
-        term = q32_mul(term, remainder)? / divisor;
+    let exponent = value.div_euclid(LN_2_Q40);
+    let remainder = value.rem_euclid(LN_2_Q40) as u128;
+    let mut term = Q40_ONE;
+    let mut sum = Q40_ONE;
+    for divisor in 1_u128..=32 {
+        term = q40_mul(term, remainder)? / divisor;
         sum = sum.checked_add(term).ok_or(ModelError::CoordinateOverflow)?;
     }
+    // Convert the Q24.40 Taylor result to Q32.32 only after range reduction.
     if exponent >= 0 {
         let shift = u32::try_from(exponent).map_err(|_| ModelError::PrecisionLoss)?;
-        if shift >= 128 || sum > (u128::MAX >> shift) {
+        let q32 = sum >> 8;
+        if shift >= 128 || q32 > (u128::MAX >> shift) {
             return Err(ModelError::PrecisionLoss);
         }
-        Ok(sum << shift)
+        Ok(q32 << shift)
     } else {
         let shift = u32::try_from(-exponent).map_err(|_| ModelError::PrecisionLoss)?;
-        if shift >= 128 {
+        let total_shift = shift.checked_add(8).ok_or(ModelError::PrecisionLoss)?;
+        if total_shift >= 128 {
             return Err(ModelError::PrecisionLoss);
         }
-        let result = sum >> shift;
+        let result = sum >> total_shift;
         if result == 0 { Err(ModelError::PrecisionLoss) } else { Ok(result) }
     }
 }
