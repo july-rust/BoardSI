@@ -895,6 +895,23 @@ mod tests {
     }
 
     #[test]
+    fn board_model_digest_has_stable_independent_golden_vector() {
+        let source = source("A");
+        let mut board = BoardModel::empty(BoardKind::Pcb);
+        board.sources.push(ImportSource {
+            id: source.clone(),
+            producer: "test".into(),
+            producer_version: "1".into(),
+            capability: ImportCapability::default(),
+        });
+        board.nets.push(net(&source, "DATA"));
+        assert_eq!(
+            BoardModelDigest::capture(&board).digest_hex(),
+            "c0c6bacf9e0fb77db21bc8136fa594568308ddf43d92650382c9422546d2193a"
+        );
+    }
+
+    #[test]
     fn source_and_object_collection_order_is_canonical() {
         let source_a = source("A");
         let source_b = source("B");
