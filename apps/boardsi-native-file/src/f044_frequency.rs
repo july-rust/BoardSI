@@ -574,8 +574,7 @@ mod tests {
         // after the Native path is replaced by a different valid document.
         let replaceable = dir.join("f049-replaceable.bsi");
         fs::copy(&linear, &replaceable).unwrap();
-        let retained =
-            VerifiedRunConfigurationSnapshot::capture(&replaceable, 1, &grid).unwrap();
+        let retained = VerifiedRunConfigurationSnapshot::capture(&replaceable, 1, &grid).unwrap();
         let retained_document_digest = retained.snapshot().native_document_sha256();
         let retained_model_digest = BoardModelDigest::capture(retained.model()).digest();
         assert_eq!(
