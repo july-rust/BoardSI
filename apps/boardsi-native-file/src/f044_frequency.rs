@@ -526,6 +526,21 @@ mod tests {
             verified.snapshot().board_model_digest(),
             BoardModelDigest::capture(loaded.model()).digest()
         );
+        assert!(boardsi_native::canonical_semantics_equal(
+            verified.model(),
+            loaded.model()
+        ));
+        assert_eq!(verified.is_read_only(), loaded.is_read_only());
+        assert_eq!(
+            verified.drill_evidence().is_some(),
+            loaded.drill_evidence().is_some()
+        );
+        assert_eq!(
+            BoardModelDigest::capture(verified.model()).digest(),
+            verified.snapshot().board_model_digest()
+        );
+        let cloned_verified = verified.clone();
+        assert!(std::ptr::eq(verified.model(), cloned_verified.model()));
         assert_eq!(
             verified,
             VerifiedRunConfigurationSnapshot::capture(&linear, 1, &grid).unwrap()
@@ -554,6 +569,34 @@ mod tests {
             changed_snapshot.snapshot().board_model_digest()
         );
         assert!(!verified.verify_against(&changed).unwrap());
+
+        // F049: the verified wrapper retains the original decoded model even
+        // after the Native path is replaced by a different valid document.
+        let replaceable = dir.join("f049-replaceable.bsi");
+        fs::copy(&linear, &replaceable).unwrap();
+        let retained =
+            VerifiedRunConfigurationSnapshot::capture(&replaceable, 1, &grid).unwrap();
+        let retained_document_digest = retained.snapshot().native_document_sha256();
+        let retained_model_digest = BoardModelDigest::capture(retained.model()).digest();
+        assert_eq!(
+            retained_model_digest,
+            retained.snapshot().board_model_digest()
+        );
+        fs::copy(&changed, &replaceable).unwrap();
+        assert!(!retained.verify_against(&replaceable).unwrap());
+        assert_eq!(
+            retained.snapshot().native_document_sha256(),
+            retained_document_digest
+        );
+        assert_eq!(
+            BoardModelDigest::capture(retained.model()).digest(),
+            retained_model_digest
+        );
+        assert_ne!(
+            BoardModelDigest::capture(load(&replaceable).unwrap().model()).digest(),
+            retained_model_digest
+        );
+
         let wrong_profile = {
             let mut p = profile.clone();
             p.revision = "different".into();
