@@ -55,10 +55,7 @@ impl VerifiedRunConfigurationSnapshot {
     /// Re-read a Native document and compare against this captured selection.
     /// Native/read/invalid-configuration failures remain errors (fail closed).
     /// This does not claim the path remains unchanged after the check returns.
-    pub fn verify_against(
-        &self,
-        path: impl AsRef<Path>,
-    ) -> Result<bool, VerifiedRunSnapshotError> {
+    pub fn verify_against(&self, path: impl AsRef<Path>) -> Result<bool, VerifiedRunSnapshotError> {
         let current = Self::capture(
             path,
             self.snapshot.port_configuration_id(),

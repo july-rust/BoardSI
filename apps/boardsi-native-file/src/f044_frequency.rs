@@ -536,15 +536,23 @@ mod tests {
         assert!(VerifiedRunConfigurationSnapshot::capture(&source, 1, &grid).is_err());
         let changed = dir.join("f048-changed.bsi");
         let mut changed_model = loaded.model().clone();
-        changed_model.traces.iter_mut().find(|trace| trace.net.is_none()).unwrap().width_m =
-            Rational::new(1, 50_000).unwrap();
+        changed_model
+            .traces
+            .iter_mut()
+            .find(|trace| trace.net.is_none())
+            .unwrap()
+            .width_m = Rational::new(1, 50_000).unwrap();
         save(&changed, &changed_model).unwrap();
         let changed_snapshot =
             VerifiedRunConfigurationSnapshot::capture(&changed, 1, &grid).unwrap();
-        assert_ne!(verified.snapshot().native_document_sha256(),
-            changed_snapshot.snapshot().native_document_sha256());
-        assert_ne!(verified.snapshot().board_model_digest(),
-            changed_snapshot.snapshot().board_model_digest());
+        assert_ne!(
+            verified.snapshot().native_document_sha256(),
+            changed_snapshot.snapshot().native_document_sha256()
+        );
+        assert_ne!(
+            verified.snapshot().board_model_digest(),
+            changed_snapshot.snapshot().board_model_digest()
+        );
         assert!(!verified.verify_against(&changed).unwrap());
         let wrong_profile = {
             let mut p = profile.clone();

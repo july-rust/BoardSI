@@ -115,7 +115,13 @@ fn reject_sidecars(path: &Path, suffixes: &[&str]) -> Result<()> {
         let mut name = path.as_os_str().to_os_string();
         name.push(suffix);
         match fs::symlink_metadata(std::path::PathBuf::from(name)) {
-            Ok(_) => return Err(invalid("external SQLite sidecar")),
+            Ok(_) => {
+                return Err(invalid(if suffix == "-journal" {
+                    "external rollback journal"
+                } else {
+                    "external WAL sidecar"
+                }))
+            }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
             Err(e) => return Err(e.into()),
         }
@@ -228,9 +234,12 @@ fn load_bound_with(
     use rusqlite::{ffi, serialize::OwnedData, DatabaseName};
     use std::ptr::NonNull;
 
-    preflight(path)?;
-    reject_sidecars(path, &["-journal"])?;
-    let mut source = File::open(path)?;
+    // Resolve aliases before checking companion files: a journal belongs to
+    // the actual database, not necessarily the caller's symlink spelling.
+    let resolved = fs::canonicalize(path)?;
+    preflight(&resolved)?;
+    reject_sidecars(&resolved, &["-journal"])?;
+    let mut source = File::open(&resolved)?;
     let metadata = source.metadata()?;
     let len = metadata.len();
     if !metadata.is_file() || !(100..=MAX_FILE).contains(&len) {
@@ -271,7 +280,13 @@ fn load_bound_with(
     // Reject observed source changes, including path replacement, before
     // publication. The SHA/BoardModel binding itself does not rely on this
     // second read: both came from the single private immutable image.
-    confirm_bound_source(path, len, &digest)?;
+    if fs::canonicalize(path)? != resolved {
+        return Err(NativeError::SourceChanged);
+    }
+    confirm_bound_source(&resolved, len, &digest)?;
+    if fs::canonicalize(path)? != resolved {
+        return Err(NativeError::SourceChanged);
+    }
     Ok((loaded, digest))
 }
 
@@ -324,6 +339,7 @@ mod f048_tests {
         assert_eq!(fs::read(&path).unwrap(), original);
 
         let result = load_bound_with(&path, || {
+            fs::remove_file(&path)?;
             fs::copy(&replacement, &path)?;
             Ok(())
         });

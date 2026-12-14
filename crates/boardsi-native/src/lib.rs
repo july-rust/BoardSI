@@ -12,9 +12,8 @@ mod shared;
 mod signal_evidence;
 mod storage_validation;
 mod store;
-mod write;
 mod verified_run;
-pub use verified_run::{VerifiedRunConfigurationSnapshot, VerifiedRunSnapshotError};
+mod write;
 pub use bsig::{Field, GeometryRecord};
 pub use gerber_evidence::{DrillObservation, GerberDrillEvidence};
 pub use migration::{migrate_to_current, MigrationReceipt, CURRENT_SCHEMA};
@@ -23,6 +22,7 @@ pub use store::{
     load, save, save_guarded, save_new_with_drill_evidence_guarded,
     save_with_drill_evidence_guarded, LoadedBoard,
 };
+pub use verified_run::{VerifiedRunConfigurationSnapshot, VerifiedRunSnapshotError};
 
 #[derive(Debug)]
 pub enum NativeError {
