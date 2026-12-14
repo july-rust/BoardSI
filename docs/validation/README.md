@@ -101,4 +101,4 @@ Stage 5B archived and newly reproduced Gate Q remain FAIL; AC-P1 PENDING, PH-08 
 
 F_048 follow-up: [Verified Document–Snapshot Binding](f048-verified-document-snapshot-binding.md) — **DEFINED-SCOPE QUALIFIED**; PR #733 CI 16/16, exact-HEAD Codex no findings, Main Push 13/13; solver and physical SI remain `NOT_RUN`.
 
-F_049 implementation: [Retained Verified BoardModel Snapshot](f049-retained-verified-boardmodel.md) — retain the exact decoded `LoadedBoard` beside the unchanged v2 run identity; immutable model and optional drill-evidence access; qualification is pending. No Worker, IPC, Solver or physical SI promotion.
+F_049: [Retained Verified BoardModel Snapshot](f049-retained-verified-boardmodel.md) — implementation PR #735 merged; unchanged v2 identity with retained immutable model and optional drill-evidence access. [Final qualification receipt](https://github.com/july-rust/BoardSI/pull/735#issuecomment-7700399802). No Worker, IPC, Solver or physical SI promotion.
