@@ -318,57 +318,6 @@ fn confirm_bound_source(path: &Path, len: u64, digest: &[u8; 32]) -> Result<()> 
     Ok(())
 }
 
-#[cfg(test)]
-mod f048_tests {
-    use super::*;
-    use boardsi_model::BoardKind;
-
-    #[test]
-    fn bound_image_matches_file_and_rejects_deterministic_replacement() {
-        let dir = std::env::temp_dir().join(format!("boardsi-f048-{}", uuid()));
-        fs::create_dir(&dir).unwrap();
-        let path = dir.join("source.bsi");
-        let replacement = dir.join("replacement.bsi");
-        save(&path, &BoardModel::empty(BoardKind::Pcb)).unwrap();
-        save(&replacement, &BoardModel::empty(BoardKind::BgaSubstrate)).unwrap();
-        let original = fs::read(&path).unwrap();
-        let expected: [u8; 32] = Sha256::digest(&original).into();
-        let (loaded, digest) = load_bound(&path).unwrap();
-        assert_eq!(digest, expected);
-        assert_eq!(loaded.model().kind, BoardKind::Pcb);
-        assert_eq!(fs::read(&path).unwrap(), original);
-
-        let result = load_bound_with(&path, || {
-            fs::remove_file(&path)?;
-            fs::copy(&replacement, &path)?;
-            Ok(())
-        });
-        assert!(matches!(result, Err(NativeError::SourceChanged)));
-        assert_eq!(fs::read(&path).unwrap(), fs::read(&replacement).unwrap());
-        fs::remove_dir_all(dir).unwrap();
-    }
-
-    #[test]
-    fn bound_image_rejects_sidecars_and_preserves_source() {
-        let dir = std::env::temp_dir().join(format!("boardsi-f048-{}", uuid()));
-        fs::create_dir(&dir).unwrap();
-        let path = dir.join("source.bsi");
-        save(&path, &BoardModel::empty(BoardKind::Pcb)).unwrap();
-        let original = fs::read(&path).unwrap();
-        for suffix in ["-journal", "-wal", "-shm"] {
-            let sidecar = dir.join(format!("source.bsi{suffix}"));
-            fs::write(&sidecar, b"sidecar").unwrap();
-            assert!(load_bound(&path).is_err());
-            fs::remove_file(sidecar).unwrap();
-        }
-        assert_eq!(fs::read(&path).unwrap(), original);
-        let bad = dir.join("bad.bsi");
-        fs::write(&bad, vec![0u8; 100]).unwrap();
-        assert!(load_bound(&bad).is_err());
-        assert!(load_bound(&dir.join("missing.bsi")).is_err());
-        fs::remove_dir_all(dir).unwrap();
-    }
-}
 /// Qualification-only failpoint: compiled out of normal application builds.
 /// Parent CI process can inspect a fully validated staging DB, then terminate
 /// this child before the sole destination replacement operation.
@@ -629,4 +578,56 @@ fn save_impl(
     })();
     drop(owner); // Removes the unused stage and releases/removes its marker.
     result
+}
+
+#[cfg(test)]
+mod f048_tests {
+    use super::*;
+    use boardsi_model::BoardKind;
+
+    #[test]
+    fn bound_image_matches_file_and_rejects_deterministic_replacement() {
+        let dir = std::env::temp_dir().join(format!("boardsi-f048-{}", uuid()));
+        fs::create_dir(&dir).unwrap();
+        let path = dir.join("source.bsi");
+        let replacement = dir.join("replacement.bsi");
+        save(&path, &BoardModel::empty(BoardKind::Pcb)).unwrap();
+        save(&replacement, &BoardModel::empty(BoardKind::BgaSubstrate)).unwrap();
+        let original = fs::read(&path).unwrap();
+        let expected: [u8; 32] = Sha256::digest(&original).into();
+        let (loaded, digest) = load_bound(&path).unwrap();
+        assert_eq!(digest, expected);
+        assert_eq!(loaded.model().kind, BoardKind::Pcb);
+        assert_eq!(fs::read(&path).unwrap(), original);
+
+        let result = load_bound_with(&path, || {
+            fs::remove_file(&path)?;
+            fs::copy(&replacement, &path)?;
+            Ok(())
+        });
+        assert!(matches!(result, Err(NativeError::SourceChanged)));
+        assert_eq!(fs::read(&path).unwrap(), fs::read(&replacement).unwrap());
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn bound_image_rejects_sidecars_and_preserves_source() {
+        let dir = std::env::temp_dir().join(format!("boardsi-f048-{}", uuid()));
+        fs::create_dir(&dir).unwrap();
+        let path = dir.join("source.bsi");
+        save(&path, &BoardModel::empty(BoardKind::Pcb)).unwrap();
+        let original = fs::read(&path).unwrap();
+        for suffix in ["-journal", "-wal", "-shm"] {
+            let sidecar = dir.join(format!("source.bsi{suffix}"));
+            fs::write(&sidecar, b"sidecar").unwrap();
+            assert!(load_bound(&path).is_err());
+            fs::remove_file(sidecar).unwrap();
+        }
+        assert_eq!(fs::read(&path).unwrap(), original);
+        let bad = dir.join("bad.bsi");
+        fs::write(&bad, vec![0u8; 100]).unwrap();
+        assert!(load_bound(&bad).is_err());
+        assert!(load_bound(&dir.join("missing.bsi")).is_err());
+        fs::remove_dir_all(dir).unwrap();
+    }
 }

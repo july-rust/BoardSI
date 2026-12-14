@@ -535,7 +535,7 @@ mod tests {
         assert!(VerifiedRunConfigurationSnapshot::capture(&unsupported, 1, &grid).is_err());
         assert!(VerifiedRunConfigurationSnapshot::capture(&source, 1, &grid).is_err());
         let changed = dir.join("f048-changed.bsi");
-        let mut changed_model = loaded.model().clone();
+        let mut changed_model = load(&linear).unwrap().into_editable().unwrap();
         changed_model
             .traces
             .iter_mut()
