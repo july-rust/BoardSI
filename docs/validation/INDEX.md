@@ -33,7 +33,7 @@
 - [F_045 Deterministic Frequency Grid Materialization and Immutable Snapshot](f045-deterministic-frequency-grid.md) — **DEFINED-SCOPE QUALIFIED**; PR #727 final HEAD `199472b2a5a0`, exact-head PR CI 17/17, exact-head Codex review no major findings, Native Model/Snapshot/Worker and actual Qt 3/3 native platforms PASS, protected squash merge `7088eed9`, exact Main Push CI 13/13, Issue #726 closed. Solver readiness and physical SI remain `NOT_RUN`.
 - [F_046 Native Run Configuration Snapshot Core](f046-native-run-configuration-snapshot.md) — bounded deterministic identity for the Native document, selected F043 Port Configuration, F042 Signal Definition and exact F045 grid; final implementation/qualification receipt: [Issue #729](https://github.com/july-rust/BoardSI/issues/729). Solver readiness and physical SI remain `NOT_RUN`.
 - [F_047 Full BoardModel Content Digest Binding](f047-boardmodel-content-digest.md) — **DEFINED-SCOPE QUALIFICATION COMPLETE · PR #731**; canonical digest for all 22 BoardModel top-level fields, streaming SHA-256 and RunConfigurationSnapshot v2. Exact-HEAD review, protected merge and Main Push CI verified; solver readiness and physical SI remain `NOT_RUN`.
-- [F_048 Verified Document–Snapshot Binding](f048-verified-document-snapshot-binding.md) — implementation submitted; qualification pending. Solver readiness and physical SI remain `NOT_RUN`.
+- [F_048 Verified Document–Snapshot Binding](f048-verified-document-snapshot-binding.md) — **DEFINED-SCOPE QUALIFIED**; PR #733 CI 16/16, exact-HEAD Codex no findings, protected squash merge `90b6170e`, Main Push 13/13. Solver readiness and physical SI remain `NOT_RUN`.
 
 ## F_003 Native BSI Writer/Reader · 2026-11-15 KST
 
