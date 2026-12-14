@@ -1,10 +1,10 @@
 //! F048/F049: verified Native document identity with retained decoded BoardModel.
 use crate::{store, GerberDrillEvidence, LoadedBoard, NativeError};
-use boardsi_model::BoardModel;
 use boardsi_import::frequency_grid_snapshot::FrequencyGridSnapshot;
 use boardsi_import::run_configuration_snapshot::{
     RunConfigurationSnapshot, RunConfigurationSnapshotError,
 };
+use boardsi_model::BoardModel;
 use std::path::Path;
 use std::sync::Arc;
 
