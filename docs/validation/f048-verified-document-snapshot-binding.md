@@ -1,6 +1,6 @@
 # F_048 — Native .bsi Verified Document–Snapshot Binding
 
-**Status:** IMPLEMENTATION SUBMITTED — CI, independent review, merge and Main receipt pending.  
+**Status:** DEFINED-SCOPE QUALIFICATION COMPLETE — verified 2026-12-14 KST.  
 **Baseline:** `main@9ff5d2c01d0163b4fbd8337e3eceb12fe7331809`.
 
 ## Defined scope
@@ -21,8 +21,28 @@
 - Deterministic replacement between capture and decode; sidecar, missing and corrupt input rejection; source preservation.
 - Stale changed geometry and wrong port/grid/unsupported extension rejected or distinguished.
 - Existing Native Compatibility, workspace debug/release and three native platform qualification, documentation checks, exact-HEAD review, protected merge and exact Main Push evidence.
-- Final receipt will be recorded on the implementation PR after evidence exists.
+- [Final receipt on implementation PR #733](https://github.com/july-rust/BoardSI/pull/733#issuecomment-7687818459).
 
 No Native SQLite schema, Worker/IPC, Qt, solver, RLGC or S-parameter implementation changes.
 
 Run configuration: `RUN_CONFIGURATION_SNAPSHOT_CAPTURED_NOT_RUN`. Solver readiness and physical SI remain `NOT_RUN`.
+
+## Final qualification receipt — 2026-12-14 KST
+
+- [Implementation PR #733](https://github.com/july-rust/BoardSI/pull/733), corrected final source HEAD `ba7764a3d07e20fc9391be08180e250eb2675a1d`.
+- Initial HEAD: 10/16 workflows succeeded; six failed due to E0596 fixture ownership and Clippy test-module ordering. Both corrected without changing product logic or reducing CI gates.
+- Corrected PR: 16/16 workflows succeeded. [Numerical core](https://github.com/july-rust/BoardSI/actions/runs/49196250128), [Qt runtime](https://github.com/july-rust/BoardSI/actions/runs/49196250130), [Native Worker](https://github.com/july-rust/BoardSI/actions/runs/49196250171), [F004 compatibility](https://github.com/july-rust/BoardSI/actions/runs/49196250082).
+- [Exact-HEAD Codex code review](https://github.com/july-rust/BoardSI/pull/733#issuecomment-7683197642): complete, no findings or unresolved review threads. Separate security review not run.
+- Protected squash merge [90b6170e](https://github.com/july-rust/BoardSI/commit/90b6170e5425d88db57c89ef54dfc95eefa4a106), full SHA `90b6170e5425d88db57c89ef54dfc95eefa4a106`, at 12:15:51 KST.
+- Exact implementation Main Push: 13/13 workflows succeeded. [Numerical core](https://github.com/july-rust/BoardSI/actions/runs/49204106865), [Qt runtime](https://github.com/july-rust/BoardSI/actions/runs/49204106782), [Native Worker](https://github.com/july-rust/BoardSI/actions/runs/49204106831), [F004 compatibility](https://github.com/july-rust/BoardSI/actions/runs/49204106717).
+- Main numerical job logs confirm both bound-image tests and the saved F043/F044/F048 fixture regression in debug and release on all four platforms.
+
+| Main numerical job | Debug + release passed | Failed |
+|---|---:|---:|
+| [Windows x64](https://github.com/july-rust/BoardSI/actions/runs/49204106865/job/151368255956) | 2296 | 0 |
+| [Windows ARM64](https://github.com/july-rust/BoardSI/actions/runs/49204106865/job/151368255988) | 2296 | 0 |
+| [macOS ARM64](https://github.com/july-rust/BoardSI/actions/runs/49204106865/job/151368255925) | 2298 | 0 |
+| [Linux x64](https://github.com/july-rust/BoardSI/actions/runs/49204106865/job/151368255931) | 2298 | 0 |
+| Total test executions | 9188 | 0 |
+
+Counts are test executions, not unique test cases. Qt and Native Worker qualification on Windows x64, Windows ARM64 and macOS ARM64 passed; Linux Qt offscreen remains provisional. The defined implementation scope is complete; existing safety limitations and NOT_RUN solver/physical SI states remain unchanged.

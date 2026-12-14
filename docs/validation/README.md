@@ -99,4 +99,4 @@ Stage 5B archived and newly reproduced Gate Q remain FAIL; AC-P1 PENDING, PH-08 
 
 [F044 fixed Frequency Sweep ledger](f044-native-frequency-sweep-configuration.md): **DEFINED-SCOPE QUALIFIED** — [PR #723](https://github.com/july-rust/BoardSI/pull/723) passed 17/17 CI workflows, exact-HEAD Codex found no major findings and all three review threads were resolved. Protected squash merge Main commit `f0021d0d1606c064f0a68dcf7b3a6788348dcbe0`; exact Main Push CI passed 13/13. Native Model/Extension/Worker and actual Qt create/edit/fail-closed/reopen passed on Windows x64, Windows ARM64 and macOS ARM64. Linux offscreen Qt remains provisional. Profile state is `CONFIGURED_NOT_RUN`; frequency-grid materialization, Solver execution and physical SI are excluded.
 
-F_048 follow-up: [Verified Document–Snapshot Binding](f048-verified-document-snapshot-binding.md) — qualification pending; solver and physical SI remain `NOT_RUN`.
+F_048 follow-up: [Verified Document–Snapshot Binding](f048-verified-document-snapshot-binding.md) — **DEFINED-SCOPE QUALIFIED**; PR #733 CI 16/16, exact-HEAD Codex no findings, Main Push 13/13; solver and physical SI remain `NOT_RUN`.
