@@ -85,6 +85,14 @@ fn preflight(path: &Path) -> Result<()> {
     let mut f = File::open(path)?;
     let mut hdr = [0u8; 100];
     f.read_exact(&mut hdr)?;
+    check_header(&hdr)?;
+    reject_sidecars(path, &["-wal", "-shm"])
+}
+
+fn check_header(hdr: &[u8]) -> Result<()> {
+    if hdr.len() < 100 {
+        return Err(invalid("file header"));
+    }
     if &hdr[..16] != b"SQLite format 3\0" {
         return Err(NativeError::NotNative);
     }
@@ -98,13 +106,16 @@ fn preflight(path: &Path) -> Result<()> {
     if hdr[18] != 1 || hdr[19] != 1 {
         return Err(invalid("WAL/unsupported journal mode"));
     }
-    // Also refuse leftover active WAL/SHM companions, including symlinks.
-    // Never hash only the main DB while SQLite WAL may own newer data.
-    for suffix in ["-wal", "-shm"] {
+    Ok(())
+}
+
+// Refuse sidecars, including symlinks, even if their target is absent.
+fn reject_sidecars(path: &Path, suffixes: &[&str]) -> Result<()> {
+    for &suffix in suffixes {
         let mut name = path.as_os_str().to_os_string();
         name.push(suffix);
         match fs::symlink_metadata(std::path::PathBuf::from(name)) {
-            Ok(_) => return Err(invalid("external WAL sidecar")),
+            Ok(_) => return Err(invalid("external SQLite sidecar")),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
             Err(e) => return Err(e.into()),
         }
@@ -184,19 +195,163 @@ fn checked_connection(path: &Path) -> Result<Connection> {
         path,
         OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
     )?;
-    restrict_connection(&conn);
+    configure_read_connection(&conn)?;
+    check_db(&conn)?;
+    Ok(conn)
+}
+
+fn configure_read_connection(conn: &Connection) -> Result<()> {
+    restrict_connection(conn);
     conn.pragma_update(None, "trusted_schema", "OFF")?;
     conn.pragma_update(None, "foreign_keys", "ON")?;
     conn.busy_timeout(std::time::Duration::from_secs(3))?;
     // Bounded per-connection page cache for read-only validation. The same
     // integrity, foreign-key, schema and canonical checks still run in full.
     conn.pragma_update(None, "cache_size", -16_384)?;
-    check_db(&conn)?;
-    Ok(conn)
+    Ok(())
 }
 pub fn load(path: impl AsRef<Path>) -> Result<LoadedBoard> {
     let conn = checked_connection(path.as_ref())?;
     read::read_board(&conn)
+}
+
+// F048: the exact bytes hashed are the same private image SQLite decodes.
+// No file path is reopened by SQLite and no user-file write is performed.
+pub(crate) fn load_bound(path: &Path) -> Result<(LoadedBoard, [u8; 32])> {
+    load_bound_with(path, || Ok(()))
+}
+
+fn load_bound_with(
+    path: &Path,
+    after_capture: impl FnOnce() -> Result<()>,
+) -> Result<(LoadedBoard, [u8; 32])> {
+    use rusqlite::{ffi, serialize::OwnedData, DatabaseName};
+    use std::ptr::NonNull;
+
+    preflight(path)?;
+    reject_sidecars(path, &["-journal"])?;
+    let mut source = File::open(path)?;
+    let metadata = source.metadata()?;
+    let len = metadata.len();
+    if !metadata.is_file() || !(100..=MAX_FILE).contains(&len) {
+        return Err(invalid("file budget/type"));
+    }
+    let size = len as usize;
+    let mut conn = Connection::open_in_memory()?;
+
+    // Allocate once with SQLite's allocator, which OwnedData must use.
+    // MAX_FILE is below i32::MAX, so the conversion is lossless.
+    let ptr = NonNull::new(unsafe { ffi::sqlite3_malloc(size as i32) }.cast::<u8>())
+        .ok_or_else(|| invalid("native image allocation failed"))?;
+    // SAFETY: ptr is a live SQLite allocation of exactly size bytes. Initialize
+    // before constructing a Rust slice; OwnedData frees it on every early exit.
+    let data = unsafe { OwnedData::from_raw_nonnull(ptr, size) };
+    let digest: [u8; 32] = {
+        let image = unsafe {
+            std::ptr::write_bytes(ptr.as_ptr(), 0, size);
+            std::slice::from_raw_parts_mut(ptr.as_ptr(), size)
+        };
+        source.read_exact(image)?;
+        if source.read(&mut [0u8; 1])? != 0 || source.metadata()?.len() != len {
+            return Err(NativeError::SourceChanged);
+        }
+        check_header(image)?;
+        Sha256::digest(image).into()
+    };
+    drop(source);
+
+    // This private hook permits deterministic replacement/sidecar tests.
+    after_capture()?;
+    conn.deserialize(DatabaseName::Main, data, true)?;
+    configure_read_connection(&conn)?;
+    conn.pragma_update(None, "query_only", "ON")?;
+    check_db(&conn)?;
+    let loaded = read::read_board(&conn)?;
+
+    // Reject observed source changes, including path replacement, before
+    // publication. The SHA/BoardModel binding itself does not rely on this
+    // second read: both came from the single private immutable image.
+    confirm_bound_source(path, len, &digest)?;
+    Ok((loaded, digest))
+}
+
+fn confirm_bound_source(path: &Path, len: u64, digest: &[u8; 32]) -> Result<()> {
+    preflight(path)?;
+    reject_sidecars(path, &["-journal"])?;
+    let mut file = File::open(path)?;
+    let metadata = file.metadata()?;
+    if !metadata.is_file() || metadata.len() != len {
+        return Err(NativeError::SourceChanged);
+    }
+    let mut hasher = Sha256::new();
+    let mut remaining = len;
+    let mut chunk = [0u8; 64 * 1024];
+    while remaining != 0 {
+        let count = remaining.min(chunk.len() as u64) as usize;
+        file.read_exact(&mut chunk[..count])?;
+        hasher.update(&chunk[..count]);
+        remaining -= count as u64;
+    }
+    if file.read(&mut [0u8; 1])? != 0 || file.metadata()?.len() != len {
+        return Err(NativeError::SourceChanged);
+    }
+    let actual: [u8; 32] = hasher.finalize().into();
+    if &actual != digest {
+        return Err(NativeError::SourceChanged);
+    }
+    reject_sidecars(path, &["-wal", "-shm", "-journal"])?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod f048_tests {
+    use super::*;
+    use boardsi_model::BoardKind;
+
+    #[test]
+    fn bound_image_matches_file_and_rejects_deterministic_replacement() {
+        let dir = std::env::temp_dir().join(format!("boardsi-f048-{}", uuid()));
+        fs::create_dir(&dir).unwrap();
+        let path = dir.join("source.bsi");
+        let replacement = dir.join("replacement.bsi");
+        save(&path, &BoardModel::empty(BoardKind::Pcb)).unwrap();
+        save(&replacement, &BoardModel::empty(BoardKind::BgaSubstrate)).unwrap();
+        let original = fs::read(&path).unwrap();
+        let expected: [u8; 32] = Sha256::digest(&original).into();
+        let (loaded, digest) = load_bound(&path).unwrap();
+        assert_eq!(digest, expected);
+        assert_eq!(loaded.model().kind, BoardKind::Pcb);
+        assert_eq!(fs::read(&path).unwrap(), original);
+
+        let result = load_bound_with(&path, || {
+            fs::copy(&replacement, &path)?;
+            Ok(())
+        });
+        assert!(matches!(result, Err(NativeError::SourceChanged)));
+        assert_eq!(fs::read(&path).unwrap(), fs::read(&replacement).unwrap());
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn bound_image_rejects_sidecars_and_preserves_source() {
+        let dir = std::env::temp_dir().join(format!("boardsi-f048-{}", uuid()));
+        fs::create_dir(&dir).unwrap();
+        let path = dir.join("source.bsi");
+        save(&path, &BoardModel::empty(BoardKind::Pcb)).unwrap();
+        let original = fs::read(&path).unwrap();
+        for suffix in ["-journal", "-wal", "-shm"] {
+            let sidecar = dir.join(format!("source.bsi{suffix}"));
+            fs::write(&sidecar, b"sidecar").unwrap();
+            assert!(load_bound(&path).is_err());
+            fs::remove_file(sidecar).unwrap();
+        }
+        assert_eq!(fs::read(&path).unwrap(), original);
+        let bad = dir.join("bad.bsi");
+        fs::write(&bad, vec![0u8; 100]).unwrap();
+        assert!(load_bound(&bad).is_err());
+        assert!(load_bound(&dir.join("missing.bsi")).is_err());
+        fs::remove_dir_all(dir).unwrap();
+    }
 }
 /// Qualification-only failpoint: compiled out of normal application builds.
 /// Parent CI process can inspect a fully validated staging DB, then terminate

@@ -13,6 +13,8 @@ mod signal_evidence;
 mod storage_validation;
 mod store;
 mod write;
+mod verified_run;
+pub use verified_run::{VerifiedRunConfigurationSnapshot, VerifiedRunSnapshotError};
 pub use bsig::{Field, GeometryRecord};
 pub use gerber_evidence::{DrillObservation, GerberDrillEvidence};
 pub use migration::{migrate_to_current, MigrationReceipt, CURRENT_SCHEMA};
