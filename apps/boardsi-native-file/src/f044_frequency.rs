@@ -508,6 +508,62 @@ mod tests {
         assert_eq!(loaded.model().signal_definitions, signals_before);
         assert_eq!(loaded.model().port_configurations, ports_before);
         assert_eq!(super::super::file_sha256(&source).unwrap(), source_digest);
+
+        // F048: real persisted F043/F044 fixture; independently hash the exact
+        // file and the model from the existing reader, not the new wrapper.
+        use boardsi_import::board_model_digest::BoardModelDigest;
+        use boardsi_import::frequency_grid_snapshot::FrequencyGridSnapshot;
+        use boardsi_native::VerifiedRunConfigurationSnapshot;
+        let grid = FrequencyGridSnapshot::capture(
+            boardsi_model::materialize_frequency_grid(profile).unwrap(),
+        );
+        let bytes = fs::read(&linear).unwrap();
+        let expected: [u8; 32] = Sha256::digest(&bytes).into();
+        let verified = VerifiedRunConfigurationSnapshot::capture(&linear, 1, &grid).unwrap();
+        assert!(verified.snapshot().verify());
+        assert_eq!(verified.snapshot().native_document_sha256(), expected);
+        assert_eq!(
+            verified.snapshot().board_model_digest(),
+            BoardModelDigest::capture(loaded.model()).digest()
+        );
+        assert_eq!(
+            verified,
+            VerifiedRunConfigurationSnapshot::capture(&linear, 1, &grid).unwrap()
+        );
+        assert!(verified.verify_against(&linear).unwrap());
+        assert!(VerifiedRunConfigurationSnapshot::capture(&linear, 999, &grid).is_err());
+        assert!(VerifiedRunConfigurationSnapshot::capture(&unsupported, 1, &grid).is_err());
+        assert!(VerifiedRunConfigurationSnapshot::capture(&source, 1, &grid).is_err());
+        let changed = dir.join("f048-changed.bsi");
+        let mut changed_model = load(&linear).unwrap().into_editable().unwrap();
+        changed_model
+            .traces
+            .iter_mut()
+            .find(|trace| trace.net.is_none())
+            .unwrap()
+            .width_m = Rational::new(1, 50_000).unwrap();
+        save(&changed, &changed_model).unwrap();
+        let changed_snapshot =
+            VerifiedRunConfigurationSnapshot::capture(&changed, 1, &grid).unwrap();
+        assert_ne!(
+            verified.snapshot().native_document_sha256(),
+            changed_snapshot.snapshot().native_document_sha256()
+        );
+        assert_ne!(
+            verified.snapshot().board_model_digest(),
+            changed_snapshot.snapshot().board_model_digest()
+        );
+        assert!(!verified.verify_against(&changed).unwrap());
+        let wrong_profile = {
+            let mut p = profile.clone();
+            p.revision = "different".into();
+            p
+        };
+        let wrong_grid = FrequencyGridSnapshot::capture(
+            boardsi_model::materialize_frequency_grid(&wrong_profile).unwrap(),
+        );
+        assert!(VerifiedRunConfigurationSnapshot::capture(&linear, 1, &wrong_grid).is_err());
+        assert_eq!(fs::read(&linear).unwrap(), bytes);
         let log_request = request("Logarithmic", "1.25", "MHz", "30", "GHz", 61, true);
         invoke(&linear, &log, &log_request).unwrap();
         let reopened = load(&log).unwrap();

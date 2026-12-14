@@ -127,3 +127,5 @@ Required state remains:
 - `RUN_CONFIGURATION_SNAPSHOT_CAPTURED_NOT_RUN`
 - Solver readiness: `NOT_RUN`
 - Physical SI: `NOT_RUN`
+
+F_048 follow-up: [Verified Document–Snapshot Binding](f048-verified-document-snapshot-binding.md) tracks the Native byte/model association separately from the unchanged F047 Core API.
