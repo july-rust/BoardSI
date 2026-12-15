@@ -4,7 +4,7 @@ use boardsi_import::frequency_grid_snapshot::FrequencyGridSnapshot;
 use boardsi_import::run_configuration_snapshot::{
     RunConfigurationSnapshot, RunConfigurationSnapshotError,
 };
-use boardsi_model::BoardModel;
+use boardsi_model::{materialize_frequency_grid, BoardModel};
 use std::path::Path;
 use std::sync::Arc;
 
@@ -66,6 +66,37 @@ impl VerifiedRunConfigurationSnapshot {
     ) -> Result<Self, VerifiedRunSnapshotError> {
         let (loaded, digest) =
             store::load_bound(path.as_ref()).map_err(VerifiedRunSnapshotError::Native)?;
+        Self::from_loaded(loaded, digest, port_configuration_id, grid)
+    }
+
+    /// Capture the persisted sweep from the very same verified Native image.
+    /// No independent path load or caller-asserted document digest is used.
+    pub fn capture_saved(
+        path: impl AsRef<Path>,
+        port_configuration_id: u64,
+    ) -> Result<Self, VerifiedRunSnapshotError> {
+        let (loaded, digest) =
+            store::load_bound(path.as_ref()).map_err(VerifiedRunSnapshotError::Native)?;
+        let profile = loaded.model().frequency_sweep.as_ref().ok_or(
+            VerifiedRunSnapshotError::Configuration(
+                RunConfigurationSnapshotError::MissingFrequencySweep,
+            ),
+        )?;
+        let grid = materialize_frequency_grid(profile).map_err(|error| {
+            VerifiedRunSnapshotError::Configuration(
+                RunConfigurationSnapshotError::InvalidFrequencySweep(error),
+            )
+        })?;
+        let grid = FrequencyGridSnapshot::capture(grid);
+        Self::from_loaded(loaded, digest, port_configuration_id, &grid)
+    }
+
+    fn from_loaded(
+        loaded: LoadedBoard,
+        digest: [u8; 32],
+        port_configuration_id: u64,
+        grid: &FrequencyGridSnapshot,
+    ) -> Result<Self, VerifiedRunSnapshotError> {
         let snapshot =
             RunConfigurationSnapshot::capture(loaded.model(), digest, port_configuration_id, grid)
                 .map_err(VerifiedRunSnapshotError::Configuration)?;
