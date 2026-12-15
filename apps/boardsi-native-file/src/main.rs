@@ -19,6 +19,7 @@ mod f042_signal;
 mod f043_fixture;
 mod f043_port;
 mod f044_frequency;
+mod f050_snapshot;
 
 use boardsi_native::{
     canonical_semantics_equal, load, migrate_to_current, recover_owned_staging, save, save_guarded,
@@ -1047,6 +1048,7 @@ fn run() -> Result<Value, String> {
         "save-port-configuration" if args.len() == 5 => f043_port::run(&args),
         "save-frequency-sweep" if args.len() == 5 => f044_frequency::run(&args),
         "preview-frequency-grid" if args.len() == 5 => f044_frequency::preview(&args),
+        "capture-run-snapshot" if args.len() == 6 => f050_snapshot::run(&args),
         "save-material" if args.len() == 9 => f036_material::run(&args),
         "save-layer-thickness" if args.len() == 8 => f037_thickness::run(&args),
         "preview-layer-thickness-reflow" if args.len() == 7 => f038_reflow::preview(&args, false),
