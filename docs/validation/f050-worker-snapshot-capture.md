@@ -10,7 +10,7 @@
 
 ## Targeted regression
 
-Synthetic persisted F043 fixtures exercise single-ended and differential ports, Linear/Logarithmic grids, DC inclusion/exclusion, full-width decimal IDs, deterministic direct API identity comparison, receipt boundary, source preservation, stale replacement, missing sweep, invalid IDs/SHA/revision and corrupt Native input. Test results are pending existing CI. No new dependency or workflow policy.
+Real Worker subprocesses using synthetic persisted F043 fixtures exercise single-ended and differential ports, Linear/Logarithmic grids, DC inclusion/exclusion, full-width decimal IDs, deterministic direct API identity comparison, receipt boundary, source preservation, stale replacement, missing sweep, invalid IDs/SHA/revision and corrupt Native input. Test results are pending existing CI. No new dependency or workflow policy.
 
 ## Qualification and boundaries
 
