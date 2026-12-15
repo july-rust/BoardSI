@@ -63,6 +63,17 @@ fn lock(file: &File) -> io::Result<bool> {
     }
 }
 
+// A newly created owner marker is empty until its writer acquires the lock.
+// Do not contend for that lock during the create-to-lock interval. A full-size
+// marker is only a candidate: recovery still validates its exact bytes while
+// holding the exclusive lock before removing any files.
+fn lock_recovery_marker(file: &File, expected_len: usize) -> io::Result<bool> {
+    if file.metadata()?.len() != expected_len as u64 {
+        return Ok(false);
+    }
+    lock(file)
+}
+
 fn marker_for(stage: &Path) -> PathBuf {
     let mut name = stage.as_os_str().to_os_string();
     name.push(".owner");
@@ -205,14 +216,15 @@ pub fn recover_owned_staging(dir: &Path) -> io::Result<usize> {
             Ok(f) => f,
             Err(_) => continue,
         };
-        match lock(&file) {
+        let expected = format!("{MAGIC}{base}\n");
+        match lock_recovery_marker(&file, expected.len()) {
             Ok(true) => {}
             Ok(false) => continue,
             Err(_) => continue,
         }
         let mut bytes = Vec::new();
         if (&mut file).take(256).read_to_end(&mut bytes).is_err()
-            || bytes != format!("{MAGIC}{base}\n").as_bytes()
+            || bytes != expected.as_bytes()
         {
             continue;
         }
@@ -227,4 +239,49 @@ pub fn recover_owned_staging(dir: &Path) -> io::Result<usize> {
         }
     }
     Ok(recovered)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn recovery_does_not_lock_unpublished_owner_marker() {
+        let dir = std::env::temp_dir().join(format!("boardsi-owner-{}", crate::store::uuid()));
+        fs::create_dir(&dir).unwrap();
+        let stage = dir.join(format!(
+            "{PREFIX}{}-{}-0",
+            std::process::id(),
+            crate::store::uuid()
+        ));
+        let marker = marker_for(&stage);
+        let name = stage_name(&stage).unwrap();
+        let expected = format!("{MAGIC}{name}\n");
+        fs::write(&stage, b"stage").unwrap();
+        let mut writer = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create_new(true)
+            .open(&marker)
+            .unwrap();
+        let reader = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(&marker)
+            .unwrap();
+        // Keep the recovery handle open to model a preempted scanner. The
+        // former unconditional lock would prevent the writer from locking.
+        assert!(!lock_recovery_marker(&reader, expected.len()).unwrap());
+        assert!(lock(&writer).unwrap());
+        writer.write_all(expected.as_bytes()).unwrap();
+        writer.sync_all().unwrap();
+        assert_eq!(recover_owned_staging(&dir).unwrap(), 0);
+        assert!(stage.exists());
+        drop(reader);
+        drop(writer);
+        assert_eq!(recover_owned_staging(&dir).unwrap(), 1);
+        assert!(!stage.exists());
+        assert!(!marker.exists());
+        fs::remove_dir(dir).unwrap();
+    }
 }
