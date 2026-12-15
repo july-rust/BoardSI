@@ -47,7 +47,8 @@ pub(super) fn run(args: &[OsString]) -> Result<Value, String> {
     if !actual.eq_ignore_ascii_case(&expected) {
         return Err(fail("BSI_SOURCE_CHANGED"));
     }
-    if snapshot.frequency_profile_id() != profile || snapshot.frequency_profile_revision() != revision
+    if snapshot.frequency_profile_id() != profile
+        || snapshot.frequency_profile_revision() != revision
     {
         return Err(fail("BSI_F050_PROFILE_STALE"));
     }

@@ -28,10 +28,8 @@ impl Directory {
             .unwrap()
             .as_nanos();
         let seq = SEQUENCE.fetch_add(1, Ordering::Relaxed);
-        let path = std::env::temp_dir().join(format!(
-            "boardsi-f050-{}-{nonce}-{seq}",
-            std::process::id()
-        ));
+        let path =
+            std::env::temp_dir().join(format!("boardsi-f050-{}-{nonce}-{seq}", std::process::id()));
         fs::create_dir(&path).unwrap();
         Self(path)
     }
@@ -68,44 +66,82 @@ fn board(differential: bool, dc: bool) -> BoardModel {
     };
     let entries = if differential {
         vec![
-            ("DATA_P", "p-near", "gnd-near", PortSignalRole::Positive, true),
-            ("DATA_N", "n-near", "gnd-near", PortSignalRole::Negative, true),
-            ("DATA_P", "p-far", "gnd-far", PortSignalRole::Positive, false),
-            ("DATA_N", "n-far", "gnd-far", PortSignalRole::Negative, false),
+            (
+                "DATA_P",
+                "p-near",
+                "gnd-near",
+                PortSignalRole::Positive,
+                true,
+            ),
+            (
+                "DATA_N",
+                "n-near",
+                "gnd-near",
+                PortSignalRole::Negative,
+                true,
+            ),
+            (
+                "DATA_P",
+                "p-far",
+                "gnd-far",
+                PortSignalRole::Positive,
+                false,
+            ),
+            (
+                "DATA_N",
+                "n-far",
+                "gnd-far",
+                PortSignalRole::Negative,
+                false,
+            ),
         ]
     } else {
         vec![
-            ("DATA_SE", "se-near", "gnd-near", PortSignalRole::Single, true),
-            ("DATA_SE", "se-far", "gnd-far", PortSignalRole::Single, false),
+            (
+                "DATA_SE",
+                "se-near",
+                "gnd-near",
+                PortSignalRole::Single,
+                true,
+            ),
+            (
+                "DATA_SE",
+                "se-far",
+                "gnd-far",
+                PortSignalRole::Single,
+                false,
+            ),
         ]
     };
     let ports = entries
         .into_iter()
         .enumerate()
-        .map(|(index, (signal, contact, reference, role, near))| PhysicalPort {
-            number: (index + 1) as u8,
-            endpoint: if near {
-                PortEndpoint::Near
-            } else {
-                PortEndpoint::Far
+        .map(
+            |(index, (signal, contact, reference, role, near))| PhysicalPort {
+                number: (index + 1) as u8,
+                endpoint: if near {
+                    PortEndpoint::Near
+                } else {
+                    PortEndpoint::Far
+                },
+                signal_role: role,
+                direction: if near {
+                    PortDirection::Source
+                } else {
+                    PortDirection::Load
+                },
+                termination: PortTermination::Matched,
+                signal_net: net(signal),
+                reference_net: net("GND"),
+                signal_contact: node(contact),
+                reference_contact: node(reference),
+                zref_ohms: Rational::integer(50),
+                terminal_plane: PortTerminalPlane {
+                    normal_x: 1,
+                    normal_y: 0,
+                },
             },
-            signal_role: role,
-            direction: if near {
-                PortDirection::Source
-            } else {
-                PortDirection::Load
-            },
-            termination: PortTermination::Matched,
-            signal_net: net(signal),
-            reference_net: net("GND"),
-            signal_contact: node(contact),
-            reference_contact: node(reference),
-            zref_ohms: Rational::integer(50),
-            terminal_plane: PortTerminalPlane {
-                normal_x: 1,
-                normal_y: 0,
-            },
-        })
+        )
         .collect();
     let configuration = PortConfiguration {
         id: PORT,
