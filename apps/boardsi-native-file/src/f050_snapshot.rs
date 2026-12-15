@@ -16,7 +16,13 @@ fn id(value: &str) -> Result<u64, String> {
 }
 
 fn hex(bytes: [u8; 32]) -> String {
-    bytes.iter().map(|b| format!("{b:02x}")).collect()
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    let mut out = String::with_capacity(64);
+    for byte in bytes {
+        out.push(HEX[(byte >> 4) as usize] as char);
+        out.push(HEX[(byte & 0x0f) as usize] as char);
+    }
+    out
 }
 
 pub(super) fn run(args: &[OsString]) -> Result<Value, String> {
@@ -34,7 +40,7 @@ pub(super) fn run(args: &[OsString]) -> Result<Value, String> {
     if revision.is_empty() {
         return Err(fail("BSI_F050_REQUEST"));
     }
-    let verified = VerifiedRunConfigurationSnapshot::capture_saved(&source, port).map_err(
+    let verified = VerifiedRunConfigurationSnapshot::capture_saved(source, port).map_err(
         |error| match error {
             VerifiedRunSnapshotError::Native(error) => native_error(error),
             VerifiedRunSnapshotError::Configuration(error) => {

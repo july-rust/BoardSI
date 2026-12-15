@@ -175,11 +175,17 @@ fn board(differential: bool, dc: bool) -> BoardModel {
 }
 
 fn hex(bytes: [u8; 32]) -> String {
-    bytes.iter().map(|b| format!("{b:02x}")).collect()
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    let mut out = String::with_capacity(64);
+    for byte in bytes {
+        out.push(HEX[(byte >> 4) as usize] as char);
+        out.push(HEX[(byte & 0x0f) as usize] as char);
+    }
+    out
 }
 
 fn file_sha256(source: &Path) -> std::io::Result<String> {
-    Ok(hex(Sha256::digest(fs::read(source)?).into()))
+    Ok(format!("{:x}", Sha256::digest(fs::read(source)?)))
 }
 
 fn run(args: &[OsString]) -> Result<Value, String> {
