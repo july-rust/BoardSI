@@ -45,3 +45,11 @@ No Worker/IPC, Qt, Solver, RLGC, S-parameter, physical connectivity, physical SI
 - Existing saved Native fixture regression passed in Debug and Release on Windows x64, Windows ARM64, macOS ARM64 and Linux x64 at the qualified PR HEAD. Linux Qt offscreen remains provisional.
 
 Run configuration remains `RUN_CONFIGURATION_SNAPSHOT_CAPTURED_NOT_RUN`; Solver readiness and physical SI remain `NOT_RUN`.
+
+## Post-merge qualification correction
+
+- Documentation Main commit `03978d3cbc7122bd610f5f08a296ca7580024db7` exposed an existing Native test failure on [Windows x64 F003](https://github.com/july-rust/BoardSI/actions/runs/49425401620): `bound_image_rejects_sidecars_and_preserves_source`, directory creation returned OS error 183 (AlreadyExists).
+- The existing UUID generator hashed time and process ID only; equal inputs across concurrent calls produce equal UUIDs. Same-clock collision is a plausible cause of the observed failure, not a captured proof of the actual input values.
+- The corrective change incorporates a process-local atomic sequence into the existing SHA-256 derivation. It preserves UUID layout and Native file format, does not weaken fail-closed validation, and does not introduce dependencies. This mitigates same-process equal-clock input collisions; it is not a global uniqueness guarantee.
+- Added deterministic same-time/same-PID distinct-sequence coverage and an eight-thread, 1,024-call concurrent UUID uniqueness regression. Existing F048 sidecar and replacement tests remain unchanged.
+- macOS F002 and F004 jobs were cancelled; targeted reruns requested. Final corrective qualification and merge evidence must be verified in the [closure receipt](https://github.com/july-rust/BoardSI/pull/735#issuecomment-7700399802). No pending result is counted as PASS.
