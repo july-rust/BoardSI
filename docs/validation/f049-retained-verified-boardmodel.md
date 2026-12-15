@@ -45,3 +45,18 @@ No Worker/IPC, Qt, Solver, RLGC, S-parameter, physical connectivity, physical SI
 - Existing saved Native fixture regression passed in Debug and Release on Windows x64, Windows ARM64, macOS ARM64 and Linux x64 at the qualified PR HEAD. Linux Qt offscreen remains provisional.
 
 Run configuration remains `RUN_CONFIGURATION_SNAPSHOT_CAPTURED_NOT_RUN`; Solver readiness and physical SI remain `NOT_RUN`.
+
+## Post-merge qualification correction
+
+- Documentation Main commit `03978d3cbc7122bd610f5f08a296ca7580024db7` exposed an existing Native test failure on [Windows x64 F003](https://github.com/july-rust/BoardSI/actions/runs/49425401620): `bound_image_rejects_sidecars_and_preserves_source`, directory creation returned OS error 183 (AlreadyExists).
+- The existing UUID generator hashed time and process ID only; equal inputs across concurrent calls produce equal UUIDs. Same-clock collision is a plausible cause of the observed failure, not a captured proof of the actual input values.
+- The corrective change incorporates a process-local atomic sequence into the existing SHA-256 derivation. It preserves UUID layout and Native file format, does not weaken fail-closed validation, and does not introduce dependencies. This mitigates same-process equal-clock input collisions; it is not a global uniqueness guarantee.
+- Added deterministic same-time/same-PID distinct-sequence coverage and an eight-thread, 1,024-call concurrent UUID uniqueness regression. Existing F048 sidecar and replacement tests remain unchanged.
+- macOS F002 and F004 jobs were cancelled; targeted reruns requested. Final corrective qualification and merge evidence must be verified in the [closure receipt](https://github.com/july-rust/BoardSI/pull/735#issuecomment-7700399802). No pending result is counted as PASS.
+
+### F039 qualification handshake correction
+
+- PR #737 F004 Windows x64 failed twice in the existing F039 staged source-mutation/target-race test: [first attempt](https://github.com/july-rust/BoardSI/actions/runs/49430037361/job/152152459381) returned qualification resume timeout; [second attempt](https://github.com/july-rust/BoardSI/actions/runs/49430037361/job/152180025079) did not reach the staged marker within the original polling window. UUID and F048 sidecar regressions passed both times.
+- Both original handshake windows were approximately 10 seconds, and the parent performed a complete replacement Native save while the worker was paused. Actual runner scheduling cause is undetermined.
+- Pre-create and validate the replacement before starting the worker; use bounded monotonic 60-second deadlines for the F039 marker and qualification-only resume handshake; capture worker output on marker failure and explicitly reject resume timeouts in both race cases. Product latency thresholds, source-change and target preservation assertions, and Native publication guards remain unchanged. The resume hook is compiled out of normal product builds.
+- Exact corrected HEAD qualification must be recorded in the authoritative closure receipt. Prior results are not carried forward as PASS for changed source.

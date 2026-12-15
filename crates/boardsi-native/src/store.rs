@@ -10,6 +10,7 @@ use sha2::{Digest, Sha256};
 use std::fs::{self, File, OpenOptions};
 use std::io::Read;
 use std::path::Path;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 const MAX_FILE: u64 = 512 * 1024 * 1024;
@@ -56,13 +57,21 @@ impl LoadedBoard {
         Ok(self.model)
     }
 }
+static UUID_SEQUENCE: AtomicU64 = AtomicU64::new(0);
+
 pub(crate) fn uuid() -> String {
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default();
+    let sequence = UUID_SEQUENCE.fetch_add(1, Ordering::Relaxed);
+    uuid_from_parts(now.as_nanos(), std::process::id(), sequence)
+}
+
+fn uuid_from_parts(now_nanos: u128, process_id: u32, sequence: u64) -> String {
     let mut hasher = Sha256::new();
-    hasher.update(now.as_nanos().to_le_bytes());
-    hasher.update(std::process::id().to_le_bytes());
+    hasher.update(now_nanos.to_le_bytes());
+    hasher.update(process_id.to_le_bytes());
+    hasher.update(sequence.to_le_bytes());
     let mut bytes: [u8; 16] = hasher.finalize()[..16].try_into().expect("length");
     bytes[6] = (bytes[6] & 0x0f) | 0x40;
     bytes[8] = (bytes[8] & 0x3f) | 0x80;
@@ -343,7 +352,9 @@ fn qualification_before_replace() -> Result<()> {
         // Test-only deterministic source mutation between staging and
         // pre-publication validation. Never enabled in production builds.
         let resume = Path::new(&marker).with_extension("resume");
-        for _ in 0..500 {
+        // Bounded CI handshake, not a product latency criterion.
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+        while std::time::Instant::now() < deadline {
             if resume.is_file() {
                 return Ok(());
             }
@@ -584,6 +595,42 @@ fn save_impl(
 mod f048_tests {
     use super::*;
     use boardsi_model::BoardKind;
+    use std::collections::HashSet;
+    use std::sync::{Arc, Barrier};
+    use std::thread;
+
+    #[test]
+    fn uuid_distinguishes_calls_with_identical_time_and_pid() {
+        let first = uuid_from_parts(42, 7, 0);
+        let second = uuid_from_parts(42, 7, 1);
+        assert_ne!(first, second);
+        assert_eq!(first.len(), 36);
+        assert_eq!(&first[14..15], "4");
+        assert!(matches!(&first[19..20], "8" | "9" | "a" | "b"));
+    }
+
+    #[test]
+    fn uuid_is_distinct_across_concurrent_callers() {
+        const THREADS: usize = 8;
+        const CALLS: usize = 128;
+        let barrier = Arc::new(Barrier::new(THREADS));
+        let handles: Vec<_> = (0..THREADS)
+            .map(|_| {
+                let barrier = Arc::clone(&barrier);
+                thread::spawn(move || {
+                    barrier.wait();
+                    (0..CALLS).map(|_| uuid()).collect::<Vec<_>>()
+                })
+            })
+            .collect();
+        let mut seen = HashSet::new();
+        for handle in handles {
+            for value in handle.join().unwrap() {
+                assert!(seen.insert(value), "duplicate UUID");
+            }
+        }
+        assert_eq!(seen.len(), THREADS * CALLS);
+    }
 
     #[test]
     fn bound_image_matches_file_and_rejects_deterministic_replacement() {
