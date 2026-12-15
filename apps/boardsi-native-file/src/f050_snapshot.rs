@@ -85,4 +85,3 @@ pub(super) fn run(args: &[OsString]) -> Result<Value, String> {
     }
     Ok(receipt)
 }
-

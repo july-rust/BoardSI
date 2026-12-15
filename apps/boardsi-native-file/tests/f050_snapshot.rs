@@ -1,20 +1,19 @@
 //! F050 real one-shot Worker CLI qualification.
+use boardsi_import::frequency_grid_snapshot::FrequencyGridSnapshot;
+use boardsi_model::*;
+use boardsi_native::{load, save, VerifiedRunConfigurationSnapshot};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::ffi::OsString;
-use std::process::Command;
-
-#[path = "../src/f043_fixture.rs"]
-mod f043_fixture;
-
-use boardsi_native::VerifiedRunConfigurationSnapshot;
-use boardsi_import::frequency_grid_snapshot::FrequencyGridSnapshot;
-use boardsi_model::*;
-use boardsi_native::{load, save};
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
+
+#[allow(dead_code)]
+#[path = "../src/f043_fixture.rs"]
+mod f043_fixture;
 
 const PORT: u64 = 9_007_199_254_740_993;
 const PROFILE: u64 = 9_007_199_254_740_995;
@@ -121,8 +120,7 @@ fn board(differential: bool, dc: bool) -> BoardModel {
         revision: "A".into(),
         status: PortConfigurationStatus::ConfiguredUnvalidated,
     };
-    board.port_configurations =
-        PortConfigurations::from_records(&board, [configuration]).unwrap();
+    board.port_configurations = PortConfigurations::from_records(&board, [configuration]).unwrap();
     board.frequency_sweep = Some(FrequencySweepConfiguration {
         id: PROFILE,
         revision: "A".into(),
@@ -183,8 +181,7 @@ fn saved_snapshot_receipt_matches_direct_api() {
         let digest = file_sha256(&source).unwrap();
         let loaded = load(&source).unwrap();
         let profile = loaded.model().frequency_sweep.as_ref().unwrap();
-        let grid =
-            FrequencyGridSnapshot::capture(materialize_frequency_grid(profile).unwrap());
+        let grid = FrequencyGridSnapshot::capture(materialize_frequency_grid(profile).unwrap());
         let direct = VerifiedRunConfigurationSnapshot::capture(&source, PORT, &grid).unwrap();
         let saved = VerifiedRunConfigurationSnapshot::capture_saved(&source, PORT).unwrap();
         assert_eq!(direct, saved);
@@ -258,7 +255,7 @@ fn stale_and_invalid_requests_fail_closed() {
     let dir = Directory::new();
     let source = dir.0.join("source.bsi");
     save(&source, &board(false, false)).unwrap();
-    let digest = super::super::file_sha256(&source).unwrap();
+    let digest = file_sha256(&source).unwrap();
     let bytes = fs::read(&source).unwrap();
     let request = args(&source, &digest);
     let wrong_sha = "0".repeat(64);
@@ -285,7 +282,7 @@ fn stale_and_invalid_requests_fail_closed() {
     let mut no_sweep = board(false, false);
     no_sweep.frequency_sweep = None;
     save(&missing, &no_sweep).unwrap();
-    let digest = super::super::file_sha256(&missing).unwrap();
+    let digest = file_sha256(&missing).unwrap();
     assert!(run(&args(&missing, &digest)).is_err());
     let unsupported = dir.0.join("unsupported.bsi");
     fs::copy(&source, &unsupported).unwrap();
@@ -301,7 +298,7 @@ fn stale_and_invalid_requests_fail_closed() {
     assert_eq!(file_sha256(&unsupported).unwrap(), digest);
     let corrupt = dir.0.join("corrupt.bsi");
     fs::write(&corrupt, b"not SQLite").unwrap();
-    let digest = super::super::file_sha256(&corrupt).unwrap();
+    let digest = file_sha256(&corrupt).unwrap();
     assert!(run(&args(&corrupt, &digest)).is_err());
     assert_eq!(fs::read(&corrupt).unwrap(), b"not SQLite");
 }
