@@ -352,7 +352,9 @@ fn qualification_before_replace() -> Result<()> {
         // Test-only deterministic source mutation between staging and
         // pre-publication validation. Never enabled in production builds.
         let resume = Path::new(&marker).with_extension("resume");
-        for _ in 0..500 {
+        // Bounded CI handshake, not a product latency criterion.
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+        while std::time::Instant::now() < deadline {
             if resume.is_file() {
                 return Ok(());
             }

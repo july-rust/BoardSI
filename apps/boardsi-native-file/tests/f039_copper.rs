@@ -315,7 +315,11 @@ fn f039_reject_unsafe_or_incomplete_edits() {
 #[cfg(feature = "f004-qualification")]
 #[test]
 fn f039_staged_source_mutation_and_target_race_are_rejected() {
-    use std::{process::Stdio, thread, time::Duration};
+    use std::{
+        process::Stdio,
+        thread,
+        time::{Duration, Instant},
+    };
 
     let dir = temp_dir("race");
     for mutate_source in [true, false] {
@@ -325,6 +329,17 @@ fn f039_staged_source_mutation_and_target_race_are_rejected() {
         let resume = marker.with_extension("resume");
         save(&original, &f039_fixture::fixture()).unwrap();
         let sha = digest(&original);
+        // Prepare the replacement before entering the paused interval.
+        let replacement = dir.join("replacement.bsi");
+        if mutate_source {
+            let mut board = f039_fixture::fixture();
+            board.stackup.layers[2].thickness_m = Property::Assumed {
+                value: Rational::new(18, 1_000_000).unwrap(),
+                source: source(),
+            };
+            save(&replacement, &board).unwrap();
+            assert!(load(&replacement).is_ok());
+        }
         let mut worker = Command::new(env!("CARGO_BIN_EXE_boardsi-native-file"))
             .args([
                 "save-copper-thickness-reflow",
@@ -343,27 +358,24 @@ fn f039_staged_source_mutation_and_target_race_are_rejected() {
             .stderr(Stdio::piped())
             .spawn()
             .unwrap();
-        for _ in 0..200 {
-            if marker.exists() || worker.try_wait().unwrap().is_some() {
+        let deadline = Instant::now() + Duration::from_secs(60);
+        while Instant::now() < deadline {
+            if marker.is_file() || worker.try_wait().unwrap().is_some() {
                 break;
             }
             thread::sleep(Duration::from_millis(50));
         }
-        if !marker.exists() {
+        if !marker.is_file() {
             let _ = worker.kill();
-            let _ = worker.wait();
-            panic!("F039 staged pre-publication marker was not reached");
+            let output = worker.wait_with_output().unwrap();
+            panic!(
+                "F039 staged pre-publication marker was not reached; status={}; stdout={:?}; stderr={:?}",
+                output.status,
+                String::from_utf8_lossy(&output.stdout),
+                String::from_utf8_lossy(&output.stderr)
+            );
         }
         if mutate_source {
-            let mut board = f039_fixture::fixture();
-            // Change provenance without changing the contiguous stackup.
-            // The replacement must itself be a valid Native board.
-            board.stackup.layers[2].thickness_m = Property::Assumed {
-                value: Rational::new(18, 1_000_000).unwrap(),
-                source: source(),
-            };
-            let replacement = dir.join("replacement.bsi");
-            save(&replacement, &board).unwrap();
             fs::copy(&replacement, &original).unwrap();
         } else {
             fs::write(&target, b"F039 competing publisher").unwrap();
@@ -371,8 +383,12 @@ fn f039_staged_source_mutation_and_target_race_are_rejected() {
         fs::write(resume, b"resume").unwrap();
         let output = worker.wait_with_output().unwrap();
         assert!(!output.status.success());
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            !stderr.contains("qualification resume timeout"),
+            "F039 did not reach the publication guard: {stderr}"
+        );
         if mutate_source {
-            let stderr = String::from_utf8_lossy(&output.stderr);
             assert!(
                 stderr.contains("BSI_SOURCE_CHANGED"),
                 "expected BSI_SOURCE_CHANGED; stdout={:?}; stderr={stderr}",
