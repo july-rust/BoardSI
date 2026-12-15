@@ -223,9 +223,7 @@ pub fn recover_owned_staging(dir: &Path) -> io::Result<usize> {
             Err(_) => continue,
         }
         let mut bytes = Vec::new();
-        if (&mut file).take(256).read_to_end(&mut bytes).is_err()
-            || bytes != expected.as_bytes()
-        {
+        if (&mut file).take(256).read_to_end(&mut bytes).is_err() || bytes != expected.as_bytes() {
             continue;
         }
         // Missing stage means the process already replaced the destination,
