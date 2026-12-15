@@ -34,7 +34,7 @@
 - [F_046 Native Run Configuration Snapshot Core](f046-native-run-configuration-snapshot.md) — bounded deterministic identity for the Native document, selected F043 Port Configuration, F042 Signal Definition and exact F045 grid; final implementation/qualification receipt: [Issue #729](https://github.com/july-rust/BoardSI/issues/729). Solver readiness and physical SI remain `NOT_RUN`.
 - [F_047 Full BoardModel Content Digest Binding](f047-boardmodel-content-digest.md) — **DEFINED-SCOPE QUALIFICATION COMPLETE · PR #731**; canonical digest for all 22 BoardModel top-level fields, streaming SHA-256 and RunConfigurationSnapshot v2. Exact-HEAD review, protected merge and Main Push CI verified; solver readiness and physical SI remain `NOT_RUN`.
 - [F_048 Verified Document–Snapshot Binding](f048-verified-document-snapshot-binding.md) — **DEFINED-SCOPE QUALIFIED**; PR #733 CI 16/16, exact-HEAD Codex no findings, protected squash merge `90b6170e`, Main Push 13/13. Solver readiness and physical SI remain `NOT_RUN`.
-- [F_049 Retained Verified BoardModel Snapshot](f049-retained-verified-boardmodel.md) — **IMPLEMENTATION IN PROGRESS**; retain the exact `LoadedBoard` decoded from the F_048 private Native image; immutable BoardModel/evidence access; qualification pending.
+- [F_049 Retained Verified BoardModel Snapshot](f049-retained-verified-boardmodel.md) — implementation PR #735 merged, PR CI 13/13 and checks 52/52; [final Main qualification and documentation receipt](https://github.com/july-rust/BoardSI/pull/735#issuecomment-7700399802). Solver readiness and physical SI remain `NOT_RUN`.
 
 ## F_003 Native BSI Writer/Reader · 2026-11-15 KST
 
