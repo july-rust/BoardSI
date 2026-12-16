@@ -11,6 +11,7 @@ mod reference_evidence;
 mod shared;
 mod signal_evidence;
 mod solver_input_handoff;
+mod solver_input_preflight;
 mod storage_validation;
 mod store;
 mod verified_run;
@@ -20,6 +21,10 @@ pub use gerber_evidence::{DrillObservation, GerberDrillEvidence};
 pub use migration::{migrate_to_current, MigrationReceipt, CURRENT_SCHEMA};
 pub use recovery::recover_owned_staging;
 pub use solver_input_handoff::{SolverInputHandoff, SolverInputHandoffError};
+pub use solver_input_preflight::{
+    LayerInputError, LayerPreflight, PhysicalCheckNotEvaluated, PreflightIssue, PreflightStatus,
+    SolverInputPreflight,
+};
 pub use store::{
     load, save, save_guarded, save_new_with_drill_evidence_guarded,
     save_with_drill_evidence_guarded, LoadedBoard,
