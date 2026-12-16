@@ -36,7 +36,8 @@
 - [F_048 Verified Document–Snapshot Binding](f048-verified-document-snapshot-binding.md) — **DEFINED-SCOPE QUALIFIED**; PR #733 CI 16/16, exact-HEAD Codex no findings, protected squash merge `90b6170e`, Main Push 13/13. Solver readiness and physical SI remain `NOT_RUN`.
 - [F_049 Retained Verified BoardModel Snapshot](f049-retained-verified-boardmodel.md) — implementation PR #735 merged, PR CI 13/13 and checks 52/52; [final Main qualification and documentation receipt](https://github.com/july-rust/BoardSI/pull/735#issuecomment-7700399802). Solver readiness and physical SI remain `NOT_RUN`.
 - [F_050 Native Worker Snapshot Capture](f050-worker-snapshot-capture.md) — **COMPLETE** ([final receipt](https://github.com/july-rust/BoardSI/pull/738#issuecomment-7755571149)); same-image capture and bounded receipt; Solver readiness and physical SI `NOT_RUN`.
-- [F_051 Native Qt Snapshot Capture](f051-qt-snapshot-capture.md) — **QUALIFICATION PENDING**; actual Qt/F050 Worker integration; no Solver authorization.
+- [F_051 Native Qt Snapshot Capture](f051-qt-snapshot-capture.md) — **COMPLETE** ([final receipt](https://github.com/july-rust/BoardSI/pull/739#issuecomment-7760210648)); actual Qt/F050 Worker integration; no Solver authorization.
+- [F_052 Native Solver Input Handoff](f052-solver-input-handoff.md) — **QUALIFICATION PENDING**; immutable verified capture; no Solver authorization.
 
 ## F_003 Native BSI Writer/Reader · 2026-11-15 KST
 
@@ -303,7 +304,7 @@
 
 ---
 
-**목록 집계:** 174개 기존 분류 + F_051 신규 원장 1개 = **175개** Markdown 근거 파일 (`README.md` 및 `INDEX.md` 제외). 개별 기록을 일괄 수정하거나 과거 `FAIL`을 변경하지 않았습니다. 신규 보고서는 이 색인에 등록하고, 정식 완료 판정은 [단일 체크리스트](../development-checklist.md)에만 반영합니다. 검증 방법은 [Validation 설명](README.md), 문서 정책은 [문서 표준](../documentation-standards.md)을 참조하십시오.
+**목록 집계:** 175개 기존 분류 + F_052 신규 원장 1개 = **176개** Markdown 근거 파일 (`README.md` 및 `INDEX.md` 제외). 개별 기록을 일괄 수정하거나 과거 `FAIL`을 변경하지 않았습니다. 신규 보고서는 이 색인에 등록하고, 정식 완료 판정은 [단일 체크리스트](../development-checklist.md)에만 반영합니다. 검증 방법은 [Validation 설명](README.md), 문서 정책은 [문서 표준](../documentation-standards.md)을 참조하십시오.
 
 ### F039 Native copper thickness reflow — implemented scope qualified
 
