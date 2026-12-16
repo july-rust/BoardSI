@@ -80,6 +80,10 @@ fn f008_native_roundtrip_exact_sql_extension_and_save_as() {
     assert!(canonical_semantics_equal(&expected, loaded.model()));
     assert!(loaded.model().vias.is_empty() && loaded.model().drills.is_empty());
     assert!(loaded.model().connectivity.edges.is_empty());
+    // F052: source-only evidence cannot establish a configured solver input.
+    let before_capture = fs::read(b).unwrap();
+    assert!(boardsi_native::VerifiedRunConfigurationSnapshot::capture_saved(b, 1).is_err());
+    assert_eq!(fs::read(b).unwrap(), before_capture);
     let holes = &loaded.drill_evidence().unwrap().holes;
     assert_eq!(holes.len(), 1);
     assert_eq!(holes[0].centre_nm, [12_345_678, 2_000_000]);
