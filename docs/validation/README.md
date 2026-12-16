@@ -102,4 +102,6 @@ Stage 5B archived and newly reproduced Gate Q remain FAIL; AC-P1 PENDING, PH-08 
 F_048 follow-up: [Verified Document–Snapshot Binding](f048-verified-document-snapshot-binding.md) — **DEFINED-SCOPE QUALIFIED**; PR #733 CI 16/16, exact-HEAD Codex no findings, Main Push 13/13; solver and physical SI remain `NOT_RUN`.
 
 F_049: [Retained Verified BoardModel Snapshot](f049-retained-verified-boardmodel.md) — implementation PR #735 merged; unchanged v2 identity with retained immutable model and optional drill-evidence access. [Final qualification receipt](https://github.com/july-rust/BoardSI/pull/735#issuecomment-7700399802). No Worker, IPC, Solver or physical SI promotion.
-F_050: [Native Worker Snapshot Capture](f050-worker-snapshot-capture.md) — same-image persisted sweep and bounded read-only Worker receipt; qualification pending. No Qt or Solver promotion.
+F_050: [Native Worker Snapshot Capture](f050-worker-snapshot-capture.md) — same-image persisted sweep and bounded read-only Worker receipt; [COMPLETE](https://github.com/july-rust/BoardSI/pull/738#issuecomment-7755571149). No Qt or Solver promotion.
+
+F_051: [Native Qt Snapshot Capture](f051-qt-snapshot-capture.md) — pending qualification of read-only F050 capture in the GUI; no Solver authorization.

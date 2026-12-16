@@ -19,6 +19,8 @@ mod f042_signal;
 mod f043_fixture;
 mod f043_port;
 mod f044_frequency;
+#[cfg(feature = "f0031-qualification")]
+mod f050_fixture;
 mod f050_snapshot;
 
 use boardsi_native::{
@@ -764,6 +766,22 @@ fn run() -> Result<Value, String> {
         let path = arg_path(&args, 1)?;
         save(&path, &f043_fixture::fixture()).map_err(native_error)?;
         return receipt("f043-port-seed", &path, false);
+    }
+    #[cfg(feature = "f0031-qualification")]
+    if args.len() == 4 && arg_text(&args, 0)? == "f051-snapshot-seed" {
+        let path = arg_path(&args, 1)?;
+        let differential = match arg_text(&args, 2)?.as_str() {
+            "single" => false,
+            "differential" => true,
+            _ => return Err(fail("BSI_F051_FIXTURE")),
+        };
+        let dc = match arg_text(&args, 3)?.as_str() {
+            "dc" => true,
+            "no-dc" => false,
+            _ => return Err(fail("BSI_F051_FIXTURE")),
+        };
+        save(&path, &f050_fixture::board(differential, dc)).map_err(native_error)?;
+        return receipt("f051-snapshot-seed", &path, false);
     }
     match arg_text(&args, 0)?.as_str() {
         "inspect" if args.len() == 7 || args.len() == 8 => {

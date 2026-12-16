@@ -1451,6 +1451,125 @@ static bool runF044FrequencyQualification(const QString &nativeBinary,
     return true;
 }
 
+// F051 actual Qt controls and F050 subprocess, with shared wide-ID fixture.
+static bool runF051SnapshotQualification(const QString &nativeBinary,const QTemporaryDir &dir,QJsonObject &evidence) {
+    const QString portId="9007199254740993",profileId="9007199254740995";
+    auto env=QProcessEnvironment::systemEnvironment();env.remove("BOARDSI_ARTWORK_REQUEST");
+    const auto invoke=[&](const QStringList &args,QByteArray &out) {
+        QProcess process;process.setProcessEnvironment(env);process.start(nativeBinary,args);
+        if(!process.waitForStarted(15000) || !process.waitForFinished(60000) ||
+           process.exitStatus()!=QProcess::NormalExit || process.exitCode()!=0)return false;
+        out=process.readAllStandardOutput();return true;
+    };
+    const auto digestOf=[](const QString &path) {
+        QFile file(path);if(!file.open(QIODevice::ReadOnly))return QString();
+        QCryptographicHash hash(QCryptographicHash::Sha256);
+        return hash.addData(&file)?QString::fromLatin1(hash.result().toHex()):QString();
+    };
+    PreviewWindow window(QString(),QString(),QString(),QString(),nativeBinary);
+    window.resize(1024,768);window.show();
+    auto *panel=window.nativePanel();
+    auto *toggle=panel->findChild<QPushButton *>("f012InspectorToggle");
+    auto *category=panel->findChild<QComboBox *>("f012InspectionCategory");
+    auto *query=panel->findChild<QPushButton *>("f012InspectionQuery");
+    auto *status=panel->findChild<QLabel *>("f012InspectionStatus");
+    auto *fields=panel->findChild<QTreeWidget *>("f012InspectionFields");
+    auto *port=panel->findChild<QPushButton *>("f051SnapshotPort");
+    auto *capture=panel->findChild<QPushButton *>("f051SnapshotCapture");
+    auto *label=panel->findChild<QLabel *>("f051SnapshotStatus");
+    auto *inspector=static_cast<F012Inspector *>(category?category->parentWidget():nullptr);
+    if(!toggle || !category || !query || !status || !fields || !port || !capture || !label || !inspector)return false;
+    const auto until=[&](const std::function<bool()> &condition) {
+        if(condition())return true;
+        QEventLoop loop;QTimer timer;QElapsedTimer clock;clock.start();timer.setInterval(5);
+        QObject::connect(&timer,&QTimer::timeout,&loop,[&]{if(condition() || clock.elapsed()>=12000)loop.quit();});
+        timer.start();loop.exec();timer.stop();return condition();
+    };
+    const auto select=[&](const QString &name,int count=1) {
+        if(!toggle->isChecked())toggle->click();
+        const int index=category->findData(name);if(index<0)return false;
+        category->setCurrentIndex(index);query->click();
+        if(!until([&]{return query->isEnabled() && fields->topLevelItemCount()==count &&
+                             status->text().startsWith("Native snapshot /");}))return false;
+        if(count>0)fields->setCurrentItem(fields->topLevelItem(0));
+        return true;
+    };
+    const auto finished=[&]{return until([&]{return !panel->busy();});};
+    const auto opened=[&](const QString &path) {
+        return window.openNativeCandidate(path) && finished() && panel->status().startsWith("COMPLETED");
+    };
+    int cases=0;
+    for(const bool differential:{false,true})for(const bool dc:{false,true}) {
+        const auto path=dir.filePath(QString("f051-%1-%2.bsi").arg(int(differential)).arg(int(dc)));
+        QByteArray output;
+        if(!invoke({"f051-snapshot-seed",path,differential?"differential":"single",dc?"dc":"no-dc"},output))return false;
+        const auto before=digestOf(path);
+        if(before.size()!=64 || !opened(path) || capture->isEnabled())return false;
+        if(!select("port-configurations") || !port->isEnabled() || capture->isEnabled())return false;
+        const auto portRow=inspector->selectedPortConfigurationRow();
+        if(portRow.value("configuration_id")!=portId ||
+           portRow.value("type")!=(differential?"Differential":"SingleEnded"))return false;
+        port->click();
+        if(capture->isEnabled() || !select("frequency-sweep") || !capture->isEnabled())return false;
+        const auto profile=inspector->selectedFrequencySweepRow();
+        if(profile.value("profile_id")!=profileId || profile.value("include_dc").toBool()!=dc ||
+           profile.value("mode")!=(differential?"Logarithmic":"Linear"))return false;
+        if(!invoke({"capture-run-snapshot",path,before,portId,profileId,"A"},output))return false;
+        const auto receipt=QJsonDocument::fromJson(output).object();
+        if(!f051::validReceipt(receipt,before,portRow,profile,panel->isReadOnly()))return false;
+        for(const auto &key:receipt.keys()) {
+            auto invalid=receipt;invalid.remove(key);
+            if(f051::validReceipt(invalid,before,portRow,profile,panel->isReadOnly()))return false;
+        }
+        for(const auto &key:{"port_configuration_id","frequency_profile_id","signal_definition_id",
+                             "frequency_profile_revision","native_document_sha256","run_configuration_status"}) {
+            auto invalid=receipt;invalid.insert(QString::fromLatin1(key),"wrong");
+            if(f051::validReceipt(invalid,before,portRow,profile,panel->isReadOnly()))return false;
+        }
+        auto wrongSchema=receipt;wrongSchema.insert("run_configuration_snapshot_schema_version",3);
+        auto wrongId=receipt;wrongId.insert("port_configuration_id",9007199254740992.0);
+        if(f051::validReceipt(wrongSchema,before,portRow,profile,panel->isReadOnly()) ||
+           f051::validReceipt(wrongId,before,portRow,profile,panel->isReadOnly()))return false;
+        capture->click();
+        if(!panel->busy() || !label->text().startsWith("Capturing") || !finished() ||
+           !panel->status().startsWith("COMPLETED") || !label->text().startsWith("Captured /") ||
+           !label->text().contains(receipt.value("run_configuration_snapshot_sha256").toString()) ||
+           !label->text().contains(portId) || !label->text().contains(profileId) ||
+           !label->text().contains("Solver NOT_RUN; Physical SI NOT_RUN") || digestOf(path)!=before)return false;
+        category->setCurrentIndex(category->findData("port-configurations"));
+        category->setCurrentIndex(category->findData("frequency-sweep"));
+        if(label->text().startsWith("Captured /"))return false;
+        if(!select("frequency-sweep") || !capture->isEnabled())return false;
+        capture->click();if(!panel->busy())return false;
+        panel->cancel();
+        if(!finished() || !label->text().startsWith("Cancelled") || digestOf(path)!=before)return false;
+        if(!select("frequency-sweep") || !capture->isEnabled())return false;
+        capture->click();if(!panel->busy())return false;
+        category->setCurrentIndex(category->findData("port-configurations"));
+        category->setCurrentIndex(category->findData("frequency-sweep"));
+        if(!finished() || !label->text().startsWith("Failed") || digestOf(path)!=before)return false;
+        if(!select("frequency-sweep") || !capture->isEnabled())return false;
+        capture->click();if(!panel->busy())return false;
+        inspector->invalidateSourceWatchForTest();
+        if(!finished() || !label->text().startsWith("Failed") || capture->isEnabled() ||
+           digestOf(path)!=before)return false;
+        ++cases;
+    }
+    if(!opened(dir.filePath("f043-single.bsi")) || !select("port-configurations",2) ||
+       !port->isEnabled())return false;
+    port->click();
+    if(!select("frequency-sweep",0) || capture->isEnabled())return false;
+    panel->forget();
+    if(capture->isEnabled() || port->isEnabled() || label->text().startsWith("Captured /"))return false;
+    evidence={{"actual_worker_capture_cases",cases},{"wide_decimal_ids",true},
+              {"receipt_validation_negatives",true},{"selection_aba_rejected",true},
+              {"cancelled_receipt_not_accepted",true},{"source_watch_stale_rejected",true},
+              {"missing_sweep_blocked",true},{"source_preserved",true},
+              {"solver_readiness","NOT_RUN"},{"physical_si","NOT_RUN"}};
+    qInfo()<<"F051 actual Qt Snapshot Capture, wide IDs and fail-closed lifecycle PASS";
+    return cases==4;
+}
+
 static int runF011LargeArtworkSelftest(const QString &nativeBinary) {
     if(!f011StreamNegativeSelftest())return 1;
     QTemporaryDir dir;
@@ -4466,6 +4585,8 @@ static int runF011LargeArtworkSelftest(const QString &nativeBinary) {
     if(!runF043PortQualification(nativeBinary,dir,f043Evidence))return 1;
     QJsonObject f044Evidence;
     if(!runF044FrequencyQualification(nativeBinary,dir,f044Evidence))return 1;
+    QJsonObject f051Evidence;
+    if(!runF051SnapshotQualification(nativeBinary,dir,f051Evidence))return 1;
     const QJsonObject evidence{{"schema","boardsi-f011-qualification-v1"},{"pass",true},
         {"f013_gui_timer_gap_limit_ms",f013GuiGapLimitMs},
         {"f013_gui_timer_gap_warning_ms",f013GuiGapWarningMs},
@@ -4488,7 +4609,7 @@ static int runF011LargeArtworkSelftest(const QString &nativeBinary) {
         {"f030_state",f030State},{"f030_evidence",f030Evidence},
         {"f031_evidence",f031Evidence},{"f032_evidence",f032Evidence},{"f033_evidence",f033Evidence},
         {"f036_evidence",f036Evidence},{"f037_evidence",f037Evidence},
-        {"f038_evidence",f038Evidence},{"f039_evidence",f039Evidence},{"f041_evidence",f041Evidence},{"f042_evidence",f042Evidence},{"f043_evidence",f043Evidence},{"f044_evidence",f044Evidence},{"physical_si","NOT_RUN"}};
+        {"f038_evidence",f038Evidence},{"f039_evidence",f039Evidence},{"f041_evidence",f041Evidence},{"f042_evidence",f042Evidence},{"f043_evidence",f043Evidence},{"f044_evidence",f044Evidence},{"f051_evidence",f051Evidence},{"physical_si","NOT_RUN"}};
     QSaveFile proof("qt-f011-qualification.json");
     const auto encoded=QJsonDocument(evidence).toJson(QJsonDocument::Indented);
     if(!proof.open(QIODevice::WriteOnly) || proof.write(encoded)!=encoded.size() ||

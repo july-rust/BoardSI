@@ -288,6 +288,7 @@ class F012Inspector final : public QWidget {
     std::function<void()> clearHighlightArtwork_;
     std::function<bool()> fitHighlight_, canRestoreNetView_;
     std::function<void()> restoreNetViewAction_;
+    std::function<void()> snapshotContextChanged_;
     void clearNetHighlight() {
         pendingHighlight_=QJsonObject();pendingHighlightName_.clear();
         if(!highlightRequest_.isEmpty() && completing_)valid_=false;
@@ -751,6 +752,7 @@ class F012Inspector final : public QWidget {
         fitNet_->setEnabled(sameHighlight);
         restoreNetView_->setEnabled(sameHighlight && restoreNetViewAction_ && canRestoreNetView_ && canRestoreNetView_());
         clearHighlight_->setEnabled(searchable && (highlightCommitted_ || !highlightRequest_.isEmpty() || !pendingHighlight_.isEmpty()));
+        if(snapshotContextChanged_)snapshotContextChanged_();
     }
     void invalidate() {
         ++referenceSelectionRevision_;
@@ -2078,6 +2080,8 @@ public:
     QString frequencySelectionToken() const {
         return document_+":"+session_+":"+generation_+":"+category_+":"+QString::number(referenceSelectionRevision_);
     }
+    void setSnapshotContextChanged(std::function<void()> cb) {snapshotContextChanged_=std::move(cb);}
+    QString snapshotCategory() const {return categoryBox_->currentData().toString();}
     quint64 sourceWatchGeneration() const {
         return sourceWatchGeneration_;
     }
