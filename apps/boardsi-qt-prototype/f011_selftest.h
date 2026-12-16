@@ -1488,22 +1488,43 @@ static bool runF051SnapshotQualification(const QString &nativeBinary,const QTemp
     const auto select=[&](const QString &name,int count=1) {
         if(!toggle->isChecked())toggle->click();
         const int index=category->findData(name);if(index<0)return false;
-        category->setCurrentIndex(index);query->click();
+        // Capture deliberately suspends and retires the previous Inspector
+        // session. Its asynchronous exit may still be pending when the
+        // panel's busy flag clears. A disabled QPushButton::click is a no-op.
+        if(!until([&]{return category->isEnabled() && query->isEnabled();})) {
+            qCritical()<<"F051 FAIL inspector not ready before query"<<name<<status->text()<<panel->status();
+            return false;
+        }
+        category->setCurrentIndex(index);
+        if(!until([&]{return query->isEnabled();})) {
+            qCritical()<<"F051 FAIL query disabled after category selection"<<name<<status->text();return false;
+        }
+        query->click();
         if(!until([&]{return query->isEnabled() && fields->topLevelItemCount()==count &&
-                             status->text().startsWith("Native snapshot /");}))return false;
+                             status->text().startsWith("Native snapshot /");})) {
+            qCritical()<<"F051 FAIL inspection publication"<<name<<"expected"<<count
+                       <<"actual"<<fields->topLevelItemCount()<<status->text()<<panel->status();
+            return false;
+        }
+        qInfo()<<"F051 inspection page PASS"<<name<<count;
         if(count>0)fields->setCurrentItem(fields->topLevelItem(0));
         return true;
     };
     const auto finished=[&]{return until([&]{return !panel->busy();});};
     const auto opened=[&](const QString &path) {
-        return window.openNativeCandidate(path) && finished() && panel->status().startsWith("COMPLETED");
+        const bool ok=window.openNativeCandidate(path) && finished() && panel->status().startsWith("COMPLETED");
+        if(!ok)qCritical()<<"F051 FAIL open"<<path<<panel->status();
+        return ok;
     };
     int cases=0;
     qint64 maxCaptureGap=0;
     for(const bool differential:{false,true})for(const bool dc:{false,true}) {
         const auto path=dir.filePath(QString("f051-%1-%2.bsi").arg(int(differential)).arg(int(dc)));
+        qInfo()<<"F051 START case"<<differential<<dc;
         QByteArray output;
-        if(!invoke({"f051-snapshot-seed",path,differential?"differential":"single",dc?"dc":"no-dc"},output))return false;
+        if(!invoke({"f051-snapshot-seed",path,differential?"differential":"single",dc?"dc":"no-dc"},output)){
+            qCritical()<<"F051 FAIL seed";return false;
+        }
         const auto before=digestOf(path);
         if(before.size()!=64 || !opened(path) || capture->isEnabled())return false;
         if(!select("port-configurations") || !port->isEnabled() || capture->isEnabled())return false;
@@ -1544,25 +1565,34 @@ static bool runF051SnapshotQualification(const QString &nativeBinary,const QTemp
            !panel->status().startsWith("COMPLETED") || !label->text().startsWith("Captured /") ||
            !label->text().contains(receipt.value("run_configuration_snapshot_sha256").toString()) ||
            !label->text().contains(portId) || !label->text().contains(profileId) ||
-           !label->text().contains("Solver NOT_RUN; Physical SI NOT_RUN") || digestOf(path)!=before)return false;
+           !label->text().contains("Solver NOT_RUN; Physical SI NOT_RUN") || digestOf(path)!=before) {
+            qCritical()<<"F051 FAIL actual capture"<<entered<<done<<panel->status()<<label->text();return false;
+        }
+        qInfo()<<"F051 actual capture PASS"<<differential<<dc;
         category->setCurrentIndex(category->findData("port-configurations"));
         category->setCurrentIndex(category->findData("frequency-sweep"));
         if(label->text().startsWith("Captured /") || panel->status().startsWith("COMPLETED"))return false;
         if(!select("frequency-sweep") || !capture->isEnabled())return false;
         capture->click();if(!panel->busy())return false;
         panel->cancel();
-        if(!finished() || !label->text().startsWith("Cancelled") || digestOf(path)!=before)return false;
+        if(!finished() || !label->text().startsWith("Cancelled") || digestOf(path)!=before) {
+            qCritical()<<"F051 FAIL cancellation"<<panel->status()<<label->text();return false;
+        }
+        qInfo()<<"F051 cancellation PASS";
         if(!select("frequency-sweep") || !capture->isEnabled())return false;
         capture->click();if(!panel->busy())return false;
         category->setCurrentIndex(category->findData("port-configurations"));
         category->setCurrentIndex(category->findData("frequency-sweep"));
-        if(!finished() || !label->text().startsWith("Failed") || digestOf(path)!=before)return false;
+        if(!finished() || !label->text().startsWith("Failed") || digestOf(path)!=before) {
+            qCritical()<<"F051 FAIL ABA rejection"<<panel->status()<<label->text();return false;
+        }
+        qInfo()<<"F051 ABA rejection PASS";
         if(!select("frequency-sweep") || !capture->isEnabled())return false;
         capture->click();if(!panel->busy())return false;
         inspector->invalidateSourceWatchForTest();
         if(!finished() || !label->text().startsWith("Failed") || capture->isEnabled() ||
            digestOf(path)!=before)return false;
-        ++cases;
+        ++cases;qInfo()<<"F051 case PASS"<<cases;
     }
     if(!opened(dir.filePath("f043-single.bsi")) || !select("port-configurations",2) ||
        !port->isEnabled())return false;
