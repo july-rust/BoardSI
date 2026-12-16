@@ -500,6 +500,8 @@ class F0031NativePanel final : public QWidget {
         snapshotPort_=QJsonObject();snapshotProfile_=QJsonObject();
         snapshotPath_.clear();snapshotSource_.clear();snapshotSelectionToken_.clear();
         snapshotAccepted_=false;snapshotStale_=false;
+        if(state_ && state_->text()=="COMPLETED / Run Snapshot Capture (NOT_RUN)")
+            state_->setText("IDLE / Run Snapshot invalidated");
         if(snapshotStatus_)snapshotStatus_->setText("Not Captured / Select a Port Configuration");
     }
     void refreshSnapshotContext() {
@@ -519,6 +521,8 @@ class F0031NativePanel final : public QWidget {
         if(snapshotAccepted_ && (inspector_->frequencySelectionToken()!=snapshotSelectionToken_ ||
                                   !inspectToggle_->isChecked())) {
             snapshotAccepted_=false;snapshotStatus_->setText("Not Captured / Selection changed");
+            if(state_->text()=="COMPLETED / Run Snapshot Capture (NOT_RUN)")
+                state_->setText("IDLE / Run Snapshot invalidated");
         }
         const bool available=!running_ && !loaded_.isEmpty() && inspector_->sourceWatchValid() &&
             inspectToggle_->isChecked();

@@ -1499,6 +1499,7 @@ static bool runF051SnapshotQualification(const QString &nativeBinary,const QTemp
         return window.openNativeCandidate(path) && finished() && panel->status().startsWith("COMPLETED");
     };
     int cases=0;
+    qint64 maxCaptureGap=0;
     for(const bool differential:{false,true})for(const bool dc:{false,true}) {
         const auto path=dir.filePath(QString("f051-%1-%2.bsi").arg(int(differential)).arg(int(dc)));
         QByteArray output;
@@ -1530,15 +1531,23 @@ static bool runF051SnapshotQualification(const QString &nativeBinary,const QTemp
         auto wrongId=receipt;wrongId.insert("port_configuration_id",9007199254740992.0);
         if(f051::validReceipt(wrongSchema,before,portRow,profile,panel->isReadOnly()) ||
            f051::validReceipt(wrongId,before,portRow,profile,panel->isReadOnly()))return false;
-        capture->click();
-        if(!panel->busy() || !label->text().startsWith("Capturing") || !finished() ||
+        QElapsedTimer captureClock;captureClock.start();qint64 lastBeat=0;
+        QTimer heartbeat;heartbeat.setInterval(10);heartbeat.setTimerType(Qt::PreciseTimer);
+        QObject::connect(&heartbeat,&QTimer::timeout,&heartbeat,[&]{
+            const auto now=captureClock.elapsed();maxCaptureGap=qMax(maxCaptureGap,now-lastBeat);lastBeat=now;
+        });
+        heartbeat.start();capture->click();
+        const bool entered=panel->busy() && label->text().startsWith("Capturing");
+        const bool done=finished();heartbeat.stop();
+        maxCaptureGap=qMax(maxCaptureGap,captureClock.elapsed()-lastBeat);
+        if(!entered || !done ||
            !panel->status().startsWith("COMPLETED") || !label->text().startsWith("Captured /") ||
            !label->text().contains(receipt.value("run_configuration_snapshot_sha256").toString()) ||
            !label->text().contains(portId) || !label->text().contains(profileId) ||
            !label->text().contains("Solver NOT_RUN; Physical SI NOT_RUN") || digestOf(path)!=before)return false;
         category->setCurrentIndex(category->findData("port-configurations"));
         category->setCurrentIndex(category->findData("frequency-sweep"));
-        if(label->text().startsWith("Captured /"))return false;
+        if(label->text().startsWith("Captured /") || panel->status().startsWith("COMPLETED"))return false;
         if(!select("frequency-sweep") || !capture->isEnabled())return false;
         capture->click();if(!panel->busy())return false;
         panel->cancel();
@@ -1559,9 +1568,14 @@ static bool runF051SnapshotQualification(const QString &nativeBinary,const QTemp
        !port->isEnabled())return false;
     port->click();
     if(!select("frequency-sweep",0) || capture->isEnabled())return false;
+    if(!opened(dir.filePath("f044-linear.bsi")) || !select("port-configurations",0) || port->isEnabled() ||
+       !select("frequency-sweep") || capture->isEnabled())return false;
     panel->forget();
     if(capture->isEnabled() || port->isEnabled() || label->text().startsWith("Captured /"))return false;
+    qInfo()<<"F051 GUI capture max event gap ms"<<maxCaptureGap;
+    if(maxCaptureGap>200)return false;
     evidence={{"actual_worker_capture_cases",cases},{"wide_decimal_ids",true},
+              {"gui_max_event_gap_ms",maxCaptureGap},{"missing_port_blocked",true},
               {"receipt_validation_negatives",true},{"selection_aba_rejected",true},
               {"cancelled_receipt_not_accepted",true},{"source_watch_stale_rejected",true},
               {"missing_sweep_blocked",true},{"source_preserved",true},
