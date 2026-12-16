@@ -118,7 +118,8 @@
 | **F_049** | Native Retained Verified BoardModel Snapshot · 동일 검증 이미지의 LoadedBoard 보존 및 불변 접근 | **IMPLEMENTATION MERGED** · PR #735 CI 13/13, checks 52/52, exact-HEAD Codex 0 findings; 최종 인수 판정은 [검증 결과](https://github.com/july-rust/BoardSI/pull/735#issuecomment-7700399802) 참조 (Main 및 문서 검증 완료 조건) · Solver readiness/physical SI `NOT_RUN` | [검증 원장](validation/f049-retained-verified-boardmodel.md) |
 | **F_050** | Native Worker Snapshot Capture · 동일 Native 이미지 기반 검증 Receipt | **COMPLETE** · [PR #738 final receipt](https://github.com/july-rust/BoardSI/pull/738#issuecomment-7755571149) · Solver readiness/physical SI `NOT_RUN` | [검증 원장](validation/f050-worker-snapshot-capture.md) |
 | **F_051** | Native Qt Snapshot Capture Integration | **COMPLETE** · [PR #739 final receipt](https://github.com/july-rust/BoardSI/pull/739#issuecomment-7760210648); Solver readiness/physical SI `NOT_RUN` | [검증 원장](validation/f051-qt-snapshot-capture.md) |
-| **F_052** | Native Solver Input Handoff | **QUALIFICATION PENDING** · Immutable verified input boundary; Solver readiness/physical SI `NOT_RUN` | [검증 원장](validation/f052-solver-input-handoff.md) |
+| **F_052** | Native Solver Input Handoff | **COMPLETE** · [PR #740 final receipt](https://github.com/july-rust/BoardSI/pull/740#issuecomment-7767602247) · Immutable verified input boundary; Solver readiness/physical SI `NOT_RUN` | [검증 원장](validation/f052-solver-input-handoff.md) |
+| **F_053** | Native Solver Input Preflight | **QUALIFICATION PENDING** · scoped input diagnostics only; Solver readiness/physical SI `NOT_RUN` | [검증 원장](validation/f053-solver-input-preflight.md) |
 
 > F_001 **최초 완료일·근거일: 2026-11-15 KST**. PR #647 최종 HEAD `989d3225` CI 8/8, 독립 Codex 0건, Verified Squash [`e8538172`](https://github.com/july-rust/BoardSI/commit/e8538172f7eb8d1559753fc9888371457026fde5), 정확한 `main` Push 8/8 SUCCESS. 기존 **166/128은 A~D·보안·U/T 집계**이며 F 규격과 제품 인수를 혼동하지 않습니다.
 
