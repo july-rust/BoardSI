@@ -2,8 +2,8 @@
 use boardsi_import::material_contract::MaterialAuditError;
 use boardsi_model::*;
 use boardsi_native::{
-    save, LayerInputError, PreflightIssue, PreflightStatus, SolverInputHandoff,
-    SolverInputPreflight, VerifiedRunConfigurationSnapshot,
+    save, LayerInputError, PreflightIssue, PreflightStatus, SolverInputHandoff, SolverInputPreflight,
+    VerifiedRunConfigurationSnapshot,
 };
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -28,10 +28,8 @@ impl Directory {
             .unwrap()
             .as_nanos();
         let seq = SEQUENCE.fetch_add(1, Ordering::Relaxed);
-        let path = std::env::temp_dir().join(format!(
-            "boardsi-f053-{}-{nonce}-{seq}",
-            std::process::id()
-        ));
+        let path =
+            std::env::temp_dir().join(format!("boardsi-f053-{}-{nonce}-{seq}", std::process::id()));
         fs::create_dir(&path).unwrap();
         Self(path)
     }
@@ -138,20 +136,32 @@ fn f053_scoped_pass_and_immutable_identity() {
             .iter()
             .all(|layer| layer.dimensions.is_ok() && layer.material.is_ok()));
         assert_eq!(result.snapshot_digest(), snapshot.digest());
-        assert_eq!(result.native_document_digest(), snapshot.native_document_sha256());
+        assert_eq!(
+            result.native_document_digest(),
+            snapshot.native_document_sha256()
+        );
         assert_eq!(result.board_model_digest(), snapshot.board_model_digest());
         assert_eq!(result.port_id(), PORT);
         assert_eq!(result.profile_id(), PROFILE);
         assert_eq!(result.signal_id(), if differential { 1 } else { 2 });
-        assert_eq!(input.port_configuration().unwrap().ports.len(), if differential { 4 } else { 2 });
+        assert_eq!(
+            input.port_configuration().unwrap().ports.len(),
+            if differential { 4 } else { 2 }
+        );
         assert_eq!(result.physical_not_evaluated().len(), 8);
         assert_eq!(snapshot.solver_readiness().as_str(), "NOT_RUN");
         assert_eq!(snapshot.physical_si().as_str(), "NOT_RUN");
-        assert_eq!(snapshot.state().as_str(), "RUN_CONFIGURATION_SNAPSHOT_CAPTURED_NOT_RUN");
+        assert_eq!(
+            snapshot.state().as_str(),
+            "RUN_CONFIGURATION_SNAPSHOT_CAPTURED_NOT_RUN"
+        );
         assert!(!result.is_read_only());
         assert_eq!(result, SolverInputPreflight::inspect(&input));
         assert!(std::ptr::eq(model, input.model()));
-        assert!(std::ptr::eq(grid, input.frequency_grid_snapshot().grid().points()));
+        assert!(std::ptr::eq(
+            grid,
+            input.frequency_grid_snapshot().grid().points()
+        ));
         assert!(snapshot.verify());
         assert_eq!(fs::read(&path).unwrap(), bytes);
         fs::remove_file(&path).unwrap();
@@ -165,8 +175,14 @@ fn f053_material_and_stackup_blockers() {
     let result = receipt(&dir.0.join("missing.bsi"), &board(false, false));
     assert_eq!(result.status(), PreflightStatus::Blocked);
     assert!(result.issues().contains(&PreflightIssue::MissingDielectric));
-    assert_eq!(result.layers()[0].dimensions, Err(LayerInputError::MissingDimensions));
-    assert_eq!(result.layers()[0].material, Err(LayerInputError::MissingMaterial));
+    assert_eq!(
+        result.layers()[0].dimensions,
+        Err(LayerInputError::MissingDimensions)
+    );
+    assert_eq!(
+        result.layers()[0].material,
+        Err(LayerInputError::MissingMaterial)
+    );
 
     for (case, expected) in [
         ("conductivity", MaterialAuditError::MissingRequiredData),
@@ -229,9 +245,19 @@ fn f053_material_and_stackup_blockers() {
                 max_hz: 30e9,
             });
             let result = receipt(&dir.0.join(format!("dc-{differential}-{dc}.bsi")), &b);
-            assert_eq!(result.status(), if dc { PreflightStatus::Blocked } else { PreflightStatus::ChecksPassed });
+            assert_eq!(
+                result.status(),
+                if dc {
+                    PreflightStatus::Blocked
+                } else {
+                    PreflightStatus::ChecksPassed
+                }
+            );
             if dc {
-                assert_eq!(result.layers()[1].material, Err(LayerInputError::Material(MaterialAuditError::OutsideValidBand)));
+                assert_eq!(
+                    result.layers()[1].material,
+                    Err(LayerInputError::Material(MaterialAuditError::OutsideValidBand))
+                );
             }
         }
     }

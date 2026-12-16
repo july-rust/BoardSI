@@ -237,8 +237,7 @@ fn band_rational(value: f64) -> Option<Rational> {
     }
     let bits = value.to_bits();
     let exponent = ((bits >> 52) & 0x7ff) as i32;
-    let mantissa = (bits & ((1_u64 << 52) - 1))
-        | if exponent == 0 { 0 } else { 1_u64 << 52 };
+    let mantissa = (bits & ((1_u64 << 52) - 1)) | if exponent == 0 { 0 } else { 1_u64 << 52 };
     let trailing = mantissa.trailing_zeros();
     let significand = i128::from(mantissa >> trailing);
     let shift = exponent.max(1) - 1023 - 52 + trailing as i32;
@@ -256,22 +255,17 @@ fn check_material(
     lo: Rational,
     hi: Rational,
 ) -> Result<(), LayerInputError> {
-    let lo_hz = lo
-        .to_f64()
-        .map_err(|_| LayerInputError::FrequencyBoundary)?;
-    let hi_hz = hi
-        .to_f64()
-        .map_err(|_| LayerInputError::FrequencyBoundary)?;
+    let lo_hz = lo.to_f64().map_err(|_| LayerInputError::FrequencyBoundary)?;
+    let hi_hz = hi.to_f64().map_err(|_| LayerInputError::FrequencyBoundary)?;
     // No fabricated smooth copper, complex permittivity or explicit lossless
     // evidence. C004 is deliberately limited to its existing assumed contract.
     for hz in [lo_hz, hi_hz] {
         audit_material(layer, material, hz, &CopperSurface::Unknown, None, false)
             .map_err(LayerInputError::Material)?;
     }
-    let band = material
-        .valid_band
-        .value()
-        .ok_or(LayerInputError::Material(MaterialAuditError::MissingRequiredData))?;
+    let band = material.valid_band.value().ok_or(LayerInputError::Material(
+        MaterialAuditError::MissingRequiredData,
+    ))?;
     let min = band_rational(band.min_hz).ok_or(LayerInputError::FrequencyBoundary)?;
     let max = band_rational(band.max_hz).ok_or(LayerInputError::FrequencyBoundary)?;
     let lower = lo
@@ -281,7 +275,9 @@ fn check_material(
         .checked_cmp(max)
         .map_err(|_| LayerInputError::FrequencyBoundary)?;
     if lower == Ordering::Less || upper == Ordering::Greater {
-        return Err(LayerInputError::Material(MaterialAuditError::OutsideValidBand));
+        return Err(LayerInputError::Material(
+            MaterialAuditError::OutsideValidBand,
+        ));
     }
     Ok(())
 }
