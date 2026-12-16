@@ -2,8 +2,8 @@
 use boardsi_import::material_contract::MaterialAuditError;
 use boardsi_model::*;
 use boardsi_native::{
-    save, LayerInputError, PreflightIssue, PreflightStatus, SolverInputHandoff, SolverInputPreflight,
-    VerifiedRunConfigurationSnapshot,
+    save, LayerInputError, PreflightIssue, PreflightStatus, SolverInputHandoff,
+    SolverInputPreflight, VerifiedRunConfigurationSnapshot,
 };
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -256,7 +256,9 @@ fn f053_material_and_stackup_blockers() {
             if dc {
                 assert_eq!(
                     result.layers()[1].material,
-                    Err(LayerInputError::Material(MaterialAuditError::OutsideValidBand))
+                    Err(LayerInputError::Material(
+                        MaterialAuditError::OutsideValidBand
+                    ))
                 );
             }
         }

@@ -255,17 +255,24 @@ fn check_material(
     lo: Rational,
     hi: Rational,
 ) -> Result<(), LayerInputError> {
-    let lo_hz = lo.to_f64().map_err(|_| LayerInputError::FrequencyBoundary)?;
-    let hi_hz = hi.to_f64().map_err(|_| LayerInputError::FrequencyBoundary)?;
+    let lo_hz = lo
+        .to_f64()
+        .map_err(|_| LayerInputError::FrequencyBoundary)?;
+    let hi_hz = hi
+        .to_f64()
+        .map_err(|_| LayerInputError::FrequencyBoundary)?;
     // No fabricated smooth copper, complex permittivity or explicit lossless
     // evidence. C004 is deliberately limited to its existing assumed contract.
     for hz in [lo_hz, hi_hz] {
         audit_material(layer, material, hz, &CopperSurface::Unknown, None, false)
             .map_err(LayerInputError::Material)?;
     }
-    let band = material.valid_band.value().ok_or(LayerInputError::Material(
-        MaterialAuditError::MissingRequiredData,
-    ))?;
+    let band = material
+        .valid_band
+        .value()
+        .ok_or(LayerInputError::Material(
+            MaterialAuditError::MissingRequiredData,
+        ))?;
     let min = band_rational(band.min_hz).ok_or(LayerInputError::FrequencyBoundary)?;
     let max = band_rational(band.max_hz).ok_or(LayerInputError::FrequencyBoundary)?;
     let lower = lo
