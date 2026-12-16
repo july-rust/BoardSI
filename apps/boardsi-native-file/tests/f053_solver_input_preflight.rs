@@ -265,7 +265,7 @@ fn f053_material_and_stackup_blockers() {
     }
     let mut bad = complete_board(false, false);
     bad.stackup.layers[1].z_m = assumed(Rational::integer(1));
-    assert!(save(&dir.0.join("invalid-stack.bsi"), &bad).is_err());
+    assert!(save(dir.0.join("invalid-stack.bsi"), &bad).is_err());
 }
 
 #[test]
