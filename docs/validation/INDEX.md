@@ -38,7 +38,7 @@
 - [F_050 Native Worker Snapshot Capture](f050-worker-snapshot-capture.md) — **COMPLETE** ([final receipt](https://github.com/july-rust/BoardSI/pull/738#issuecomment-7755571149)); same-image capture and bounded receipt; Solver readiness and physical SI `NOT_RUN`.
 - [F_051 Native Qt Snapshot Capture](f051-qt-snapshot-capture.md) — **COMPLETE** ([final receipt](https://github.com/july-rust/BoardSI/pull/739#issuecomment-7760210648)); actual Qt/F050 Worker integration; no Solver authorization.
 - [F_052 Native Solver Input Handoff](f052-solver-input-handoff.md) — **COMPLETE** ([final receipt](https://github.com/july-rust/BoardSI/pull/740#issuecomment-7767602247)); immutable verified capture; no Solver authorization.
-- [F_053 Native Solver Input Preflight](f053-solver-input-preflight.md) — **QUALIFICATION PENDING**; scoped Stackup/Material checks only.
+- [F_053 Native Solver Input Preflight](f053-solver-input-preflight.md) — **COMPLETE** ([final receipt](https://github.com/july-rust/BoardSI/pull/741#issuecomment-7803307422)). Scoped stackup and material checks only.
 
 ## F_003 Native BSI Writer/Reader · 2026-11-15 KST
 
