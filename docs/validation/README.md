@@ -107,4 +107,4 @@ F_050: [Native Worker Snapshot Capture](f050-worker-snapshot-capture.md) — sam
 F_051: [Native Qt Snapshot Capture](f051-qt-snapshot-capture.md) — [COMPLETE](https://github.com/july-rust/BoardSI/pull/739#issuecomment-7760210648); read-only F050 capture in the GUI; no Solver authorization.
 F_052: [Native Solver Input Handoff](f052-solver-input-handoff.md) — [COMPLETE](https://github.com/july-rust/BoardSI/pull/740#issuecomment-7767602247); immutable verified capture; no Solver authorization.
 
-F_053: [Native Solver Input Preflight](f053-solver-input-preflight.md) — pending qualification; scoped Stackup/Material input diagnostics, no Solver authorization.
+F_053: [Native Solver Input Preflight](f053-solver-input-preflight.md) — [COMPLETE](https://github.com/july-rust/BoardSI/pull/741#issuecomment-7803307422) for stackup and material diagnostics only. Solver execution remains `NOT_RUN`.
