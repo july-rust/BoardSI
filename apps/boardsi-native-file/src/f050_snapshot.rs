@@ -26,6 +26,12 @@ fn hex(bytes: [u8; 32]) -> String {
 }
 
 pub(super) fn run(args: &[OsString]) -> Result<Value, String> {
+    capture(args).map(|(_, receipt)| receipt)
+}
+
+pub(super) fn capture(
+    args: &[OsString],
+) -> Result<(VerifiedRunConfigurationSnapshot, Value), String> {
     if args.len() != 6 {
         return Err(fail("BSI_FILE_USAGE"));
     }
@@ -90,5 +96,5 @@ pub(super) fn run(args: &[OsString]) -> Result<Value, String> {
     if receipt.to_string().len() >= 60_000 {
         return Err(fail("BSI_F050_OUTPUT_LIMIT"));
     }
-    Ok(receipt)
+    Ok((verified, receipt))
 }
