@@ -110,3 +110,4 @@ F_052: [Native Solver Input Handoff](f052-solver-input-handoff.md) — [COMPLETE
 F_053: [Native Solver Input Preflight](f053-solver-input-preflight.md) — [COMPLETE](https://github.com/july-rust/BoardSI/pull/741#issuecomment-7803307422) for stackup and material diagnostics only. Solver execution remains `NOT_RUN`.
 
 F_054 — [Worker Solver Input Preflight](f054-worker-preflight.md) returns scoped input diagnostics. Solver execution remains `NOT_RUN`.
+F_055 — [Qt Solver Input Preflight](f055-qt-preflight.md) displays verified Worker diagnostics. Solver execution remains `NOT_RUN`.

@@ -121,6 +121,7 @@
 | **F_052** | Native Solver Input Handoff | **COMPLETE** · [PR #740 final receipt](https://github.com/july-rust/BoardSI/pull/740#issuecomment-7767602247) · Immutable verified input boundary; Solver readiness/physical SI `NOT_RUN` | [검증 원장](validation/f052-solver-input-handoff.md) |
 | **F_053** | Native Solver Input Preflight | **COMPLETE** · 2026-12-17 KST · [PR #741 최종 검증](https://github.com/july-rust/BoardSI/pull/741#issuecomment-7803307422) · 입력 사전 검사 범위 · Solver readiness/physical SI `NOT_RUN` | [검증 원장](validation/f053-solver-input-preflight.md) |
 | **F_054** | Native Worker Solver Input Preflight Integration | [PR 및 Main 검증 기록](https://github.com/july-rust/BoardSI/pulls?q=is%3Apr+in%3Atitle+F_054) · Solver readiness/physical SI `NOT_RUN` | [검증 원장](validation/f054-worker-preflight.md) |
+| **F_055** | Native Qt Solver Input Preflight Integration | [PR 및 Main 검증 기록](https://github.com/july-rust/BoardSI/pulls?q=is%3Apr+in%3Atitle+F_055) · Solver readiness/physical SI `NOT_RUN` | [검증 원장](validation/f055-qt-preflight.md) |
 
 > F_001 **최초 완료일·근거일: 2026-11-15 KST**. PR #647 최종 HEAD `989d3225` CI 8/8, 독립 Codex 0건, Verified Squash [`e8538172`](https://github.com/july-rust/BoardSI/commit/e8538172f7eb8d1559753fc9888371457026fde5), 정확한 `main` Push 8/8 SUCCESS. 기존 **166/128은 A~D·보안·U/T 집계**이며 F 규격과 제품 인수를 혼동하지 않습니다.
 
