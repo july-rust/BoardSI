@@ -23,6 +23,8 @@ mod f044_frequency;
 mod f050_fixture;
 mod f050_snapshot;
 mod f054_preflight;
+#[cfg(feature = "f0031-qualification")]
+mod f055_fixture;
 
 use boardsi_native::{
     canonical_semantics_equal, load, migrate_to_current, recover_owned_staging, save, save_guarded,
@@ -783,6 +785,27 @@ fn run() -> Result<Value, String> {
         };
         save(&path, &f050_fixture::board(differential, dc)).map_err(native_error)?;
         return receipt("f051-snapshot-seed", &path, false);
+    }
+    #[cfg(feature = "f0031-qualification")]
+    if args.len() == 3 && arg_text(&args, 0)? == "f055-preflight-seed" {
+        let path = arg_path(&args, 1)?;
+        let board = match arg_text(&args, 2)?.as_str() {
+            "pass" => f055_fixture::complete_board(false, false),
+            "differential" => f055_fixture::complete_board(true, true),
+            "band" => {
+                let mut b = f055_fixture::complete_board(true, false);
+                b.materials[1].valid_band = f055_fixture::assumed(boardsi_model::FrequencyRange {
+                    min_hz: 2e6,
+                    max_hz: 30e9,
+                });
+                b
+            }
+            "missing" => f050_fixture::board(false, true),
+            "many" => f055_fixture::many_blockers(),
+            _ => return Err(fail("BSI_F055_FIXTURE")),
+        };
+        save(&path, &board).map_err(native_error)?;
+        return receipt("f055-preflight-seed", &path, false);
     }
     match arg_text(&args, 0)?.as_str() {
         "inspect" if args.len() == 7 || args.len() == 8 => {

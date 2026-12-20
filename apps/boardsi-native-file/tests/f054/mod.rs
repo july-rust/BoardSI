@@ -110,16 +110,7 @@ fn blockers_are_successful_diagnostics() {
 fn bounded_diagnostics_preserve_totals() {
     let dir = Directory::new();
     let path = dir.0.join("many.bsi");
-    let mut b = complete_board(false, false);
-    b.stackup.layers[1].material = None;
-    for order in 2..=130 {
-        let mut layer = b.stackup.layers[1].clone();
-        layer.order = order;
-        layer.name = format!("D{order}");
-        layer.meta.id.source_object = layer.name.clone();
-        layer.z_m = assumed(Rational::new(35 + 100 * i128::from(order - 1), 1_000_000).unwrap());
-        b.stackup.layers.push(layer);
-    }
+    let b = f055_fixture::many_blockers();
     save(&path, &b).unwrap();
     let v = checked(&path);
     assert_eq!(v["preflight_status"], "BLOCKED");

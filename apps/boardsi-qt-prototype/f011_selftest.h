@@ -1610,6 +1610,94 @@ static bool runF051SnapshotQualification(const QString &nativeBinary,const QTemp
               {"cancelled_receipt_not_accepted",true},{"source_watch_stale_rejected",true},
               {"missing_sweep_blocked",true},{"source_preserved",true},
               {"solver_readiness","NOT_RUN"},{"physical_si","NOT_RUN"}};
+    auto *check=panel->findChild<QPushButton *>("f055CheckInput");
+    auto *report=panel->findChild<QPlainTextEdit *>("f055InputReport");
+    if(!check || !report || !report->isReadOnly())return false;
+    int preflightCases=0;
+    qint64 maxPreflightGap=0;
+    for(const QString &kind:QStringList{"pass","differential","missing","band","many"}) {
+        qInfo()<<"F055 START"<<kind;
+        const auto path=dir.filePath("f055-"+kind+".bsi");
+        QByteArray output;
+        if(!invoke({"f055-preflight-seed",path,kind},output))return false;
+        const auto before=digestOf(path);
+        if(!opened(path) || check->isEnabled() || !report->toPlainText().isEmpty() ||
+           !select("port-configurations") || !port->isEnabled())return false;
+        const auto row=inspector->selectedPortConfigurationRow();
+        port->click();
+        if(check->isEnabled() || !select("frequency-sweep") || !check->isEnabled())return false;
+        const auto sweep=inspector->selectedFrequencySweepRow();
+        if(!invoke({"preflight-solver-input",path,before,portId,profileId,"A"},output))return false;
+        const auto cli=QJsonDocument::fromJson(output).object();
+        const auto render=[&](const QJsonObject &r){
+            return f055::report(r,before,row,sweep,panel->isReadOnly());
+        };
+        const auto expected=render(cli);
+        const bool pass=kind=="pass" || kind=="differential";
+        if(!expected.startsWith(pass?"CHECKS_PASSED":"BLOCKED") ||
+           !expected.contains("Solver NOT_RUN; Physical SI NOT_RUN") ||
+           !expected.contains(cli.value("run_configuration_snapshot_sha256").toString()))return false;
+        for(const auto &key:cli.keys()){
+            auto invalid=cli;invalid.remove(key);
+            if(!render(invalid).isEmpty())return false;
+        }
+        for(const auto &key:{"action","port_configuration_id","frequency_profile_id",
+                            "frequency_profile_revision","native_document_sha256","solver_readiness",
+                            "physical_si","run_configuration_snapshot_sha256","physical_not_evaluated"}){
+            auto invalid=cli;invalid.insert(QString::fromLatin1(key),"wrong");
+            if(!render(invalid).isEmpty())return false;
+        }
+        auto invalid=cli;invalid.insert("preflight_status",pass?"BLOCKED":"CHECKS_PASSED");
+        if(!render(invalid).isEmpty())return false;
+        if(kind=="missing" && (!expected.contains("MISSING_DIMENSIONS") ||
+           !expected.contains("MISSING_MATERIAL") || !expected.contains("MISSING_DIELECTRIC")))return false;
+        if(kind=="band" && !expected.contains("OUTSIDE_VALID_BAND"))return false;
+        if(kind=="many"){
+            if(expected.count("Layer[")!=128 || !expected.contains("Blocked: 130 | Omitted: 2"))return false;
+            for(const auto &key:{"diagnostics_truncated","blocked_layer_count","omitted_layer_count"}){
+                invalid=cli;invalid.insert(QString::fromLatin1(key),0);
+                if(!render(invalid).isEmpty())return false;
+            }
+            auto rows=cli.value("layer_diagnostics").toArray();
+            rows.replace(1,rows.at(0));invalid=cli;invalid.insert("layer_diagnostics",rows);
+            if(!render(invalid).isEmpty())return false;
+        }
+        QElapsedTimer clock;clock.start();qint64 last=0;
+        QTimer beat;beat.setInterval(10);beat.setTimerType(Qt::PreciseTimer);
+        QObject::connect(&beat,&QTimer::timeout,&beat,[&]{
+            const auto now=clock.elapsed();maxPreflightGap=qMax(maxPreflightGap,now-last);last=now;
+        });
+        beat.start();check->click();
+        if(!panel->busy() || check->isEnabled() || !label->text().startsWith("Checking input"))return false;
+        const bool done=finished();beat.stop();
+        maxPreflightGap=qMax(maxPreflightGap,clock.elapsed()-last);
+        if(!done || !panel->status().startsWith("COMPLETED") || report->isHidden() ||
+           report->toPlainText()!=expected || digestOf(path)!=before){
+            qCritical()<<"F055 result mismatch"<<kind<<panel->status()<<label->text();return false;
+        }
+        if(kind=="pass"){
+            category->setCurrentIndex(category->findData("port-configurations"));
+            if(!report->isHidden() || !report->toPlainText().isEmpty())return false;
+            for(int mode=0;mode<3;++mode){
+                if(!select("frequency-sweep") || !check->isEnabled())return false;
+                check->click();if(!panel->busy())return false;
+                if(mode==0)panel->cancel();
+                if(mode==1){
+                    category->setCurrentIndex(category->findData("port-configurations"));
+                    category->setCurrentIndex(category->findData("frequency-sweep"));
+                }
+                if(mode==2)inspector->invalidateSourceWatchForTest();
+                if(!finished() || !label->text().startsWith(mode==0?"Cancelled":"Failed") ||
+                   !report->toPlainText().isEmpty() || digestOf(path)!=before)return false;
+            }
+        }
+        ++preflightCases;qInfo()<<"F055 PASS"<<kind;
+    }
+    panel->forget();
+    if(!report->toPlainText().isEmpty() || check->isEnabled() || maxPreflightGap>200)return false;
+    evidence.insert("preflight_worker_cases",preflightCases);
+    evidence.insert("preflight_max_event_gap_ms",maxPreflightGap);
+    qInfo()<<"F055 actual Qt preflight PASS; maximum event gap ms"<<maxPreflightGap;
     qInfo()<<"F051 actual Qt Snapshot Capture, wide IDs and fail-closed lifecycle PASS";
     return cases==4;
 }
