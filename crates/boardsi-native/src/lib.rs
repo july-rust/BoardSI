@@ -1,5 +1,6 @@
 //! BoardSI native .bsi v1; all load paths are read-only and fail-closed.
 mod bsig;
+mod electrical_connectivity;
 mod encoding;
 mod frequency_evidence;
 mod gerber_evidence;
@@ -17,6 +18,9 @@ mod store;
 mod verified_run;
 mod write;
 pub use bsig::{Field, GeometryRecord};
+pub use electrical_connectivity::{
+    ConnectivityIssue, ConnectivityStatus, ElectricalConnectivityPreflight,
+};
 pub use gerber_evidence::{DrillObservation, GerberDrillEvidence};
 pub use migration::{migrate_to_current, MigrationReceipt, CURRENT_SCHEMA};
 pub use recovery::recover_owned_staging;
