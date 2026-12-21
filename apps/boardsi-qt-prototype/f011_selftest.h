@@ -1698,6 +1698,105 @@ static bool runF051SnapshotQualification(const QString &nativeBinary,const QTemp
     evidence.insert("preflight_worker_cases",preflightCases);
     evidence.insert("preflight_max_event_gap_ms",maxPreflightGap);
     qInfo()<<"F055 actual Qt preflight PASS; maximum event gap ms"<<maxPreflightGap;
+    auto *connectivity=panel->findChild<QPushButton *>("f058CheckConnectivity");
+    if(!connectivity)return false;
+    int connectivityCases=0;
+    qint64 maxConnectivityGap=0;
+    for(const QString &kind:QStringList{"single","differential"}) {
+        qInfo()<<"F058 START"<<kind;
+        const auto path=dir.filePath("f058-"+kind+".bsi");
+        QByteArray output;
+        if(!invoke({"f051-snapshot-seed",path,kind,"dc"},output))return false;
+        const auto before=digestOf(path);
+        if(!opened(path) || connectivity->isEnabled() || !report->toPlainText().isEmpty() ||
+           !select("port-configurations") || !port->isEnabled())return false;
+        const auto row=inspector->selectedPortConfigurationRow();
+        port->click();
+        if(connectivity->isEnabled() || !select("frequency-sweep") || !connectivity->isEnabled())return false;
+        const auto sweep=inspector->selectedFrequencySweepRow();
+        if(!invoke({"preflight-connectivity",path,before,portId,profileId,"A"},output))return false;
+        const auto cli=QJsonDocument::fromJson(output).object();
+        const auto render=[&](const QJsonObject &r){
+            return f058::report(r,before,row,sweep,panel->isReadOnly());
+        };
+        const auto expected=render(cli);
+        const bool pair=kind=="differential";
+        if(!expected.startsWith("Connectivity: INDETERMINATE / Solver NOT_RUN; Physical SI NOT_RUN") ||
+           !expected.contains(pair?"MISSING_SIGNAL / POSITIVE\nMISSING_SIGNAL / NEGATIVE":"MISSING_SIGNAL / SINGLE") ||
+           !expected.contains(pair?"MISSING_REFERENCE / Port 3\nMISSING_REFERENCE / Port 4":"MISSING_REFERENCE / Port 2"))
+            return false;
+        for(const auto &key:cli.keys()){
+            auto invalid=cli;invalid.remove(key);
+            if(!render(invalid).isEmpty())return false;
+        }
+        for(const auto &key:{"action","port_configuration_id","frequency_profile_id",
+                            "frequency_profile_revision","native_document_sha256","solver_readiness",
+                            "physical_si","run_configuration_snapshot_sha256","connectivity_status"}){
+            auto invalid=cli;invalid.insert(QString::fromLatin1(key),"wrong");
+            if(!render(invalid).isEmpty())return false;
+        }
+        const auto simulate=[&](const QString &result,const QJsonArray &rows){
+            auto changed=cli;changed.insert("connectivity_status",result);changed.insert("issues",rows);
+            return render(changed);
+        };
+        auto issues=cli.value("issues").toArray();
+        const QJsonObject blocked{{"code","INVALID_INPUT"}};
+        if(!simulate("PASS",{}).startsWith("Connectivity: PASS /") ||
+           !simulate("BLOCKED",{blocked}).endsWith("INVALID_INPUT") ||
+           !simulate("PASS",issues).isEmpty() || !simulate("BLOCKED",{}).isEmpty() ||
+           !simulate("INDETERMINATE",{blocked}).isEmpty() || !simulate("INDETERMINATE",{}).isEmpty())
+            return false;
+        if(pair){
+            issues.insert(2,QJsonObject{{"code","DIFFERENT_REFERENCE"},{"port",2}});
+            if(!simulate("INDETERMINATE",issues).contains("DIFFERENT_REFERENCE / Port 2"))return false;
+        }
+        const QJsonValue first=issues.at(0),tail=issues.at(issues.size()-1);
+        if(!simulate("INDETERMINATE",{tail,first}).isEmpty() ||
+           !simulate("INDETERMINATE",{first,first}).isEmpty())return false;
+        for(const QJsonObject &bad:QList<QJsonObject>{
+            {{"code","UNKNOWN"},{"port",2}},
+            {{"code","MISSING_SIGNAL"},{"role",pair?"SINGLE":"NEGATIVE"}},
+            {{"code","MISSING_REFERENCE"},{"port",1}},
+            {{"code","MISSING_REFERENCE"},{"port",pair?5:3}},
+            {{"code","MISSING_REFERENCE"},{"port","2"}},
+            {{"code","MISSING_REFERENCE"},{"port",2},{"extra",true}}})
+            if(!simulate("INDETERMINATE",{bad}).isEmpty())return false;
+        QElapsedTimer clock;clock.start();qint64 last=0;
+        QTimer beat;beat.setInterval(10);beat.setTimerType(Qt::PreciseTimer);
+        QObject::connect(&beat,&QTimer::timeout,&beat,[&]{
+            const auto now=clock.elapsed();maxConnectivityGap=qMax(maxConnectivityGap,now-last);last=now;
+        });
+        beat.start();connectivity->click();
+        if(!panel->busy() || check->isEnabled() || connectivity->isEnabled() || !label->text().startsWith("Checking connectivity"))return false;
+        const bool done=finished();beat.stop();
+        maxConnectivityGap=qMax(maxConnectivityGap,clock.elapsed()-last);
+        if(!done || !panel->status().startsWith("COMPLETED") || report->isHidden() ||
+           report->toPlainText()!=expected || digestOf(path)!=before){
+            qCritical()<<"F058 result mismatch"<<kind<<panel->status()<<label->text();return false;
+        }
+        if(kind=="single"){
+            category->setCurrentIndex(category->findData("port-configurations"));
+            if(!report->isHidden() || !report->toPlainText().isEmpty())return false;
+            for(int mode=0;mode<3;++mode){
+                if(!select("frequency-sweep") || !connectivity->isEnabled())return false;
+                connectivity->click();if(!panel->busy())return false;
+                if(mode==0)panel->cancel();
+                if(mode==1){
+                    category->setCurrentIndex(category->findData("port-configurations"));
+                    category->setCurrentIndex(category->findData("frequency-sweep"));
+                }
+                if(mode==2)inspector->invalidateSourceWatchForTest();
+                if(!finished() || !label->text().startsWith(mode==0?"Cancelled":"Failed") ||
+                   !report->toPlainText().isEmpty() || digestOf(path)!=before)return false;
+            }
+        }
+        ++connectivityCases;qInfo()<<"F058 PASS"<<kind;
+    }
+    panel->forget();
+    if(!report->toPlainText().isEmpty() || connectivity->isEnabled() || maxConnectivityGap>200)return false;
+    evidence.insert("connectivity_worker_cases",connectivityCases);
+    evidence.insert("connectivity_max_event_gap_ms",maxConnectivityGap);
+    qInfo()<<"F058 actual Qt connectivity PASS; maximum event gap ms"<<maxConnectivityGap;
     qInfo()<<"F051 actual Qt Snapshot Capture, wide IDs and fail-closed lifecycle PASS";
     return cases==4;
 }

@@ -124,6 +124,7 @@
 | **F_055** | Native Qt Solver Input Preflight Integration | [PR 및 Main 검증 기록](https://github.com/july-rust/BoardSI/pulls?q=is%3Apr+in%3Atitle+F_055) · Solver readiness/physical SI `NOT_RUN` | [검증 원장](validation/f055-qt-preflight.md) |
 | **F_056** | Native Electrical Connectivity Preflight | 명시적 경로 검사 · 물리적 단선·단락 및 SI 판정 제외 | [검증 원장](validation/f056-electrical-connectivity.md) |
 | **F_057** | Native Worker Connectivity Preflight | 단일 캡처 기반 명시적 연결 경로 진단 · Solver 및 물리 SI 미실행 | [검증 원장](validation/f057-worker-connectivity.md) |
+| **F_058** | Native Qt Connectivity Preflight Integration | 명시적 경로와 증거 부족 구분 · Solver 및 물리 SI 미실행 | [검증 원장](validation/f058-qt-connectivity.md) |
 
 > F_001 **최초 완료일·근거일: 2026-11-15 KST**. PR #647 최종 HEAD `989d3225` CI 8/8, 독립 Codex 0건, Verified Squash [`e8538172`](https://github.com/july-rust/BoardSI/commit/e8538172f7eb8d1559753fc9888371457026fde5), 정확한 `main` Push 8/8 SUCCESS. 기존 **166/128은 A~D·보안·U/T 집계**이며 F 규격과 제품 인수를 혼동하지 않습니다.
 

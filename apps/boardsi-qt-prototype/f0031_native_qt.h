@@ -48,6 +48,7 @@
 #include "f019_trace.h"
 #include "f012_inspector.h"
 #include "f055_preflight_qt.h"
+#include "f058_connectivity_qt.h"
 #include <QRegularExpression>
 #include <QTimer>
 #include <QVBoxLayout>
@@ -462,11 +463,12 @@ class F0031NativePanel final : public QWidget {
     QString expectedPortOperation_,expectedPortId_;
     QPushButton *frequencyEdit_=nullptr,*frequencyPreview_=nullptr;
     QPushButton *snapshotPortButton_=nullptr,*snapshotCapture_=nullptr;
-    QPushButton *preflightButton_=nullptr;
+    QPushButton *preflightButton_=nullptr,*connectivityButton_=nullptr;
     QPlainTextEdit *preflightReport_=nullptr;
     void clearPreflight() {
         if(preflightReport_) {preflightReport_->clear();preflightReport_->hide();}
-        if(state_ && state_->text()=="COMPLETED / Solver Input Preflight (NOT_RUN)")
+        if(state_ && (state_->text()=="COMPLETED / Solver Input Preflight (NOT_RUN)" ||
+                      state_->text()=="COMPLETED / Connectivity Preflight (NOT_RUN)"))
             state_->setText("IDLE / Preflight invalidated");
     }
     QLabel *snapshotStatus_=nullptr;
@@ -520,6 +522,7 @@ class F0031NativePanel final : public QWidget {
             if(!snapshotSourceCurrent() || inspector_->snapshotCategory()!="frequency-sweep" ||
                !inspectToggle_->isChecked())snapshotStale_=true;
             snapshotPortButton_->setEnabled(false);snapshotCapture_->setEnabled(false);preflightButton_->setEnabled(false);
+            connectivityButton_->setEnabled(false);
             return;
         }
         if(!snapshotPort_.isEmpty() && !snapshotSourceCurrent())resetSnapshotContext();
@@ -540,6 +543,7 @@ class F0031NativePanel final : public QWidget {
         snapshotCapture_->setEnabled(available && !snapshotPort_.isEmpty() &&
                                       snapshotSourceCurrent() && f051::profileValid(profile));
         preflightButton_->setEnabled(snapshotCapture_->isEnabled());
+        connectivityButton_->setEnabled(snapshotCapture_->isEnabled());
     }
     void stageSnapshotPort() {
         if(running_ || !inspector_ || !inspectToggle_->isChecked() ||
@@ -553,7 +557,8 @@ class F0031NativePanel final : public QWidget {
                                  " selected; inspect and select Frequency Sweep");
         refreshSnapshotContext();
     }
-    void captureRunSnapshot(bool preflight=false) {
+    enum class SnapshotAction { Capture, Input, Connectivity };
+    void captureRunSnapshot(SnapshotAction mode=SnapshotAction::Capture) {
         if(running_ || !snapshotSourceCurrent() || snapshotPort_.isEmpty() ||
            !inspectToggle_->isChecked())return;
         const auto profile=inspector_->selectedFrequencySweepRow();
@@ -561,9 +566,12 @@ class F0031NativePanel final : public QWidget {
         snapshotProfile_=profile;snapshotAccepted_=false;snapshotStale_=false;
         snapshotCapturing_=true;
         clearPreflight();
-        snapshotStatus_->setText(preflight ? "Checking input / Solver NOT_RUN; Physical SI NOT_RUN" :
-                                             "Capturing / Solver NOT_RUN; Physical SI NOT_RUN");
-        const QString action=preflight?"preflight-solver-input":"capture-run-snapshot";
+        const bool connectivity=mode==SnapshotAction::Connectivity;
+        const bool input=mode==SnapshotAction::Input;
+        const QString progress=connectivity?"Checking connectivity":input?"Checking input":"Capturing";
+        snapshotStatus_->setText(progress+" / Solver NOT_RUN; Physical SI NOT_RUN");
+        const QString action=connectivity?"preflight-connectivity":
+                             input?"preflight-solver-input":"capture-run-snapshot";
         begin(action,snapshotPath_,
               {action,snapshotPath_,snapshotSource_,
                snapshotPort_.value("configuration_id").toString(),
@@ -749,7 +757,8 @@ class F0031NativePanel final : public QWidget {
             state("FAILED / native file worker unavailable or busy");
             return false;
         }
-        if(operation!="capture-run-snapshot" && operation!="preflight-solver-input")resetSnapshotContext();
+        if(operation!="capture-run-snapshot" && operation!="preflight-solver-input" &&
+           operation!="preflight-connectivity")resetSnapshotContext();
         running_=true; cancelled_=false; transportFailed_=false; errors_.clear();
         QString token=QUuid::createUuid().toString(QUuid::Id128);
         stream_.reset(token);
@@ -1115,17 +1124,21 @@ class F0031NativePanel final : public QWidget {
         workerMs_=phaseClock_.elapsed();
         streamBytes_=stream_.bytesReceived();streamBatches_=stream_.batchesReceived();
         stream_.reset(QString());
-        if(operation_=="preflight-solver-input") {
-            const auto text=f055::report(receipt,snapshotSource_,snapshotPort_,snapshotProfile_,readOnly_);
+        if(operation_=="preflight-solver-input" || operation_=="preflight-connectivity") {
+            const bool connectivity=operation_=="preflight-connectivity";
+            const auto render=connectivity?f058::report:f055::report;
+            const auto text=render(receipt,snapshotSource_,snapshotPort_,snapshotProfile_,readOnly_);
             if(!streamValid || !snapshotCapturing_ || snapshotStale_ || text.isEmpty() ||
                !snapshotSourceCurrent() || target_!=snapshotPath_) {
                 state("FAILED / Preflight receipt or source/selection mismatch");return;
             }
             snapshotCapturing_=false;
-            state("COMPLETED / Solver Input Preflight (NOT_RUN)");
+            state(connectivity?"COMPLETED / Connectivity Preflight (NOT_RUN)":
+                               "COMPLETED / Solver Input Preflight (NOT_RUN)");
             snapshotSelectionToken_=inspector_->frequencySelectionToken();
             snapshotAccepted_=true;
-            snapshotStatus_->setText("Input check / "+receipt.value("preflight_status").toString()+
+            const QString prefix=connectivity?"Connectivity / ":"Input check / ";
+            snapshotStatus_->setText(prefix+receipt.value(connectivity?"connectivity_status":"preflight_status").toString()+
                                      " / Solver NOT_RUN; Physical SI NOT_RUN");
             preflightReport_->setPlainText(text);
             preflightReport_->show();
@@ -1674,7 +1687,11 @@ public:
         preflightButton_=new QPushButton("Check Solver Input",this);
         preflightButton_->setObjectName("f055CheckInput");
         preflightButton_->setToolTip("Use a Port, then select a saved Frequency Sweep. Checks inputs only.");
-        snapshotPortButton_->setEnabled(false);snapshotCapture_->setEnabled(false);preflightButton_->setEnabled(false);
+        connectivityButton_=new QPushButton("Check Connectivity",this);
+        connectivityButton_->setObjectName("f058CheckConnectivity");
+        connectivityButton_->setToolTip("Check explicit paths for the selected Port and Frequency Sweep.");
+        snapshotPortButton_->setEnabled(false);snapshotCapture_->setEnabled(false);
+        preflightButton_->setEnabled(false);connectivityButton_->setEnabled(false);
         snapshotBar->addWidget(snapshotPortButton_);snapshotBar->addWidget(snapshotCapture_);
         layout->addLayout(snapshotBar);
         snapshotStatus_=new QLabel("Not Captured / Select a Port Configuration",this);
@@ -1682,14 +1699,17 @@ public:
         snapshotStatus_->setTextFormat(Qt::PlainText);snapshotStatus_->setWordWrap(true);
         snapshotStatus_->setTextInteractionFlags(Qt::TextSelectableByMouse);
         layout->addWidget(snapshotStatus_);
-        layout->addWidget(preflightButton_);
+        auto *checks=new QHBoxLayout;
+        checks->addWidget(preflightButton_);checks->addWidget(connectivityButton_);
+        layout->addLayout(checks);
         preflightReport_=new QPlainTextEdit(this);
         preflightReport_->setObjectName("f055InputReport");
         preflightReport_->setReadOnly(true);
         preflightReport_->setMaximumHeight(150);
         preflightReport_->hide();
         layout->addWidget(preflightReport_);
-        connect(preflightButton_,&QPushButton::clicked,this,[this]{captureRunSnapshot(true);});
+        connect(preflightButton_,&QPushButton::clicked,this,[this]{captureRunSnapshot(SnapshotAction::Input);});
+        connect(connectivityButton_,&QPushButton::clicked,this,[this]{captureRunSnapshot(SnapshotAction::Connectivity);});
         connect(snapshotPortButton_,&QPushButton::clicked,this,[this]{stageSnapshotPort();});
         connect(snapshotCapture_,&QPushButton::clicked,this,[this]{captureRunSnapshot();});
         inspector_->setSnapshotContextChanged([this]{refreshSnapshotContext();});
