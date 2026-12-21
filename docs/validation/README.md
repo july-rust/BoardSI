@@ -112,3 +112,4 @@ F_053: [Native Solver Input Preflight](f053-solver-input-preflight.md) — [COMP
 F_054 — [Worker Solver Input Preflight](f054-worker-preflight.md) returns scoped input diagnostics. Solver execution remains `NOT_RUN`.
 F_055 — [Qt Solver Input Preflight](f055-qt-preflight.md) displays verified Worker diagnostics. Solver execution remains `NOT_RUN`.
 F_056 — [Electrical Connectivity Preflight](f056-electrical-connectivity.md) checks explicit paths in the captured graph.
+F_057 — [Worker Connectivity Preflight](f057-worker-connectivity.md) exposes F_056 through the read-only Worker.

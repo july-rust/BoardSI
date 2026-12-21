@@ -14,6 +14,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 mod f043_fixture;
 #[path = "../src/f050_fixture.rs"]
 mod f050_fixture;
+mod f057;
 use f050_fixture::{board, PORT};
 
 static SEQUENCE: AtomicU64 = AtomicU64::new(0);
@@ -201,6 +202,7 @@ fn inspect(b: &BoardModel) -> Check {
     assert_eq!(report.snapshot_digest(), input.snapshot().digest());
     assert_eq!(report, Check::inspect(&input));
     assert_eq!(report, Check::inspect(&capture(&path)));
+    f057::compare(&path, &report);
     assert_eq!(bytes, fs::read(&path).unwrap());
     report
 }
