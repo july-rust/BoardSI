@@ -115,3 +115,4 @@ F_056 — [Electrical Connectivity Preflight](f056-electrical-connectivity.md) c
 F_057 — [Worker Connectivity Preflight](f057-worker-connectivity.md) exposes F_056 through the read-only Worker.
 F_058 — [Qt Connectivity Preflight](f058-qt-connectivity.md) displays F_057 evidence for the selected port and sweep.
 F_059 — [Physical Port Validity Preflight](f059-physical-port.md) checks contact coordinates and differential terminal planes.
+F_060 — [Worker Physical Port Preflight Integration](f060-worker-physical-port.md) exposes ordered F059 diagnostics.

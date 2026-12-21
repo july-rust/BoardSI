@@ -45,6 +45,7 @@
 - [F_057 Worker Connectivity Preflight](f057-worker-connectivity.md) — process and Core parity.
 - [F_058 Qt Connectivity Preflight](f058-qt-connectivity.md) — Inspector connectivity diagnostics.
 - [F_059 Physical Port Validity Preflight](f059-physical-port.md) — Native contact and plane diagnostics.
+- [F_060 Worker Physical Port Preflight Integration](f060-worker-physical-port.md) — Process and F059 parity.
 
 ## F_003 Native BSI Writer/Reader · 2026-11-15 KST
 

@@ -5,9 +5,9 @@ use sha2::{Digest, Sha256};
 use std::ffi::OsString;
 use std::process::Command;
 
-fn request(path: &Path) -> Vec<OsString> {
+pub(super) fn request(path: &Path, action: &str) -> Vec<OsString> {
     vec![
-        "preflight-connectivity".into(),
+        action.into(),
         path.as_os_str().to_owned(),
         format!("{:x}", Sha256::digest(fs::read(path).unwrap())).into(),
         PORT.to_string().into(),
@@ -16,7 +16,7 @@ fn request(path: &Path) -> Vec<OsString> {
     ]
 }
 
-fn invoke(args: &[OsString]) -> Result<Value, String> {
+pub(super) fn invoke(args: &[OsString]) -> Result<Value, String> {
     let output = Command::new(env!("CARGO_BIN_EXE_boardsi-native-file"))
         .args(args)
         .output()
@@ -31,7 +31,7 @@ fn invoke(args: &[OsString]) -> Result<Value, String> {
 }
 
 pub(super) fn compare(path: &Path, report: &Check) {
-    let mut args = request(path);
+    let mut args = request(path, "preflight-connectivity");
     let value = invoke(&args).unwrap();
     assert_eq!(value, invoke(&args).unwrap());
     assert_eq!(value["action"], "preflight-connectivity");
@@ -118,6 +118,15 @@ fn f057_different_reference_and_order() {
 
 #[test]
 fn f057_reject_stale_invalid_and_corrupt() {
+    reject_invalid("preflight-connectivity");
+}
+
+#[test]
+fn f060_reject_stale_invalid_and_corrupt() {
+    reject_invalid("preflight-physical-port");
+}
+
+fn reject_invalid(action: &str) {
     let dir = Directory::new();
     let path = dir.0.join("source.bsi");
     save(&path, &board(false, false)).unwrap();
@@ -128,14 +137,14 @@ fn f057_reject_stale_invalid_and_corrupt() {
         (4, "1", "BSI_F050_PROFILE_STALE"),
         (5, "B", "BSI_F050_PROFILE_STALE"),
     ] {
-        let mut args = request(&path);
+        let mut args = request(&path, action);
         args[index] = arg.into();
         assert!(invoke(&args).unwrap_err().contains(reason));
     }
-    let stale = request(&path);
+    let stale = request(&path, action);
     fs::remove_file(&path).unwrap();
     save(&path, &board(true, true)).unwrap();
     assert!(invoke(&stale).unwrap_err().contains("BSI_SOURCE_CHANGED"));
     fs::write(&path, b"corrupt").unwrap();
-    assert!(!invoke(&request(&path)).unwrap_err().is_empty());
+    assert!(!invoke(&request(&path, action)).unwrap_err().is_empty());
 }
