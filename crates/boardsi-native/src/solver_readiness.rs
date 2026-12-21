@@ -23,8 +23,9 @@ fn classify(
         (PreflightStatus::Blocked, _, _)
         | (_, ConnectivityStatus::Blocked, _)
         | (_, _, PhysicalPortStatus::Blocked) => Blocked,
-        (_, ConnectivityStatus::Indeterminate, _)
-        | (_, _, PhysicalPortStatus::Indeterminate) => Indeterminate,
+        (_, ConnectivityStatus::Indeterminate, _) | (_, _, PhysicalPortStatus::Indeterminate) => {
+            Indeterminate
+        }
         (PreflightStatus::ChecksPassed, ConnectivityStatus::Pass, PhysicalPortStatus::Pass) => {
             PreflightsPassed
         }
