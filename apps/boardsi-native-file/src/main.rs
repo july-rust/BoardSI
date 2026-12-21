@@ -23,9 +23,9 @@ mod f044_frequency;
 mod f050_fixture;
 mod f050_snapshot;
 mod f054_preflight;
-mod f057_connectivity;
 #[cfg(feature = "f0031-qualification")]
 mod f055_fixture;
+mod f057_connectivity;
 
 use boardsi_native::{
     canonical_semantics_equal, load, migrate_to_current, recover_owned_staging, save, save_guarded,
