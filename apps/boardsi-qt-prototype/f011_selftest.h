@@ -1801,11 +1801,26 @@ static bool runF051SnapshotQualification(const QString &nativeBinary,const QTemp
     if(!physicalPort)return false;
     int physicalPortCases=0;
     qint64 maxPhysicalPortGap=0;
-    for(const QString &kind:QStringList{"single","differential"}) {
-        qInfo()<<"F061 START"<<kind;
-        const auto path=dir.filePath("f061-"+kind+".bsi");
+    const QStringList layers{"CROSS_LAYER / Port 1","CROSS_LAYER / Port 2"};
+    const QStringList planes{"OFFSET_PLANES / NEAR","OFFSET_PLANES / FAR"};
+    struct PhysicalCase { QString kind, status; bool pair; QStringList diagnostics; };
+    const PhysicalCase physicalCases[]{
+        {"single","PASS",false,{}},
+        {"differential","PASS",true,{}},
+        {"collision","BLOCKED",false,{"COINCIDENT_CONTACTS / Port 1 SIGNAL + Port 1 REFERENCE"}},
+        {"offset","BLOCKED",true,planes},
+        {"cross-layer","INDETERMINATE",false,layers},
+        {"shared","PASS",true,{}},
+        {"mixed","BLOCKED",true,layers + QStringList{"CROSS_LAYER / Port 3","CROSS_LAYER / Port 4"} + planes}
+    };
+    QJsonObject physicalResults;
+    QSet<QString> snapshots;
+    for(const auto &test:physicalCases) {
+        const auto &kind=test.kind;
+        qInfo()<<"F062 START"<<kind;
+        const auto path=dir.filePath("f062-"+kind+".bsi");
         QByteArray output;
-        if(!invoke({"f051-snapshot-seed",path,kind,"dc"},output))return false;
+        if(!invoke({"f062-physical-port-seed",path,kind},output))return false;
         const auto before=digestOf(path);
         if(!opened(path) || physicalPort->isEnabled() || !report->toPlainText().isEmpty() ||
            !select("port-configurations") || !port->isEnabled())return false;
@@ -1813,58 +1828,82 @@ static bool runF051SnapshotQualification(const QString &nativeBinary,const QTemp
         port->click();
         if(physicalPort->isEnabled() || !select("frequency-sweep") || !physicalPort->isEnabled())return false;
         const auto sweep=inspector->selectedFrequencySweepRow();
+        if(row.value("type")!=(test.pair?"Differential":"SingleEnded") ||
+           !invoke({"capture-run-snapshot",path,before,portId,profileId,"A"},output))return false;
+        auto snapshot=QJsonDocument::fromJson(output).object();
+        if(!f051::validReceipt(snapshot,before,row,sweep,panel->isReadOnly()))return false;
+        const auto sha=snapshot.value("run_configuration_snapshot_sha256").toString();
+        if(snapshots.contains(sha))return false;
+        snapshots.insert(sha);
         if(!invoke({"preflight-physical-port",path,before,portId,profileId,"A"},output))return false;
         const auto cli=QJsonDocument::fromJson(output).object();
         const auto render=[&](const QJsonObject &r){
             return f061::report(r,before,row,sweep,panel->isReadOnly());
         };
-        const auto expected=render(cli);
-        const bool pair=kind=="differential";
-        if(!expected.startsWith("Physical port: PASS / Solver NOT_RUN; Physical SI NOT_RUN"))return false;
-        for(const auto &key:cli.keys()){
-            auto invalid=cli;invalid.remove(key);
-            if(!render(invalid).isEmpty())return false;
-        }
-        for(const auto &key:{"action","port_configuration_id","frequency_profile_id",
-                            "frequency_profile_revision","native_document_sha256","solver_readiness",
-                            "physical_si","run_configuration_snapshot_sha256","physical_port_status"}){
-            auto invalid=cli;invalid.insert(QString::fromLatin1(key),"wrong");
-            if(!render(invalid).isEmpty())return false;
-        }
-        const auto simulate=[&](const QString &result,const QJsonArray &rows){
-            auto changed=cli;changed.insert("physical_port_status",result);changed.insert("issues",rows);
-            return render(changed);
+        // Check the complete capture independently of the physical-port renderer.
+        auto actual=cli;
+        actual.remove("issues");
+        actual.remove("physical_port_status");
+        snapshot.insert("action","preflight-physical-port");
+        if(actual!=snapshot || cli.value("physical_port_status")!=test.status)return false;
+        QStringList lines{
+            "Physical port: "+test.status+" / Solver NOT_RUN; Physical SI NOT_RUN",
+            "Stored contact points and terminal planes only. No solver authorization.",
+            "Port: "+portId+" | Sweep: "+profileId+" | Revision: A",
+            "Snapshot SHA-256: "+sha
         };
-        const QJsonObject invalidInput{{"code","INVALID_INPUT"}};
-        const QJsonObject signal{{"port",1},{"role","SIGNAL"}};
-        const QJsonObject reference{{"port",1},{"role","REFERENCE"}};
-        const QJsonObject collision{{"code","COINCIDENT_CONTACTS"},{"first",signal},{"second",reference}};
-        const QJsonObject layer{{"code","CROSS_LAYER"},{"port",2}};
-        const QJsonObject offset{{"code","OFFSET_PLANES"},{"endpoint","NEAR"}};
-        const QJsonObject unresolved{{"code","UNRESOLVED_PLANE"},{"endpoint","FAR"}};
-        if(!simulate("BLOCKED",{invalidInput}).endsWith("INVALID_INPUT") ||
-           !simulate("BLOCKED",{collision,layer}).contains("Port 1 SIGNAL + Port 1 REFERENCE\nCROSS_LAYER / Port 2") ||
-           !simulate("INDETERMINATE",{layer}).endsWith("CROSS_LAYER / Port 2") ||
-           !simulate("PASS",{layer}).isEmpty() || !simulate("BLOCKED",{layer}).isEmpty() ||
-           !simulate("INDETERMINATE",{collision}).isEmpty() || !simulate("INDETERMINATE",{}).isEmpty() ||
-           !simulate("BLOCKED",{invalidInput,layer}).isEmpty() || !simulate("BLOCKED",{layer,collision}).isEmpty() ||
-           !simulate("INDETERMINATE",{layer,layer}).isEmpty())return false;
-        if(pair){
-            if(!simulate("BLOCKED",{layer,offset,unresolved}).endsWith("OFFSET_PLANES / NEAR\nUNRESOLVED_PLANE / FAR") ||
-               !simulate("INDETERMINATE",{unresolved}).endsWith("UNRESOLVED_PLANE / FAR") ||
-               !simulate("BLOCKED",{unresolved,offset}).isEmpty() ||
-               !simulate("BLOCKED",{offset,offset}).isEmpty())return false;
-        }else if(!simulate("BLOCKED",{offset}).isEmpty() || !simulate("INDETERMINATE",{unresolved}).isEmpty())return false;
-        for(const QJsonObject &bad:QList<QJsonObject>{
-            {{"code","UNKNOWN"},{"port",2}},
-            {{"code","CROSS_LAYER"},{"port",pair?5:3}},
-            {{"code","CROSS_LAYER"},{"port","2"}},
-            {{"code","CROSS_LAYER"},{"port",2},{"extra",true}},
-            {{"code","OFFSET_PLANES"},{"endpoint","SIDE"}},
-            {{"code","COINCIDENT_CONTACTS"},{"first",reference},{"second",signal}},
-            {{"code","COINCIDENT_CONTACTS"},{"first",signal},{"second",signal}},
-            {{"code","COINCIDENT_CONTACTS"},{"first",QJsonObject{{"port",1},{"role","OTHER"}}},{"second",reference}}})
-            if(!simulate("INDETERMINATE",{bad}).isEmpty() || !simulate("BLOCKED",{bad}).isEmpty())return false;
+        lines.append(test.diagnostics);
+        const auto expected=lines.join('\n');
+        if(render(cli)!=expected){
+            qCritical()<<"F062 CLI mismatch"<<kind<<cli<<expected;return false;
+        }
+        const bool pair=test.pair;
+        if(test.status=="PASS"){
+            for(const auto &key:cli.keys()){
+                auto invalid=cli;invalid.remove(key);
+                if(!render(invalid).isEmpty())return false;
+            }
+            for(const auto &key:{"action","port_configuration_id","frequency_profile_id",
+                                "frequency_profile_revision","native_document_sha256","solver_readiness",
+                                "physical_si","run_configuration_snapshot_sha256","physical_port_status"}){
+                auto invalid=cli;invalid.insert(QString::fromLatin1(key),"wrong");
+                if(!render(invalid).isEmpty())return false;
+            }
+            const auto simulate=[&](const QString &result,const QJsonArray &rows){
+                auto changed=cli;changed.insert("physical_port_status",result);changed.insert("issues",rows);
+                return render(changed);
+            };
+            const QJsonObject invalidInput{{"code","INVALID_INPUT"}};
+            const QJsonObject signal{{"port",1},{"role","SIGNAL"}};
+            const QJsonObject reference{{"port",1},{"role","REFERENCE"}};
+            const QJsonObject collision{{"code","COINCIDENT_CONTACTS"},{"first",signal},{"second",reference}};
+            const QJsonObject layer{{"code","CROSS_LAYER"},{"port",2}};
+            const QJsonObject offset{{"code","OFFSET_PLANES"},{"endpoint","NEAR"}};
+            const QJsonObject unresolved{{"code","UNRESOLVED_PLANE"},{"endpoint","FAR"}};
+            if(!simulate("BLOCKED",{invalidInput}).endsWith("INVALID_INPUT") ||
+               !simulate("BLOCKED",{collision,layer}).contains("Port 1 SIGNAL + Port 1 REFERENCE\nCROSS_LAYER / Port 2") ||
+               !simulate("INDETERMINATE",{layer}).endsWith("CROSS_LAYER / Port 2") ||
+               !simulate("PASS",{layer}).isEmpty() || !simulate("BLOCKED",{layer}).isEmpty() ||
+               !simulate("INDETERMINATE",{collision}).isEmpty() || !simulate("INDETERMINATE",{}).isEmpty() ||
+               !simulate("BLOCKED",{invalidInput,layer}).isEmpty() || !simulate("BLOCKED",{layer,collision}).isEmpty() ||
+               !simulate("INDETERMINATE",{layer,layer}).isEmpty())return false;
+            if(pair){
+                if(!simulate("BLOCKED",{layer,offset,unresolved}).endsWith("OFFSET_PLANES / NEAR\nUNRESOLVED_PLANE / FAR") ||
+                   !simulate("INDETERMINATE",{unresolved}).endsWith("UNRESOLVED_PLANE / FAR") ||
+                   !simulate("BLOCKED",{unresolved,offset}).isEmpty() ||
+                   !simulate("BLOCKED",{offset,offset}).isEmpty())return false;
+            }else if(!simulate("BLOCKED",{offset}).isEmpty() || !simulate("INDETERMINATE",{unresolved}).isEmpty())return false;
+            for(const QJsonObject &bad:QList<QJsonObject>{
+                {{"code","UNKNOWN"},{"port",2}},
+                {{"code","CROSS_LAYER"},{"port",pair?5:3}},
+                {{"code","CROSS_LAYER"},{"port","2"}},
+                {{"code","CROSS_LAYER"},{"port",2},{"extra",true}},
+                {{"code","OFFSET_PLANES"},{"endpoint","SIDE"}},
+                {{"code","COINCIDENT_CONTACTS"},{"first",reference},{"second",signal}},
+                {{"code","COINCIDENT_CONTACTS"},{"first",signal},{"second",signal}},
+                {{"code","COINCIDENT_CONTACTS"},{"first",QJsonObject{{"port",1},{"role","OTHER"}}},{"second",reference}}})
+                if(!simulate("INDETERMINATE",{bad}).isEmpty() || !simulate("BLOCKED",{bad}).isEmpty())return false;
+        }
         QElapsedTimer clock;clock.start();qint64 last=0;
         QTimer beat;beat.setInterval(10);beat.setTimerType(Qt::PreciseTimer);
         QObject::connect(&beat,&QTimer::timeout,&beat,[&]{
@@ -1894,10 +1933,14 @@ static bool runF051SnapshotQualification(const QString &nativeBinary,const QTemp
                    !report->toPlainText().isEmpty() || digestOf(path)!=before)return false;
             }
         }
-        ++physicalPortCases;qInfo()<<"F061 PASS"<<kind;
+        physicalResults.insert(kind,QJsonObject{{"status",test.status},{"snapshot",sha},
+                                                 {"issues",cli.value("issues")}});
+        ++physicalPortCases;qInfo()<<"F062 PASS"<<kind<<test.status<<test.diagnostics;
     }
     panel->forget();
     if(!report->toPlainText().isEmpty() || physicalPort->isEnabled() || maxPhysicalPortGap>200)return false;
+    if(physicalPortCases!=7 || physicalResults.size()!=7)return false;
+    evidence.insert("f062_physical_port_results",physicalResults);
     evidence.insert("physical_port_worker_cases",physicalPortCases);
     evidence.insert("physical_port_max_event_gap_ms",maxPhysicalPortGap);
     qInfo()<<"F061 actual Qt physical port PASS; maximum event gap ms"<<maxPhysicalPortGap;

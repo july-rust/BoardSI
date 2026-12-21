@@ -16,6 +16,8 @@ mod f043_fixture;
 mod f050_fixture;
 mod f057;
 mod f059;
+#[path = "../src/f062_fixture.rs"]
+mod f062_fixture;
 use f050_fixture::{board, PORT};
 
 static SEQUENCE: AtomicU64 = AtomicU64::new(0);

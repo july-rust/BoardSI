@@ -117,3 +117,4 @@ F_058 — [Qt Connectivity Preflight](f058-qt-connectivity.md) displays F_057 ev
 F_059 — [Physical Port Validity Preflight](f059-physical-port.md) checks contact coordinates and differential terminal planes.
 F_060 — [Worker Physical Port Preflight Integration](f060-worker-physical-port.md) exposes ordered F059 diagnostics.
 F_061 — [Qt Physical Port Preflight Integration](f061-qt-physical-port.md) displays F060 diagnostics.
+F_062 — [Physical Port End-to-End Qualification](f062-physical-port.md) compares Core, Worker and Qt.
