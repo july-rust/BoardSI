@@ -41,6 +41,7 @@
 - [F_053 Native Solver Input Preflight](f053-solver-input-preflight.md) — **COMPLETE** ([final receipt](https://github.com/july-rust/BoardSI/pull/741#issuecomment-7803307422)). Scoped stackup and material checks only.
 - [F_054 Worker Solver Input Preflight](f054-worker-preflight.md) — bounded Native File Worker diagnostics.
 - [F_055 Qt Solver Input Preflight](f055-qt-preflight.md) — Inspector input diagnostics and stale response rejection.
+- [F_056 Electrical Connectivity Preflight](f056-electrical-connectivity.md) — Rust graph evidence and its limits.
 
 ## F_003 Native BSI Writer/Reader · 2026-11-15 KST
 
