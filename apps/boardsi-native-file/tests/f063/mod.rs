@@ -8,22 +8,25 @@ use std::fs;
 #[test]
 fn f063_persisted_assessment() {
     let dir = Directory::new();
-    let mut single = f055_fixture::complete_board(false, true);
-    let missing_paths = single.clone();
-    bridge(&mut single, 4, 5);
-    bridge(&mut single, 6, 7);
+    let connected = || {
+        let mut model = f055_fixture::complete_board(false, true);
+        bridge(&mut model, 4, 5);
+        bridge(&mut model, 6, 7);
+        model
+    };
+    let missing_paths = f055_fixture::complete_board(false, true);
     let mut differential = f055_fixture::complete_board(true, false);
     bridge(&mut differential, 0, 2);
     bridge(&mut differential, 1, 3);
     bridge(&mut differential, 6, 7);
-    let mut collision = missing_paths.clone();
+    let mut collision = f055_fixture::complete_board(false, true);
     collision.traces[2].centreline[0].ticks[1] = -50;
-    let mut missing_material = single.clone();
+    let mut missing_material = connected();
     missing_material.stackup.layers[1].material = None;
     let mixed = f062_fixture::physical_board("mixed").unwrap();
     let mut digests = std::collections::HashSet::new();
     for (case, model, expected) in [
-        ("single", single, PreflightsPassed),
+        ("single", connected(), PreflightsPassed),
         ("differential", differential, PreflightsPassed),
         ("missing-paths", missing_paths, Indeterminate),
         ("material", missing_material, Blocked),
