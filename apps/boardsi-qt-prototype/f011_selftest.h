@@ -1797,6 +1797,110 @@ static bool runF051SnapshotQualification(const QString &nativeBinary,const QTemp
     evidence.insert("connectivity_worker_cases",connectivityCases);
     evidence.insert("connectivity_max_event_gap_ms",maxConnectivityGap);
     qInfo()<<"F058 actual Qt connectivity PASS; maximum event gap ms"<<maxConnectivityGap;
+    auto *physicalPort=panel->findChild<QPushButton *>("f061CheckPhysicalPort");
+    if(!physicalPort)return false;
+    int physicalPortCases=0;
+    qint64 maxPhysicalPortGap=0;
+    for(const QString &kind:QStringList{"single","differential"}) {
+        qInfo()<<"F061 START"<<kind;
+        const auto path=dir.filePath("f061-"+kind+".bsi");
+        QByteArray output;
+        if(!invoke({"f051-snapshot-seed",path,kind,"dc"},output))return false;
+        const auto before=digestOf(path);
+        if(!opened(path) || physicalPort->isEnabled() || !report->toPlainText().isEmpty() ||
+           !select("port-configurations") || !port->isEnabled())return false;
+        const auto row=inspector->selectedPortConfigurationRow();
+        port->click();
+        if(physicalPort->isEnabled() || !select("frequency-sweep") || !physicalPort->isEnabled())return false;
+        const auto sweep=inspector->selectedFrequencySweepRow();
+        if(!invoke({"preflight-physical-port",path,before,portId,profileId,"A"},output))return false;
+        const auto cli=QJsonDocument::fromJson(output).object();
+        const auto render=[&](const QJsonObject &r){
+            return f061::report(r,before,row,sweep,panel->isReadOnly());
+        };
+        const auto expected=render(cli);
+        const bool pair=kind=="differential";
+        if(!expected.startsWith("Physical port: PASS / Solver NOT_RUN; Physical SI NOT_RUN"))return false;
+        for(const auto &key:cli.keys()){
+            auto invalid=cli;invalid.remove(key);
+            if(!render(invalid).isEmpty())return false;
+        }
+        for(const auto &key:{"action","port_configuration_id","frequency_profile_id",
+                            "frequency_profile_revision","native_document_sha256","solver_readiness",
+                            "physical_si","run_configuration_snapshot_sha256","physical_port_status"}){
+            auto invalid=cli;invalid.insert(QString::fromLatin1(key),"wrong");
+            if(!render(invalid).isEmpty())return false;
+        }
+        const auto simulate=[&](const QString &result,const QJsonArray &rows){
+            auto changed=cli;changed.insert("physical_port_status",result);changed.insert("issues",rows);
+            return render(changed);
+        };
+        const QJsonObject invalidInput{{"code","INVALID_INPUT"}};
+        const QJsonObject signal{{"port",1},{"role","SIGNAL"}};
+        const QJsonObject reference{{"port",1},{"role","REFERENCE"}};
+        const QJsonObject collision{{"code","COINCIDENT_CONTACTS"},{"first",signal},{"second",reference}};
+        const QJsonObject layer{{"code","CROSS_LAYER"},{"port",2}};
+        const QJsonObject offset{{"code","OFFSET_PLANES"},{"endpoint","NEAR"}};
+        const QJsonObject unresolved{{"code","UNRESOLVED_PLANE"},{"endpoint","FAR"}};
+        if(!simulate("BLOCKED",{invalidInput}).endsWith("INVALID_INPUT") ||
+           !simulate("BLOCKED",{collision,layer}).contains("Port 1 SIGNAL + Port 1 REFERENCE\nCROSS_LAYER / Port 2") ||
+           !simulate("INDETERMINATE",{layer}).endsWith("CROSS_LAYER / Port 2") ||
+           !simulate("PASS",{layer}).isEmpty() || !simulate("BLOCKED",{layer}).isEmpty() ||
+           !simulate("INDETERMINATE",{collision}).isEmpty() || !simulate("INDETERMINATE",{}).isEmpty() ||
+           !simulate("BLOCKED",{invalidInput,layer}).isEmpty() || !simulate("BLOCKED",{layer,collision}).isEmpty() ||
+           !simulate("INDETERMINATE",{layer,layer}).isEmpty())return false;
+        if(pair){
+            if(!simulate("BLOCKED",{layer,offset,unresolved}).endsWith("OFFSET_PLANES / NEAR\nUNRESOLVED_PLANE / FAR") ||
+               !simulate("INDETERMINATE",{unresolved}).endsWith("UNRESOLVED_PLANE / FAR") ||
+               !simulate("BLOCKED",{unresolved,offset}).isEmpty() ||
+               !simulate("BLOCKED",{offset,offset}).isEmpty())return false;
+        }else if(!simulate("BLOCKED",{offset}).isEmpty() || !simulate("INDETERMINATE",{unresolved}).isEmpty())return false;
+        for(const QJsonObject &bad:QList<QJsonObject>{
+            {{"code","UNKNOWN"},{"port",2}},
+            {{"code","CROSS_LAYER"},{"port",pair?5:3}},
+            {{"code","CROSS_LAYER"},{"port","2"}},
+            {{"code","CROSS_LAYER"},{"port",2},{"extra",true}},
+            {{"code","OFFSET_PLANES"},{"endpoint","SIDE"}},
+            {{"code","COINCIDENT_CONTACTS"},{"first",reference},{"second",signal}},
+            {{"code","COINCIDENT_CONTACTS"},{"first",signal},{"second",signal}},
+            {{"code","COINCIDENT_CONTACTS"},{"first",QJsonObject{{"port",1},{"role","OTHER"}}},{"second",reference}}})
+            if(!simulate("INDETERMINATE",{bad}).isEmpty() || !simulate("BLOCKED",{bad}).isEmpty())return false;
+        QElapsedTimer clock;clock.start();qint64 last=0;
+        QTimer beat;beat.setInterval(10);beat.setTimerType(Qt::PreciseTimer);
+        QObject::connect(&beat,&QTimer::timeout,&beat,[&]{
+            const auto now=clock.elapsed();maxPhysicalPortGap=qMax(maxPhysicalPortGap,now-last);last=now;
+        });
+        beat.start();physicalPort->click();
+        if(!panel->busy() || check->isEnabled() || connectivity->isEnabled() || physicalPort->isEnabled() || !label->text().startsWith("Checking physical port"))return false;
+        const bool done=finished();beat.stop();
+        maxPhysicalPortGap=qMax(maxPhysicalPortGap,clock.elapsed()-last);
+        if(!done || !panel->status().startsWith("COMPLETED") || report->isHidden() ||
+           report->toPlainText()!=expected || digestOf(path)!=before){
+            qCritical()<<"F061 result mismatch"<<kind<<panel->status()<<label->text();return false;
+        }
+        if(kind=="single"){
+            category->setCurrentIndex(category->findData("port-configurations"));
+            if(!report->isHidden() || !report->toPlainText().isEmpty())return false;
+            for(int mode=0;mode<3;++mode){
+                if(!select("frequency-sweep") || !physicalPort->isEnabled())return false;
+                physicalPort->click();if(!panel->busy())return false;
+                if(mode==0)panel->cancel();
+                if(mode==1){
+                    category->setCurrentIndex(category->findData("port-configurations"));
+                    category->setCurrentIndex(category->findData("frequency-sweep"));
+                }
+                if(mode==2)inspector->invalidateSourceWatchForTest();
+                if(!finished() || !label->text().startsWith(mode==0?"Cancelled":"Failed") ||
+                   !report->toPlainText().isEmpty() || digestOf(path)!=before)return false;
+            }
+        }
+        ++physicalPortCases;qInfo()<<"F061 PASS"<<kind;
+    }
+    panel->forget();
+    if(!report->toPlainText().isEmpty() || physicalPort->isEnabled() || maxPhysicalPortGap>200)return false;
+    evidence.insert("physical_port_worker_cases",physicalPortCases);
+    evidence.insert("physical_port_max_event_gap_ms",maxPhysicalPortGap);
+    qInfo()<<"F061 actual Qt physical port PASS; maximum event gap ms"<<maxPhysicalPortGap;
     qInfo()<<"F051 actual Qt Snapshot Capture, wide IDs and fail-closed lifecycle PASS";
     return cases==4;
 }

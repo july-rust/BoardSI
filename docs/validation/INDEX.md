@@ -46,6 +46,7 @@
 - [F_058 Qt Connectivity Preflight](f058-qt-connectivity.md) — Inspector connectivity diagnostics.
 - [F_059 Physical Port Validity Preflight](f059-physical-port.md) — Native contact and plane diagnostics.
 - [F_060 Worker Physical Port Preflight Integration](f060-worker-physical-port.md) — Process and F059 parity.
+- [F_061 Qt Physical Port Preflight Integration](f061-qt-physical-port.md) — Qt receipt validation and lifecycle.
 
 ## F_003 Native BSI Writer/Reader · 2026-11-15 KST
 
