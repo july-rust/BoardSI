@@ -114,3 +114,4 @@ F_055 — [Qt Solver Input Preflight](f055-qt-preflight.md) displays verified Wo
 F_056 — [Electrical Connectivity Preflight](f056-electrical-connectivity.md) checks explicit paths in the captured graph.
 F_057 — [Worker Connectivity Preflight](f057-worker-connectivity.md) exposes F_056 through the read-only Worker.
 F_058 — [Qt Connectivity Preflight](f058-qt-connectivity.md) displays F_057 evidence for the selected port and sweep.
+F_059 — [Physical Port Validity Preflight](f059-physical-port.md) checks contact coordinates and differential terminal planes.

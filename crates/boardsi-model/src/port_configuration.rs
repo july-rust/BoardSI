@@ -135,6 +135,16 @@ impl PortConfigurations {
             .any(|port| &port.reference_net == id)
     }
 
+    /// Board-frame metres and layer identity for an admitted contact.
+    pub fn contact_location<'a>(
+        board: &'a BoardModel,
+        contact: &ObjectId,
+    ) -> Result<([Rational; 2], &'a ObjectId), PortConfigurationError> {
+        let node = contact_node(board, contact)?;
+        let (_, point) = contact_net_and_point(board, node)?;
+        Ok((exact_xy(board, point)?, &node.layer))
+    }
+
     /// Resolve the exact Net owned by a stored contact node without inferring by name.
     pub fn contact_net(
         board: &BoardModel,
@@ -363,30 +373,37 @@ fn validate_plane(
     let (_, reference_point) = contact_net_and_point(board, reference_node)?;
     let signal_xy = exact_xy(board, signal_point)?;
     let reference_xy = exact_xy(board, reference_point)?;
-    let dx = reference_xy[0]
-        .checked_add(
-            signal_xy[0]
-                .checked_neg()
-                .map_err(|_| PortConfigurationError::InvalidTerminalPlane)?,
-        )
-        .map_err(|_| PortConfigurationError::InvalidTerminalPlane)?;
-    let dy = reference_xy[1]
-        .checked_add(
-            signal_xy[1]
-                .checked_neg()
-                .map_err(|_| PortConfigurationError::InvalidTerminalPlane)?,
-        )
-        .map_err(|_| PortConfigurationError::InvalidTerminalPlane)?;
-    let nx = Rational::integer(normal.normal_x);
-    let ny = Rational::integer(normal.normal_y);
-    let dot = nx
-        .checked_mul(dx)
-        .and_then(|x| ny.checked_mul(dy).and_then(|y| x.checked_add(y)))
-        .map_err(|_| PortConfigurationError::InvalidTerminalPlane)?;
-    if dot.numerator() != 0 {
+    if !normal.same_plane(signal_xy, reference_xy)? {
         return Err(PortConfigurationError::InvalidTerminalPlane);
     }
     Ok(())
+}
+
+impl PortTerminalPlane {
+    /// Test equal offsets along a nonzero normal without floating-point rounding.
+    pub fn same_plane(
+        self,
+        a: [Rational; 2],
+        b: [Rational; 2],
+    ) -> Result<bool, PortConfigurationError> {
+        if self.normal_x == 0 && self.normal_y == 0 {
+            return Err(PortConfigurationError::InvalidTerminalPlane);
+        }
+        let delta = |x: Rational, y: Rational| {
+            x.checked_neg()
+                .and_then(|v| y.checked_add(v))
+                .map_err(|_| PortConfigurationError::InvalidTerminalPlane)
+        };
+        let dx = delta(a[0], b[0])?;
+        let dy = delta(a[1], b[1])?;
+        let nx = Rational::integer(self.normal_x);
+        let ny = Rational::integer(self.normal_y);
+        let dot = nx
+            .checked_mul(dx)
+            .and_then(|x| ny.checked_mul(dy).and_then(|y| x.checked_add(y)))
+            .map_err(|_| PortConfigurationError::InvalidTerminalPlane)?;
+        Ok(dot.numerator() == 0)
+    }
 }
 
 fn validate_record(

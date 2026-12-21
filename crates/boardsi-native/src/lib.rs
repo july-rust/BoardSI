@@ -5,6 +5,7 @@ mod encoding;
 mod frequency_evidence;
 mod gerber_evidence;
 mod migration;
+mod physical_port;
 mod port_evidence;
 mod read;
 mod recovery;
@@ -23,6 +24,7 @@ pub use electrical_connectivity::{
 };
 pub use gerber_evidence::{DrillObservation, GerberDrillEvidence};
 pub use migration::{migrate_to_current, MigrationReceipt, CURRENT_SCHEMA};
+pub use physical_port::{PhysicalPortIssue, PhysicalPortPreflight, PhysicalPortStatus};
 pub use recovery::recover_owned_staging;
 pub use solver_input_handoff::{SolverInputHandoff, SolverInputHandoffError};
 pub use solver_input_preflight::{
