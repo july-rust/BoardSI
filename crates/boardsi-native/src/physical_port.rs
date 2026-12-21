@@ -74,7 +74,8 @@ impl PhysicalPortPreflight {
                 (false, &port.signal_contact, &port.signal_net),
                 (true, &port.reference_contact, &port.reference_net),
             ] {
-                let (xy, layer) = PortConfigurations::contact_location(board, id).map_err(|_| ())?;
+                let (xy, layer) =
+                    PortConfigurations::contact_location(board, id).map_err(|_| ())?;
                 let key = (port.number, reference);
                 for other in &contacts {
                     // A common reference is allowed, even for distinct node IDs.

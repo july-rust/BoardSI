@@ -87,7 +87,10 @@ fn parallel_but_offset_pairs_block_even_with_incomplete_evidence() {
     let mut config = b.port_configurations.get(PORT).unwrap().clone();
     let (near, far) = config.ports.split_at_mut(2);
     std::mem::swap(&mut near[1].signal_contact, &mut far[1].signal_contact);
-    std::mem::swap(&mut near[1].reference_contact, &mut far[1].reference_contact);
+    std::mem::swap(
+        &mut near[1].reference_contact,
+        &mut far[1].reference_contact,
+    );
     b.port_configurations = PortConfigurations::from_records(&b, [config]).unwrap();
     let result = inspect(&b);
     assert_ne!(original.snapshot_digest(), result.snapshot_digest());
