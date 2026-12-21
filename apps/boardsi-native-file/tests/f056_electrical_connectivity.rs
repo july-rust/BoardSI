@@ -70,7 +70,11 @@ fn contact(b: &mut BoardModel, a: usize, z: usize) {
 
 fn barrel(b: &mut BoardModel, index: usize, bottom: &ObjectId) -> usize {
     let node = &b.connectivity.nodes[index];
-    let trace = b.traces.iter().find(|t| t.meta.id == node.conductor).unwrap();
+    let trace = b
+        .traces
+        .iter()
+        .find(|t| t.meta.id == node.conductor)
+        .unwrap();
     let top = node.layer.clone();
     let name = format!("via-{index}");
     let span = ViaSpan {
@@ -121,7 +125,12 @@ fn barrel(b: &mut BoardModel, index: usize, bottom: &ObjectId) -> usize {
         });
     }
     contact(b, index, start);
-    edge(b, start, start + 1, ConnectionEvidence::ViaBarrel { via: id });
+    edge(
+        b,
+        start,
+        start + 1,
+        ConnectionEvidence::ViaBarrel { via: id },
+    );
     start + 1
 }
 
@@ -131,7 +140,11 @@ fn bridge(b: &mut BoardModel, a: usize, z: usize) {
     let right = b.connectivity.nodes[z].clone();
     let data = |node: &ConnectivityNode| match node.site {
         ContactSite::TraceVertex(i) => {
-            let t = b.traces.iter().find(|t| t.meta.id == node.conductor).unwrap();
+            let t = b
+                .traces
+                .iter()
+                .find(|t| t.meta.id == node.conductor)
+                .unwrap();
             (t.centreline[i].clone(), t.net.clone())
         }
         ContactSite::ViaCentre => {
@@ -205,7 +218,10 @@ fn f056_ec01_ec04_ec05_ec06_ec16_ec18() {
         ]
     );
     bridge(&mut b, 4, 5);
-    assert_eq!(inspect(&b).issues(), &[ConnectivityIssue::MissingReference(2)]);
+    assert_eq!(
+        inspect(&b).issues(),
+        &[ConnectivityIssue::MissingReference(2)]
+    );
     bridge(&mut b, 6, 7);
     assert_eq!(inspect(&b).status(), ConnectivityStatus::Pass);
 }
