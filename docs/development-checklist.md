@@ -128,6 +128,7 @@
 | **F_059** | Native Physical Port Validity Preflight | 접점 좌표 충돌·차동 단자면 검사 · 층간 접점은 판정 유보 · Solver 및 물리 SI 미실행 | [검증 원장](validation/f059-physical-port.md) |
 | **F_060** | Native Worker Physical Port Preflight Integration | 접점 충돌·단자면 진단 전달 · Solver 및 물리 SI 미실행 | [검증 원장](validation/f060-worker-physical-port.md) |
 | **F_061** | Native Qt Physical Port Preflight Integration | 접점·단자면 검사 결과 표시 · Solver 및 물리 SI 미실행 | [검증 원장](validation/f061-qt-physical-port.md) |
+| **F_062** | Physical Port End-to-End Qualification | 실제 Native 파일 7종의 Core·Worker·Qt 판정 비교 | [검증 원장](validation/f062-physical-port.md) |
 
 > F_001 **최초 완료일·근거일: 2026-11-15 KST**. PR #647 최종 HEAD `989d3225` CI 8/8, 독립 Codex 0건, Verified Squash [`e8538172`](https://github.com/july-rust/BoardSI/commit/e8538172f7eb8d1559753fc9888371457026fde5), 정확한 `main` Push 8/8 SUCCESS. 기존 **166/128은 A~D·보안·U/T 집계**이며 F 규격과 제품 인수를 혼동하지 않습니다.
 

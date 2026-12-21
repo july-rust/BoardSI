@@ -27,6 +27,8 @@ mod f054_preflight;
 mod f055_fixture;
 mod f057_connectivity;
 mod f060_physical_port;
+#[cfg(feature = "f0031-qualification")]
+mod f062_fixture;
 
 use boardsi_native::{
     canonical_semantics_equal, load, migrate_to_current, recover_owned_staging, save, save_guarded,
@@ -787,6 +789,14 @@ fn run() -> Result<Value, String> {
         };
         save(&path, &f050_fixture::board(differential, dc)).map_err(native_error)?;
         return receipt("f051-snapshot-seed", &path, false);
+    }
+    #[cfg(feature = "f0031-qualification")]
+    if args.len() == 3 && arg_text(&args, 0)? == "f062-physical-port-seed" {
+        let path = arg_path(&args, 1)?;
+        let board = f062_fixture::physical_board(&arg_text(&args, 2)?)
+            .ok_or_else(|| fail("BSI_F062_FIXTURE"))?;
+        save(&path, &board).map_err(native_error)?;
+        return receipt("f062-physical-port-seed", &path, false);
     }
     #[cfg(feature = "f0031-qualification")]
     if args.len() == 3 && arg_text(&args, 0)? == "f055-preflight-seed" {
