@@ -14,6 +14,7 @@ mod shared;
 mod signal_evidence;
 mod solver_input_handoff;
 mod solver_input_preflight;
+mod solver_readiness;
 mod storage_validation;
 mod store;
 mod verified_run;
@@ -31,6 +32,7 @@ pub use solver_input_preflight::{
     LayerInputError, LayerPreflight, PhysicalCheckNotEvaluated, PreflightIssue, PreflightStatus,
     SolverInputPreflight,
 };
+pub use solver_readiness::{SolverReadinessAssessment, SolverReadinessStatus};
 pub use store::{
     load, save, save_guarded, save_new_with_drill_evidence_guarded,
     save_with_drill_evidence_guarded, LoadedBoard,

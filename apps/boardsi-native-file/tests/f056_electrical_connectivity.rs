@@ -14,10 +14,14 @@ use std::time::{SystemTime, UNIX_EPOCH};
 mod f043_fixture;
 #[path = "../src/f050_fixture.rs"]
 mod f050_fixture;
+#[allow(dead_code)]
+#[path = "../src/f055_fixture.rs"]
+mod f055_fixture;
 mod f057;
 mod f059;
 #[path = "../src/f062_fixture.rs"]
 mod f062_fixture;
+mod f063;
 use f050_fixture::{board, PORT};
 
 static SEQUENCE: AtomicU64 = AtomicU64::new(0);
