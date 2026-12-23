@@ -1696,10 +1696,10 @@ static bool runF051SnapshotQualification(const QString &nativeBinary,const QTemp
         }
         for(const QString &key:QStringList{"input","connectivity","physical_ports"}){
             auto bad=assessment;
-            auto fields=bad.value(key).toObject();
-            fields.insert("action","capture-run-snapshot");bad.insert(key,fields);
+            auto sectionFields=bad.value(key).toObject();
+            sectionFields.insert("action","capture-run-snapshot");bad.insert(key,sectionFields);
             if(!assess(bad).isEmpty())return false;
-            fields.remove("action");fields.insert("issues",false);bad.insert(key,fields);
+            sectionFields.remove("action");sectionFields.insert("issues",false);bad.insert(key,sectionFields);
             if(!assess(bad).isEmpty())return false;
         }
         auto changed=assessment;
