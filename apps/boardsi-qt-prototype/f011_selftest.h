@@ -1678,7 +1678,8 @@ static bool runF051SnapshotQualification(const QString &nativeBinary,const QTemp
             qCritical()<<"F055 result mismatch"<<kind<<panel->status()<<label->text();return false;
         }
         qInfo()<<"F065 START"<<kind;
-        if(!readiness->isEnabled() ||
+        // The previous request retired the Inspector page. Query it again before clicking.
+        if(!select("frequency-sweep") || !readiness->isEnabled() ||
            !invoke({"assess-solver-readiness",path,before,portId,profileId,"A"},output))return false;
         const auto assessment=QJsonDocument::fromJson(output).object();
         const auto assess=[&](const QJsonObject &r){
@@ -1716,7 +1717,7 @@ static bool runF051SnapshotQualification(const QString &nativeBinary,const QTemp
         qInfo()<<"F065 PASS"<<kind<<result;
         if(kind=="differential"){
             for(int mode=0;mode<3;++mode){
-                if(mode && !select("frequency-sweep"))return false;
+                if(!select("frequency-sweep") || !readiness->isEnabled())return false;
                 readiness->click();if(!panel->busy())return false;
                 if(mode==0)panel->cancel();
                 if(mode==1){
