@@ -34,19 +34,23 @@ fn bounded(receipt: Value) -> Result<Value, String> {
     Ok(receipt)
 }
 
-pub(super) fn run(args: &[OsString]) -> Result<Value, String> {
-    let (verified, mut receipt) = f050_snapshot::capture(args)?;
-    let input =
-        SolverInputHandoff::from_verified(verified).map_err(|_| fail("BSI_F057_HANDOFF"))?;
-    let report = ElectricalConnectivityPreflight::inspect(&input);
+pub(super) fn fields(receipt: &mut Value, report: &ElectricalConnectivityPreflight) {
     let status = match report.status() {
         ConnectivityStatus::Pass => "PASS",
         ConnectivityStatus::Blocked => "BLOCKED",
         ConnectivityStatus::Indeterminate => "INDETERMINATE",
     };
-    receipt["action"] = json!("preflight-connectivity");
     receipt["connectivity_status"] = json!(status);
     receipt["issues"] = Value::Array(report.issues().iter().map(diagnostic).collect());
+}
+
+pub(super) fn run(args: &[OsString]) -> Result<Value, String> {
+    let (verified, mut receipt) = f050_snapshot::capture(args)?;
+    let input =
+        SolverInputHandoff::from_verified(verified).map_err(|_| fail("BSI_F057_HANDOFF"))?;
+    let report = ElectricalConnectivityPreflight::inspect(&input);
+    receipt["action"] = json!("preflight-connectivity");
+    fields(&mut receipt, &report);
     bounded(receipt)
 }
 

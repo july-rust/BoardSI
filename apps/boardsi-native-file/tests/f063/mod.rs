@@ -41,6 +41,7 @@ fn f063_persisted_assessment() {
         let snapshot = input.snapshot();
         let report = Assessment::inspect(&input);
         assert_eq!(report.status(), expected, "{case}");
+        check_worker(&path, expected);
         assert!(digests.insert(report.snapshot_digest()));
         assert_eq!(report.snapshot_digest(), snapshot.digest());
         assert_eq!(report.connectivity().snapshot_digest(), snapshot.digest());
@@ -72,4 +73,42 @@ fn f063_persisted_assessment() {
         fs::remove_file(path).unwrap();
         assert_eq!(report, Assessment::inspect(&input));
     }
+}
+
+fn check_worker(path: &std::path::Path, status: boardsi_native::SolverReadinessStatus) {
+    use super::f057::{invoke, request};
+    use serde_json::json;
+
+    let run = |action: &str| invoke(&request(path, action)).unwrap();
+    let action = "assess-solver-readiness";
+    let actual = run(action);
+    assert_eq!(actual, run(action));
+    let capture = run("capture-run-snapshot");
+    let mut expected = capture.clone();
+    expected["action"] = json!(action);
+    expected["assessment_status"] = json!(match status {
+        PreflightsPassed => "PREFLIGHTS_PASSED",
+        Indeterminate => "INDETERMINATE",
+        Blocked => "BLOCKED",
+    });
+    expected["physical_not_evaluated"] = json!([
+        "REFERENCE_PLANE_CONTINUITY",
+        "RETURN_PATH",
+        "COUPLED_LINE_EXTRACTION",
+        "VIA_AND_THREE_DIMENSIONAL_MODEL",
+        "RLGC_EXTRACTION",
+        "PHYSICAL_SOLVER_MODEL_QUALIFICATION"
+    ]);
+    for (key, command) in [
+        ("input", "preflight-solver-input"),
+        ("connectivity", "preflight-connectivity"),
+        ("physical_ports", "preflight-physical-port"),
+    ] {
+        let mut section = run(command);
+        for field in capture.as_object().unwrap().keys() {
+            section.as_object_mut().unwrap().remove(field);
+        }
+        expected[key] = section;
+    }
+    assert_eq!(actual, expected);
 }

@@ -119,3 +119,5 @@ F_060 — [Worker Physical Port Preflight Integration](f060-worker-physical-port
 F_061 — [Qt Physical Port Preflight Integration](f061-qt-physical-port.md) displays F060 diagnostics.
 F_062 — [Physical Port End-to-End Qualification](f062-physical-port.md) compares Core, Worker and Qt.
 F_063 — [Solver Readiness Assessment](f063-solver-readiness.md) combines F053, F056 and F059 in Core.
+
+F_064 — [Worker Solver Readiness Integration](f064-worker-readiness.md) exposes F063 in one receipt.

@@ -35,7 +35,7 @@ fn layer_code(error: LayerInputError) -> &'static str {
     }
 }
 
-fn physical_code(check: &PhysicalCheckNotEvaluated) -> &'static str {
+pub(super) fn physical_code(check: &PhysicalCheckNotEvaluated) -> &'static str {
     use PhysicalCheckNotEvaluated::*;
     match check {
         ElectricalConnectivity => "ELECTRICAL_CONNECTIVITY",
@@ -49,12 +49,7 @@ fn physical_code(check: &PhysicalCheckNotEvaluated) -> &'static str {
     }
 }
 
-pub(super) fn run(args: &[OsString]) -> Result<Value, String> {
-    let (verified, mut receipt) = f050_snapshot::capture(args)?;
-    let input =
-        SolverInputHandoff::from_verified(verified).map_err(|_| fail("BSI_F054_HANDOFF"))?;
-    let report = SolverInputPreflight::inspect(&input);
-    receipt["action"] = json!("preflight-solver-input");
+pub(super) fn fields(receipt: &mut Value, report: &SolverInputPreflight) {
     receipt["preflight_status"] = json!(report.status().as_str());
     receipt["issues"] = json!(report.issues().iter().map(issue_code).collect::<Vec<_>>());
     receipt["physical_not_evaluated"] = json!(report
@@ -85,6 +80,15 @@ pub(super) fn run(args: &[OsString]) -> Result<Value, String> {
     receipt["diagnostics_truncated"] = json!(omitted != 0);
     receipt["omitted_layer_count"] = json!(omitted);
     receipt["layer_diagnostics"] = Value::Array(diagnostics);
+}
+
+pub(super) fn run(args: &[OsString]) -> Result<Value, String> {
+    let (verified, mut receipt) = f050_snapshot::capture(args)?;
+    let input =
+        SolverInputHandoff::from_verified(verified).map_err(|_| fail("BSI_F054_HANDOFF"))?;
+    let report = SolverInputPreflight::inspect(&input);
+    receipt["action"] = json!("preflight-solver-input");
+    fields(&mut receipt, &report);
     if receipt.to_string().len() >= 59_000 {
         return Err(fail("BSI_F054_OUTPUT_LIMIT"));
     }

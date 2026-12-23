@@ -29,6 +29,7 @@ mod f057_connectivity;
 mod f060_physical_port;
 #[cfg(feature = "f0031-qualification")]
 mod f062_fixture;
+mod f064_readiness;
 
 use boardsi_native::{
     canonical_semantics_equal, load, migrate_to_current, recover_owned_staging, save, save_guarded,
@@ -1105,6 +1106,7 @@ fn run() -> Result<Value, String> {
         "capture-run-snapshot" if args.len() == 6 => f050_snapshot::run(&args),
         "preflight-connectivity" if args.len() == 6 => f057_connectivity::run(&args),
         "preflight-physical-port" if args.len() == 6 => f060_physical_port::run(&args),
+        "assess-solver-readiness" if args.len() == 6 => f064_readiness::run(&args),
         "preflight-solver-input" if args.len() == 6 => f054_preflight::run(&args),
         "save-material" if args.len() == 9 => f036_material::run(&args),
         "save-layer-thickness" if args.len() == 8 => f037_thickness::run(&args),
