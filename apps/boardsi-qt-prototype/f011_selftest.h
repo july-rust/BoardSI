@@ -1613,6 +1613,8 @@ static bool runF051SnapshotQualification(const QString &nativeBinary,const QTemp
     auto *check=panel->findChild<QPushButton *>("f055CheckInput");
     auto *report=panel->findChild<QPlainTextEdit *>("f055InputReport");
     if(!check || !report || !report->isReadOnly())return false;
+    auto *readiness=panel->findChild<QPushButton *>("f065AssessReadiness");
+    if(!readiness)return false;
     int preflightCases=0;
     qint64 maxPreflightGap=0;
     for(const QString &kind:QStringList{"pass","differential","missing","band","many"}) {
@@ -1621,7 +1623,7 @@ static bool runF051SnapshotQualification(const QString &nativeBinary,const QTemp
         QByteArray output;
         if(!invoke({"f055-preflight-seed",path,kind},output))return false;
         const auto before=digestOf(path);
-        if(!opened(path) || check->isEnabled() || !report->toPlainText().isEmpty() ||
+        if(!opened(path) || readiness->isEnabled() || check->isEnabled() || !report->toPlainText().isEmpty() ||
            !select("port-configurations") || !port->isEnabled())return false;
         const auto row=inspector->selectedPortConfigurationRow();
         port->click();
@@ -1675,6 +1677,57 @@ static bool runF051SnapshotQualification(const QString &nativeBinary,const QTemp
            report->toPlainText()!=expected || digestOf(path)!=before){
             qCritical()<<"F055 result mismatch"<<kind<<panel->status()<<label->text();return false;
         }
+        qInfo()<<"F065 START"<<kind;
+        if(!readiness->isEnabled() ||
+           !invoke({"assess-solver-readiness",path,before,portId,profileId,"A"},output))return false;
+        const auto assessment=QJsonDocument::fromJson(output).object();
+        const auto assess=[&](const QJsonObject &r){
+            return f065::report(r,before,row,sweep,panel->isReadOnly());
+        };
+        const auto details=assess(assessment);
+        const QString result=pass?"INDETERMINATE":"BLOCKED";
+        if(!details.startsWith("Assessment: "+result+" / Solver NOT_RUN; Physical SI NOT_RUN") ||
+           !details.endsWith(expected) || !details.contains("Not evaluated overall (6)") ||
+           !details.contains("Connectivity: INDETERMINATE") || !details.contains("Physical port: PASS"))return false;
+        for(const auto &key:assessment.keys()){
+            auto bad=assessment;bad.remove(key);
+            if(!assess(bad).isEmpty())return false;
+        }
+        for(const QString &key:QStringList{"input","connectivity","physical_ports"}){
+            auto bad=assessment;
+            auto fields=bad.value(key).toObject();
+            fields.insert("action","capture-run-snapshot");bad.insert(key,fields);
+            if(!assess(bad).isEmpty())return false;
+            fields.remove("action");fields.insert("issues",false);bad.insert(key,fields);
+            if(!assess(bad).isEmpty())return false;
+        }
+        auto changed=assessment;
+        changed.insert("assessment_status","PREFLIGHTS_PASSED");
+        if(!assess(changed).isEmpty())return false;
+        changed.insert("connectivity",QJsonObject{{"connectivity_status","PASS"},{"issues",QJsonArray{}}});
+        if(assess(changed).startsWith("Assessment: PREFLIGHTS_PASSED /")!=pass)return false;
+        clock.restart();last=0;beat.start();readiness->click();
+        if(!panel->busy() || readiness->isEnabled() || check->isEnabled() ||
+           !report->toPlainText().isEmpty() || !label->text().startsWith("Assessing"))return false;
+        const bool assessed=finished();beat.stop();
+        maxPreflightGap=qMax(maxPreflightGap,clock.elapsed()-last);
+        if(!assessed || panel->status()!="COMPLETED / Solver Readiness (NOT_RUN)" ||
+           report->isHidden() || report->toPlainText()!=details || digestOf(path)!=before)return false;
+        qInfo()<<"F065 PASS"<<kind<<result;
+        if(kind=="differential"){
+            for(int mode=0;mode<3;++mode){
+                if(mode && !select("frequency-sweep"))return false;
+                readiness->click();if(!panel->busy())return false;
+                if(mode==0)panel->cancel();
+                if(mode==1){
+                    category->setCurrentIndex(category->findData("port-configurations"));
+                    category->setCurrentIndex(category->findData("frequency-sweep"));
+                }
+                if(mode==2)inspector->invalidateSourceWatchForTest();
+                if(!finished() || !label->text().startsWith(mode==0?"Cancelled":"Failed") ||
+                   !report->toPlainText().isEmpty() || digestOf(path)!=before)return false;
+            }
+        }
         if(kind=="pass"){
             category->setCurrentIndex(category->findData("port-configurations"));
             if(!report->isHidden() || !report->toPlainText().isEmpty())return false;
@@ -1695,6 +1748,7 @@ static bool runF051SnapshotQualification(const QString &nativeBinary,const QTemp
     }
     panel->forget();
     if(!report->toPlainText().isEmpty() || check->isEnabled() || maxPreflightGap>200)return false;
+    evidence.insert("readiness_worker_cases",preflightCases);
     evidence.insert("preflight_worker_cases",preflightCases);
     evidence.insert("preflight_max_event_gap_ms",maxPreflightGap);
     qInfo()<<"F055 actual Qt preflight PASS; maximum event gap ms"<<maxPreflightGap;
