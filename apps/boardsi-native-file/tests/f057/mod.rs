@@ -126,6 +126,11 @@ fn f060_reject_stale_invalid_and_corrupt() {
     reject_invalid("preflight-physical-port");
 }
 
+#[test]
+fn f064_reject_stale_invalid_and_corrupt() {
+    reject_invalid("assess-solver-readiness");
+}
+
 fn reject_invalid(action: &str) {
     let dir = Directory::new();
     let path = dir.0.join("source.bsi");
