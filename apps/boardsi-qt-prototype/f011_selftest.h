@@ -1999,6 +1999,91 @@ static bool runF051SnapshotQualification(const QString &nativeBinary,const QTemp
     evidence.insert("physical_port_worker_cases",physicalPortCases);
     evidence.insert("physical_port_max_event_gap_ms",maxPhysicalPortGap);
     qInfo()<<"F061 actual Qt physical port PASS; maximum event gap ms"<<maxPhysicalPortGap;
+    QJsonObject readinessResults;
+    qint64 maxReadinessGap=0;
+    snapshots.clear();
+    struct ReadinessCase { QString kind, status; };
+    const ReadinessCase assessments[]{
+        {"single","PREFLIGHTS_PASSED"}, {"differential","PREFLIGHTS_PASSED"},
+        {"missing-paths","INDETERMINATE"}, {"material","BLOCKED"},
+        {"collision","BLOCKED"}, {"incomplete","BLOCKED"}, {"mixed","BLOCKED"}
+    };
+    for(const auto &test:assessments){
+        const auto &kind=test.kind;
+        qInfo()<<"F066 START"<<kind;
+        const auto path=dir.filePath("f066-"+kind+".bsi");
+        QByteArray output;
+        if(!invoke({"f066-readiness-seed",path,kind},output))return false;
+        const auto before=digestOf(path);
+        if(before.isEmpty() || !opened(path) || readiness->isEnabled() ||
+           !report->toPlainText().isEmpty() || !select("port-configurations") || !port->isEnabled())return false;
+        const auto row=inspector->selectedPortConfigurationRow();
+        port->click();
+        if(readiness->isEnabled() || !select("frequency-sweep") || !readiness->isEnabled())return false;
+        const auto sweep=inspector->selectedFrequencySweepRow();
+        const auto run=[&](const QString &action){
+            if(!invoke({action,path,before,portId,profileId,"A"},output))return QJsonObject{};
+            return QJsonDocument::fromJson(output).object();
+        };
+        const auto saved=run("capture-run-snapshot");
+        if(!f051::validReceipt(saved,before,row,sweep,panel->isReadOnly()))return false;
+        const auto sha=saved.value("run_configuration_snapshot_sha256").toString();
+        if(snapshots.contains(sha))return false;
+        snapshots.insert(sha);
+        auto expected=saved;
+        expected.insert("action","assess-solver-readiness");
+        expected.insert("assessment_status",test.status);
+        expected.insert("physical_not_evaluated",QJsonArray::fromStringList(f055::physicalChecks().mid(2)));
+        const auto appendSection=[&](const QString &name,const QString &action){
+            auto part=run(action);
+            if(part.value("action")!=action)return false;
+            for(auto it=saved.constBegin();it!=saved.constEnd();++it){
+                const auto value=part.take(it.key());
+                if(it.key()!="action" && value!=it.value())return false;
+            }
+            expected.insert(name,part);
+            return true;
+        };
+        if(!appendSection("input","preflight-solver-input") ||
+           !appendSection("connectivity","preflight-connectivity") ||
+           !appendSection("physical_ports","preflight-physical-port") ||
+           run("assess-solver-readiness")!=expected)return false;
+        const auto render=[&](const QJsonObject &r){
+            return f065::report(r,before,row,sweep,panel->isReadOnly());
+        };
+        const auto details=render(expected);
+        if(!details.startsWith("Assessment: "+test.status+" / Solver NOT_RUN; Physical SI NOT_RUN") ||
+           !details.contains(sha))return false;
+        auto bad=expected;
+        bad.insert("assessment_status",test.status=="BLOCKED"?"PREFLIGHTS_PASSED":"BLOCKED");
+        if(!render(bad).isEmpty())return false;
+        QElapsedTimer clock;clock.start();qint64 last=0;
+        QTimer beat;beat.setInterval(10);beat.setTimerType(Qt::PreciseTimer);
+        QObject::connect(&beat,&QTimer::timeout,&beat,[&]{
+            const auto now=clock.elapsed();maxReadinessGap=qMax(maxReadinessGap,now-last);last=now;
+        });
+        beat.start();readiness->click();
+        if(!panel->busy() || readiness->isEnabled() || !report->toPlainText().isEmpty())return false;
+        const bool done=finished();beat.stop();
+        maxReadinessGap=qMax(maxReadinessGap,clock.elapsed()-last);
+        if(!done || panel->status()!="COMPLETED / Solver Readiness (NOT_RUN)" ||
+           report->isHidden() || report->toPlainText()!=details || digestOf(path)!=before)return false;
+        if(kind=="single"){
+            if(!select("frequency-sweep") || !readiness->isEnabled())return false;
+            readiness->click();if(!panel->busy())return false;
+            panel->cancel();
+            if(!finished() || !label->text().startsWith("Cancelled") ||
+               !report->toPlainText().isEmpty() || digestOf(path)!=before)return false;
+        }
+        readinessResults.insert(kind,expected);
+        qInfo()<<"F066 PASS"<<kind<<test.status;
+    }
+    panel->forget();
+    if(readinessResults.size()!=7 || maxReadinessGap>200 || readiness->isEnabled() ||
+       !report->toPlainText().isEmpty())return false;
+    evidence.insert("f066_readiness_results",readinessResults);
+    evidence.insert("f066_max_event_gap_ms",maxReadinessGap);
+    qInfo()<<"F066 actual Qt readiness PASS; maximum event gap ms"<<maxReadinessGap;
     qInfo()<<"F051 actual Qt Snapshot Capture, wide IDs and fail-closed lifecycle PASS";
     return cases==4;
 }
