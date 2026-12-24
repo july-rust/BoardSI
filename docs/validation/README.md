@@ -122,3 +122,4 @@ F_063 — [Solver Readiness Assessment](f063-solver-readiness.md) combines F053,
 
 F_064 — [Worker Solver Readiness Integration](f064-worker-readiness.md) exposes F063 in one receipt.
 F_065 — [Qt Solver Readiness Integration](f065-qt-readiness.md) displays the combined assessment.
+F_066 — [Solver Readiness End-to-End Qualification](f066-readiness.md) checks seven saved configurations.

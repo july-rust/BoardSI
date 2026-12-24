@@ -132,6 +132,7 @@
 | **F_063** | Solver Readiness Assessment | 동일 스냅샷의 입력·연결·물리 포트 종합 판정 · 해석 미실행 | [검증 원장](validation/f063-solver-readiness.md) |
 | **F_064** | Worker Solver Readiness Integration | 단일 캡처 종합 판정과 세부 진단 전달 · 해석 미실행 | [검증 원장](validation/f064-worker-readiness.md) |
 | **F_065** | Qt Solver Readiness Integration | 단일 캡처 종합 판정 및 세부 진단 표시 · 해석 미실행 | [검증 원장](validation/f065-qt-readiness.md) |
+| **F_066** | Solver Readiness End-to-End Qualification | 저장 파일 7종의 Core·Worker·Qt 종합 판정 및 원본 무결성 비교 | [검증 원장](validation/f066-readiness.md) |
 
 > F_001 **최초 완료일·근거일: 2026-11-15 KST**. PR #647 최종 HEAD `989d3225` CI 8/8, 독립 Codex 0건, Verified Squash [`e8538172`](https://github.com/july-rust/BoardSI/commit/e8538172f7eb8d1559753fc9888371457026fde5), 정확한 `main` Push 8/8 SUCCESS. 기존 **166/128은 A~D·보안·U/T 집계**이며 F 규격과 제품 인수를 혼동하지 않습니다.
 

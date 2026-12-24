@@ -48,6 +48,7 @@
 - [F_060 Worker Physical Port Preflight Integration](f060-worker-physical-port.md) — Process and F059 parity.
 - [F_061 Qt Physical Port Preflight Integration](f061-qt-physical-port.md) — Qt receipt validation and lifecycle.
 - [F_062 Physical Port End-to-End Qualification](f062-physical-port.md) — Seven persisted cases through Qt.
+- [F_066 Solver Readiness End-to-End Qualification](f066-readiness.md) — Seven saved configurations across Core, Worker and Qt.
 - [F_063 Solver Readiness Assessment](f063-solver-readiness.md) — Three preflights on one verified handoff.
 
 ## F_003 Native BSI Writer/Reader · 2026-11-15 KST
