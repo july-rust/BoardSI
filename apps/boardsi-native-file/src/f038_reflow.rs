@@ -529,6 +529,22 @@ mod tests {
     }
 
     #[test]
+    fn f067_dielectric_overflow_is_rejected() {
+        let mut board = crate::f039_fixture::fixture();
+        let id = crate::f012_inspection::id(&board, &board.stackup.layers[1].meta.id);
+        let error = apply_reflow(
+            &mut board,
+            &id,
+            Rational::new(i128::MAX, 1).unwrap(),
+            "F067",
+            "A",
+            false,
+        )
+        .unwrap_err();
+        assert_eq!(error, "BSI_F038_RATIONAL_OVERFLOW");
+    }
+
+    #[test]
     fn f038_exact_decimal_mm() {
         for (raw, n, d) in [
             ("0.125", 1, 8000),
