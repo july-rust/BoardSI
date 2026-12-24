@@ -50,6 +50,7 @@
 #include "f055_preflight_qt.h"
 #include "f058_connectivity_qt.h"
 #include "f061_physical_port_qt.h"
+#include "f065_readiness_qt.h"
 #include <QRegularExpression>
 #include <QTimer>
 #include <QVBoxLayout>
@@ -464,11 +465,12 @@ class F0031NativePanel final : public QWidget {
     QString expectedPortOperation_,expectedPortId_;
     QPushButton *frequencyEdit_=nullptr,*frequencyPreview_=nullptr;
     QPushButton *snapshotPortButton_=nullptr,*snapshotCapture_=nullptr;
-    QPushButton *preflightButton_=nullptr,*connectivityButton_=nullptr,*physicalPortButton_=nullptr;
+    QPushButton *preflightButton_=nullptr,*connectivityButton_=nullptr,*physicalPortButton_=nullptr,*readinessButton_=nullptr;
     QPlainTextEdit *preflightReport_=nullptr;
     void clearPreflight() {
         if(preflightReport_) {preflightReport_->clear();preflightReport_->hide();}
         if(state_ && (state_->text()=="COMPLETED / Solver Input Preflight (NOT_RUN)" ||
+                      state_->text()=="COMPLETED / Solver Readiness (NOT_RUN)" ||
                       state_->text()=="COMPLETED / Physical Port Preflight (NOT_RUN)" ||
                       state_->text()=="COMPLETED / Connectivity Preflight (NOT_RUN)"))
             state_->setText("IDLE / Preflight invalidated");
@@ -524,7 +526,7 @@ class F0031NativePanel final : public QWidget {
             if(!snapshotSourceCurrent() || inspector_->snapshotCategory()!="frequency-sweep" ||
                !inspectToggle_->isChecked())snapshotStale_=true;
             snapshotPortButton_->setEnabled(false);snapshotCapture_->setEnabled(false);preflightButton_->setEnabled(false);
-            connectivityButton_->setEnabled(false);physicalPortButton_->setEnabled(false);
+            connectivityButton_->setEnabled(false);physicalPortButton_->setEnabled(false);readinessButton_->setEnabled(false);
             return;
         }
         if(!snapshotPort_.isEmpty() && !snapshotSourceCurrent())resetSnapshotContext();
@@ -547,6 +549,7 @@ class F0031NativePanel final : public QWidget {
         preflightButton_->setEnabled(snapshotCapture_->isEnabled());
         connectivityButton_->setEnabled(snapshotCapture_->isEnabled());
         physicalPortButton_->setEnabled(snapshotCapture_->isEnabled());
+        readinessButton_->setEnabled(snapshotCapture_->isEnabled());
     }
     void stageSnapshotPort() {
         if(running_ || !inspector_ || !inspectToggle_->isChecked() ||
@@ -560,7 +563,7 @@ class F0031NativePanel final : public QWidget {
                                  " selected; inspect and select Frequency Sweep");
         refreshSnapshotContext();
     }
-    enum class SnapshotAction { Capture, Input, Connectivity, PhysicalPort };
+    enum class SnapshotAction { Capture, Input, Connectivity, PhysicalPort, Readiness };
     void captureRunSnapshot(SnapshotAction mode=SnapshotAction::Capture) {
         if(running_ || !snapshotSourceCurrent() || snapshotPort_.isEmpty() ||
            !inspectToggle_->isChecked())return;
@@ -569,13 +572,14 @@ class F0031NativePanel final : public QWidget {
         snapshotProfile_=profile;snapshotAccepted_=false;snapshotStale_=false;
         snapshotCapturing_=true;
         clearPreflight();
+        const bool readiness=mode==SnapshotAction::Readiness;
         const bool physical=mode==SnapshotAction::PhysicalPort;
         const bool connectivity=mode==SnapshotAction::Connectivity;
         const bool input=mode==SnapshotAction::Input;
-        const QString progress=physical?"Checking physical port":
+        const QString progress=readiness?"Assessing solver readiness":physical?"Checking physical port":
                                connectivity?"Checking connectivity":input?"Checking input":"Capturing";
         snapshotStatus_->setText(progress+" / Solver NOT_RUN; Physical SI NOT_RUN");
-        const QString action=physical?"preflight-physical-port":
+        const QString action=readiness?"assess-solver-readiness":physical?"preflight-physical-port":
                              connectivity?"preflight-connectivity":
                              input?"preflight-solver-input":"capture-run-snapshot";
         begin(action,snapshotPath_,
@@ -764,7 +768,8 @@ class F0031NativePanel final : public QWidget {
             return false;
         }
         if(operation!="capture-run-snapshot" && operation!="preflight-solver-input" &&
-           operation!="preflight-connectivity" && operation!="preflight-physical-port")resetSnapshotContext();
+           operation!="preflight-connectivity" && operation!="preflight-physical-port" &&
+           operation!="assess-solver-readiness")resetSnapshotContext();
         running_=true; cancelled_=false; transportFailed_=false; errors_.clear();
         QString token=QUuid::createUuid().toString(QUuid::Id128);
         stream_.reset(token);
@@ -1131,23 +1136,25 @@ class F0031NativePanel final : public QWidget {
         streamBytes_=stream_.bytesReceived();streamBatches_=stream_.batchesReceived();
         stream_.reset(QString());
         if(operation_=="preflight-solver-input" || operation_=="preflight-connectivity" ||
-           operation_=="preflight-physical-port") {
+           operation_=="preflight-physical-port" || operation_=="assess-solver-readiness") {
+            const bool readiness=operation_=="assess-solver-readiness";
             const bool physical=operation_=="preflight-physical-port";
             const bool connectivity=operation_=="preflight-connectivity";
-            const auto render=physical?f061::report:connectivity?f058::report:f055::report;
+            const auto render=readiness?f065::report:physical?f061::report:connectivity?f058::report:f055::report;
             const auto text=render(receipt,snapshotSource_,snapshotPort_,snapshotProfile_,readOnly_);
             if(!streamValid || !snapshotCapturing_ || snapshotStale_ || text.isEmpty() ||
                !snapshotSourceCurrent() || target_!=snapshotPath_) {
                 state("FAILED / Preflight receipt or source/selection mismatch");return;
             }
             snapshotCapturing_=false;
-            state(physical?"COMPLETED / Physical Port Preflight (NOT_RUN)":
+            state(readiness?"COMPLETED / Solver Readiness (NOT_RUN)":
+                  physical?"COMPLETED / Physical Port Preflight (NOT_RUN)":
                   connectivity?"COMPLETED / Connectivity Preflight (NOT_RUN)":
                                "COMPLETED / Solver Input Preflight (NOT_RUN)");
             snapshotSelectionToken_=inspector_->frequencySelectionToken();
             snapshotAccepted_=true;
-            const QString prefix=physical?"Physical port / ":connectivity?"Connectivity / ":"Input check / ";
-            snapshotStatus_->setText(prefix+receipt.value(physical?"physical_port_status":
+            const QString prefix=readiness?"Assessment / ":physical?"Physical port / ":connectivity?"Connectivity / ":"Input check / ";
+            snapshotStatus_->setText(prefix+receipt.value(readiness?"assessment_status":physical?"physical_port_status":
                                      connectivity?"connectivity_status":"preflight_status").toString()+
                                      " / Solver NOT_RUN; Physical SI NOT_RUN");
             preflightReport_->setPlainText(text);
@@ -1701,11 +1708,14 @@ public:
         connectivityButton_->setObjectName("f058CheckConnectivity");
         connectivityButton_->setToolTip("Check explicit paths for the selected Port and Frequency Sweep.");
         snapshotPortButton_->setEnabled(false);snapshotCapture_->setEnabled(false);
+        readinessButton_=new QPushButton("Assess Solver Readiness",this);
+        readinessButton_->setObjectName("f065AssessReadiness");
+        readinessButton_->setToolTip("Check input, connectivity and physical ports without running the solver.");
         physicalPortButton_=new QPushButton("Check Physical Port",this);
         physicalPortButton_->setObjectName("f061CheckPhysicalPort");
         physicalPortButton_->setToolTip("Check stored contact locations and differential terminal planes.");
         preflightButton_->setEnabled(false);connectivityButton_->setEnabled(false);
-        physicalPortButton_->setEnabled(false);
+        physicalPortButton_->setEnabled(false);readinessButton_->setEnabled(false);
         snapshotBar->addWidget(snapshotPortButton_);snapshotBar->addWidget(snapshotCapture_);
         layout->addLayout(snapshotBar);
         snapshotStatus_=new QLabel("Not Captured / Select a Port Configuration",this);
@@ -1716,7 +1726,10 @@ public:
         auto *checks=new QHBoxLayout;
         checks->addWidget(preflightButton_);checks->addWidget(connectivityButton_);
         layout->addLayout(checks);
-        layout->addWidget(physicalPortButton_);
+        auto *assessmentBar=new QHBoxLayout;
+        assessmentBar->addWidget(physicalPortButton_);
+        assessmentBar->addWidget(readinessButton_);
+        layout->addLayout(assessmentBar);
         preflightReport_=new QPlainTextEdit(this);
         preflightReport_->setObjectName("f055InputReport");
         preflightReport_->setReadOnly(true);
@@ -1724,6 +1737,7 @@ public:
         preflightReport_->hide();
         layout->addWidget(preflightReport_);
         connect(preflightButton_,&QPushButton::clicked,this,[this]{captureRunSnapshot(SnapshotAction::Input);});
+        connect(readinessButton_,&QPushButton::clicked,this,[this]{captureRunSnapshot(SnapshotAction::Readiness);});
         connect(physicalPortButton_,&QPushButton::clicked,this,[this]{captureRunSnapshot(SnapshotAction::PhysicalPort);});
         connect(connectivityButton_,&QPushButton::clicked,this,[this]{captureRunSnapshot(SnapshotAction::Connectivity);});
         connect(snapshotPortButton_,&QPushButton::clicked,this,[this]{stageSnapshotPort();});

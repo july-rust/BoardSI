@@ -121,3 +121,4 @@ F_062 — [Physical Port End-to-End Qualification](f062-physical-port.md) compar
 F_063 — [Solver Readiness Assessment](f063-solver-readiness.md) combines F053, F056 and F059 in Core.
 
 F_064 — [Worker Solver Readiness Integration](f064-worker-readiness.md) exposes F063 in one receipt.
+F_065 — [Qt Solver Readiness Integration](f065-qt-readiness.md) displays the combined assessment.
