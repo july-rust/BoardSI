@@ -502,7 +502,9 @@ static bool runF038StackupReflowQualification(const QString &nativeBinary,
         previewExact=compactLayout && buttons->button(QDialogButtonBox::Ok)->isEnabled() &&
             text.contains("1/6250 m") && text.contains("39/200000 m") &&
             text.contains("79/200000 m") && text.contains("43/100000 m") &&
-            text.contains("Thickness") && text.contains("ASSUMED") &&
+            text.contains("Dielectric(Core) | Thickness ASSUMED / 1/10000 m -> ASSUMED / 1/8000 m") &&
+            text.contains("MISSING -> ASSUMED / 79/200000 m | DERIVED_ASSUMED") &&
+            text.contains("Copper | Thickness CONFIRMED / 7/200000 m -> CONFIRMED / 7/200000 m") &&
             text.contains("Previous total: 81/200000 m") &&
             text.contains("Thickness delta: 1/40000 m");
         if(!previewExact){dialog->reject();return;}
@@ -630,7 +632,10 @@ static bool runF039CopperQualification(const QString &nativeBinary,
         preview->click();
         const auto text=previewText->toPlainText();
         previewExact=buttons->button(QDialogButtonBox::Ok)->isEnabled() &&
-            text.contains("17/100000 m") && text.contains("37/100000 m") &&
+            text.contains("Copper | Thickness ASSUMED / 9/500000 m -> ASSUMED / 7/200000 m") &&
+            text.contains("ASSUMED / 153/1000000 m -> ASSUMED / 17/100000 m | DERIVED_ASSUMED") &&
+            text.contains("Dielectric(Prepreg) | Thickness CONFIRMED / 1/5000 m -> CONFIRMED / 1/5000 m") &&
+            text.contains("37/100000 m") &&
             text.contains("81/200000 m") && text.contains("7/200000 m") &&
             text.contains("17/1000000 m") && text.contains("97/250000 m");
         if(!previewExact){dialog->reject();return;}

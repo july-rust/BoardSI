@@ -589,12 +589,14 @@ fn f040_multilayer_repeated_worker_roundtrip_with_rich_geometry() {
             (1, "0.125", 125),
             (2, "0.018", 18),
             (copper_count - 1, "0.110", 110),
+            (copper_count, "0.025", 25),
             (last - 1, "0.075", 75),
             (0, "0.070", 70),
             (last, "0.018", 18),
             (2, "0.035", 35),
             (1, "0.100", 100),
             (copper_count - 1, "0.100", 100),
+            (copper_count, "0.035", 35),
             (last - 1, "0.100", 100),
             (0, "0.035", 35),
             (last, "0.035", 35),
@@ -731,6 +733,39 @@ fn f040_reflow_rejects_existing_hardlink_and_symlink_aliases() {
             assert_eq!(digest(&symlink), sha);
             assert_eq!(digest(&original), sha);
         }
+    }
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn f067_rejects_wrong_layer_identity_precision_and_provenance() {
+    let dir = temp_dir("f067");
+    let src = dir.join("source.bsi");
+    let dst = dir.join("target.bsi");
+    save(&src, &fixture(6)).unwrap();
+    let sha = digest(&src);
+    let dielectric = "save-layer-thickness-reflow";
+    let copper = "save-copper-thickness-reflow";
+    for (action, name, wrong, code) in [
+        (dielectric, "D3", "L4", "BSI_F038_NOT_DIELECTRIC"),
+        (copper, "L4", "D3", "BSI_F039_NOT_COPPER"),
+    ] {
+        let reject = |layer: &str, mm: &str, doc: &str, rev: &str, error: &str| {
+            let id = identity("Layer", layer);
+            let result = worker(action, &src, &dst, &[&id, mm, doc, rev]);
+            assert!(!result.status.success());
+            let stderr = String::from_utf8_lossy(&result.stderr);
+            assert!(stderr.contains(error), "{action} {layer}: {stderr}");
+            assert!(!dst.exists());
+            assert_eq!(digest(&src), sha);
+        };
+        reject(wrong, "0.025", DOC, REV, code);
+        reject("absent", "0.025", DOC, REV, "BSI_F038_IDENTITY");
+        let invalid = "9".repeat(31);
+        reject(name, &invalid, DOC, REV, "BSI_F038_INVALID_THICKNESS");
+        reject(name, "0.025", " ", REV, "BSI_F038_SOURCE_REQUIRED");
+        let long = "R".repeat(513);
+        reject(name, "0.025", DOC, &long, "BSI_F038_SOURCE_REQUIRED");
     }
     fs::remove_dir_all(dir).unwrap();
 }
