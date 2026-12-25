@@ -229,3 +229,4 @@ fn g002_rejections() {
     b.connectivity.nodes[1].site = ContactSite::TraceVertex(2);
     check("bend", b, InvalidRoute);
 }
+mod g003;

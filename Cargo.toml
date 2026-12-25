@@ -1,3 +1,8 @@
 [workspace]
+exclude = ["prototypes/m2-lossless-fem"]
 members = ["crates/boardsi-native", "crates/boardsi-numerics", "crates/boardsi-model", "crates/boardsi-import", "crates/boardsi-ipc", "apps/boardsi-worker", "apps/boardsi-native-file"]
 resolver = "2"
+
+# Keep the iterative field solve practical in debug test runs.
+[profile.test.package.boardsi-m2-lossless-fem]
+opt-level = 3
