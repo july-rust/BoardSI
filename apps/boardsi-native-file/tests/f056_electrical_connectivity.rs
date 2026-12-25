@@ -252,3 +252,4 @@ fn f056_ec17_stale_document() {
         Check::inspect(&capture(&changed)).snapshot_digest()
     );
 }
+mod g002;
