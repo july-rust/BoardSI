@@ -5,6 +5,8 @@ mod electrical_connectivity;
 mod encoding;
 mod frequency_evidence;
 mod gerber_evidence;
+mod lossless;
+pub mod microstrip;
 mod migration;
 mod physical_port;
 mod port_evidence;

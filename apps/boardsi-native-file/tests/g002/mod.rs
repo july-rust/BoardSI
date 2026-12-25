@@ -230,3 +230,4 @@ fn g002_rejections() {
     check("bend", b, InvalidRoute);
 }
 mod g003;
+mod g004;
