@@ -1,5 +1,6 @@
 //! BoardSI native .bsi v1; all load paths are read-only and fail-closed.
 mod bsig;
+pub mod cross_section;
 mod electrical_connectivity;
 mod encoding;
 mod frequency_evidence;

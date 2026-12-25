@@ -152,6 +152,7 @@
 | 작업 | 핵심 결과 | 상태 | 근거 |
 | :--- | :--- | :--- | :--- |
 | **G_001** | Solver Baseline & Scope Definition | **2026-12-25 KST · 기준 확정** · PH-03~07 재사용, 입력·수치 인수 조건 정의. 해석 실행 미포함 | [검토 기록](validation/g001-solver-baseline.md) |
+| **G_002** | Transmission Line Cross-Section Extraction | **2026-12-25 KST · 합성 단면 추출 검증** · 균질 내층과 노출 외층, 격자 및 기준면 검사 | [검증 기록](validation/g002-cross-section.md) |
 
 <a id="blocked"></a>
 ## 4. 진행 차단·후속 의무
