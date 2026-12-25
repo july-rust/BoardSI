@@ -18,6 +18,7 @@ mod solver_input_preflight;
 mod solver_readiness;
 mod storage_validation;
 mod store;
+pub mod stripline;
 mod verified_run;
 mod write;
 pub use bsig::{Field, GeometryRecord};

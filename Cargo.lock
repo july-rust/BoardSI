@@ -58,8 +58,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "boardsi-m2-lossless-fem"
+version = "0.0.1"
+
+[[package]]
 name = "boardsi-model"
 version = "0.1.0"
+
+[[package]]
+name = "boardsi-native"
+version = "0.1.0"
+dependencies = [
+ "boardsi-import",
+ "boardsi-m2-lossless-fem",
+ "boardsi-model",
+ "rusqlite",
+ "sha2",
+]
 
 [[package]]
 name = "boardsi-native-file"
@@ -70,16 +85,6 @@ dependencies = [
  "boardsi-native",
  "rusqlite",
  "serde_json",
- "sha2",
-]
-
-[[package]]
-name = "boardsi-native"
-version = "0.1.0"
-dependencies = [
- "boardsi-import",
- "boardsi-model",
- "rusqlite",
  "sha2",
 ]
 

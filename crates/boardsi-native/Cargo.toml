@@ -14,3 +14,4 @@ boardsi-model = { path = "../boardsi-model" }
 boardsi-import = { path = "../boardsi-import" }
 rusqlite = { version = "=0.30.0", features = ["bundled", "limits", "serialize"] }
 sha2 = "=0.10.8"
+boardsi-m2-lossless-fem = { path = "../../prototypes/m2-lossless-fem" }
