@@ -21,7 +21,7 @@
 | U01–U48 | 1 | 47 | 정식 요구사항 |
 | T01–T54 | 0 | 54 | 정식 시험 인수 |
 
-**주의:** A~D의 [x]는 해당 *한정 검증*만 확인했다는 뜻입니다. E 작업은 이 수치에 포함하지 않습니다. 실제 PCB 전기 접속·Return Path·RLGC/S Solver 및 PH-08 원본 Gate는 정식 인수가 아닙니다.
+**주의:** A~D의 [x]는 해당 *한정 검증*만 확인했다는 뜻입니다. E·F 작업은 이 수치에 포함하지 않습니다. 실제 PCB 전기 접속·Return Path·RLGC/S Solver 및 PH-08 원본 Gate는 정식 인수가 아닙니다.
 
 <a id="stage-e"></a>
 ## 2. E_001~E_030 정산
@@ -62,7 +62,7 @@
 > **E_030은 E 시리즈 마지막 작업입니다.** E 작업별 한정 결과는 전체 제품 인수가 아니며, E_030 PR 최종 보호 병합·사후 확인 뒤에 행정 종료합니다.
 
 <a id="stage-f"></a>
-## 3. F 단계 — Native `.bsi` 파일
+## 3. F 단계 — Native `.bsi` 파일 · 종료 (2026-12-25 KST)
 
 | 작업 | 핵심 결과 | 상태 | 근거 |
 | :--- | :--- | :--- | :--- |
@@ -134,6 +134,7 @@
 | **F_064** | Worker Solver Readiness Integration | 단일 캡처 종합 판정과 세부 진단 전달 · 해석 미실행 | [검증 원장](validation/f064-worker-readiness.md) |
 | **F_065** | Qt Solver Readiness Integration | 단일 캡처 종합 판정 및 세부 진단 표시 · 해석 미실행 | [검증 원장](validation/f065-qt-readiness.md) |
 | **F_066** | Solver Readiness End-to-End Qualification | 저장 파일 7종의 Core·Worker·Qt 종합 판정 및 원본 무결성 비교 | [검증 원장](validation/f066-readiness.md) |
+| **F_068** | Final Acceptance & F Stage Closure | **COMPLETE · 2026-12-25 KST** · Native v1 정의 범위 인수. 물리 SI·제품 인수 제외 | [종료 근거](validation/f068-final-acceptance.md) |
 
 > F_001 **최초 완료일·근거일: 2026-11-15 KST**. PR #647 최종 HEAD `989d3225` CI 8/8, 독립 Codex 0건, Verified Squash [`e8538172`](https://github.com/july-rust/BoardSI/commit/e8538172f7eb8d1559753fc9888371457026fde5), 정확한 `main` Push 8/8 SUCCESS. 기존 **166/128은 A~D·보안·U/T 집계**이며 F 규격과 제품 인수를 혼동하지 않습니다.
 

@@ -4,6 +4,10 @@
 >
 > **색인 범위:** 2026-12-12 KST 기준 기존 검증 Markdown 원장, [Validation 개요](README.md) 제외. 현재 파일 목록을 작성한 것이며 외부 웹 링크·내부 앵커까지 모든 접속을 보증한 것이 아닙니다.
 
+## F_068 Native .bsi final acceptance
+
+- [F 단계 종료 및 인수 범위](f068-final-acceptance.md) · 2026-12-25 KST · F_001–067 및 F_003_1
+
 ## F_034 Windows x64 Native IPC Attribution
 
 - [Final disposition: BLOCKED (Q06 FAIL), retry budget exhausted](f034-net-member-ipc-delivery-attribution.md) — PR #711 merged; two exact-Main Windows x64 gate failures retained; #46/EB-02 OPEN.
