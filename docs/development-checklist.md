@@ -4,7 +4,7 @@
 >
 > 현재 상태는 **이 파일 하나**에 기록합니다. 기존 2,802줄의 상세 내용은 [변경 전 커밋의 불변 원본](https://github.com/july-rust/BoardSI/blob/d2e99bfde2c3bbd98fa6655a15ab8d1ad7731cf3/docs/development-checklist.md)에서 확인하세요. 기존 Git 커밋을 직접 참조하므로 원본 내부 상대경로 증거 링크도 그대로 동작합니다. 과거 원장은 두 번째 현행 체크리스트가 아닙니다.
 
-**바로가기:** [현황](#stage-overview) · [E 작업](#stage-e) · [F 작업](#stage-f) · [차단](#blocked) · [A~D](#stage-history) · [U/T](#stage-acceptance) · [항목별 체크 증거](#check-evidence)
+**바로가기:** [현황](#stage-overview) · [E 작업](#stage-e) · [F 작업](#stage-f) · [G 작업](#stage-g) · [차단](#blocked) · [A~D](#stage-history) · [U/T](#stage-acceptance) · [항목별 체크 증거](#check-evidence)
 
 <a id="stage-overview"></a>
 ## 1. 전체 현황
@@ -21,7 +21,7 @@
 | U01–U48 | 1 | 47 | 정식 요구사항 |
 | T01–T54 | 0 | 54 | 정식 시험 인수 |
 
-**주의:** A~D의 [x]는 해당 *한정 검증*만 확인했다는 뜻입니다. E·F 작업은 이 수치에 포함하지 않습니다. 실제 PCB 전기 접속·Return Path·RLGC/S Solver 및 PH-08 원본 Gate는 정식 인수가 아닙니다.
+**주의:** A~D의 [x]는 해당 *한정 검증*만 확인했다는 뜻입니다. E·F·G 작업은 이 수치에 포함하지 않습니다. 실제 PCB 전기 접속·Return Path·RLGC/S Solver 및 PH-08 원본 Gate는 정식 인수가 아닙니다.
 
 <a id="stage-e"></a>
 ## 2. E_001~E_030 정산
@@ -145,6 +145,13 @@
 > F_003 **추가 검증일: 2026-11-16 KST**. [PR #653](https://github.com/july-rust/BoardSI/pull/653)에서 OS 4종 프로세스 강제 종료·SQLite 파일 잠금·실제 Linux ENOSPC(16 MiB tmpfs) 및 10,000개 Geometry 읽기/쓰기·바이너리 단독 최고 RSS를 재검증. **실제 전원 차단 및 Qt 파일 UI/이벤트 루프 연계는 미검증**이며, 기존 A~D·U/T 상태는 변동 없음. 상세 수치·CI 증거는 [F_003 검증 원장](validation/f003-native-writer-reader-qualification.md) 참조.
 
 > F_002 **최초 완료일·근거일: 2026-11-15 KST**. [PR #649](https://github.com/july-rust/BoardSI/pull/649) 최종 HEAD `2872f463` 9/9 SUCCESS, 독립 Codex 지적·미해결 0, Native SQLite 네 OS 4/4 SUCCESS. 보호 Squash [main `3108587d`](https://github.com/july-rust/BoardSI/commit/3108587d363f671dfc0dd66fefefcdccabcd255f) Verified, 정확한 main Push 9/9 SUCCESS. **Schema/DDL/Byte Contract 한정 완료**이며 F_003 Native Writer/Reader는 NOT_RUN. A~D·보안·U/T 기존 166/128 체크 수 변동 없음.
+
+<a id="stage-g"></a>
+## 3.1 G 단계 — 단일 종단 전송선로 해석
+
+| 작업 | 핵심 결과 | 상태 | 근거 |
+| :--- | :--- | :--- | :--- |
+| **G_001** | Solver Baseline & Scope Definition | **2026-12-25 KST · 기준 확정** · PH-03~07 재사용, 입력·수치 인수 조건 정의. 해석 실행 미포함 | [검토 기록](validation/g001-solver-baseline.md) |
 
 <a id="blocked"></a>
 ## 4. 진행 차단·후속 의무
