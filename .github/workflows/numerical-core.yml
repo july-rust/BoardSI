@@ -57,9 +57,9 @@ jobs:
     if: ${{ !cancelled() && (needs.classify.result != 'success' || needs.classify.outputs.docs_only != 'true') }}
     name: Native Windows x64
     runs-on: windows-2022
-    # Full cold debug/release builds and stress repeatedly reached the old
-    # aggregate 10-minute budget; preserve every test and internal threshold.
-    timeout-minutes: 20
+    # G005: cold builds, both suites and stress exhausted 20 minutes on three runners.
+    # Preserve every test and internal threshold.
+    timeout-minutes: 30
     defaults:
       run:
         shell: bash
