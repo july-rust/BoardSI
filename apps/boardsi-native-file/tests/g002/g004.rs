@@ -49,6 +49,7 @@ fn g004_saved_microstrip_vs_independent_fvm() {
         }
         assert!((p.lext_h_per_m / (p.z0_ohm * p.delay_s_per_m) - 1.).abs() <= 1e-10);
         assert!((p.epsilon_effective - p.c_f_per_m / p.c0_f_per_m).abs() <= 1e-10);
+        super::g005::verify(p, bottom);
         previous = Some(result);
     }
 }
