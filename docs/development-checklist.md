@@ -155,6 +155,7 @@
 | **G_002** | Transmission Line Cross-Section Extraction | **2026-12-25 KST · 합성 단면 추출 검증** · 균질 내층과 노출 외층, 격자 및 기준면 검사 | [검증 기록](validation/g002-cross-section.md) |
 | **G_003** | Stripline Solver Integration | **2026-12-25 KST · Native 합성 내층 2종** · PH-05 및 PH-06A FEM과 독립 FVM 대조 | [검증 기록](validation/g003-stripline.md) |
 | **G_004** | Microstrip Solver Integration | **2026-12-26 KST · Native 노출 외층 1종** · PH-07 A 상면·하면 FEM과 독립 FVM 대조 | [검증 기록](validation/g004-microstrip.md) |
+| **G_005** | Numerical Accuracy Verification | **2026-12-26 KST · Native 합성 단면 3종** · 저장 쿠폰 4건의 격자·장·독립 기준 오차 검사 | [검증 기록](validation/g005-accuracy.md) |
 
 <a id="blocked"></a>
 ## 4. 진행 차단·후속 의무

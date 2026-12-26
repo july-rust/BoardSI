@@ -56,6 +56,7 @@ fn g003_saved_stripline_vs_independent_fvm() {
             );
             assert!(error <= limit);
         }
+        super::g005::verify(p, false);
         previous = Some(result);
     }
 }
