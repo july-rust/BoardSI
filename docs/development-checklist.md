@@ -4,7 +4,7 @@
 >
 > 현재 상태는 **이 파일 하나**에 기록합니다. 기존 2,802줄의 상세 내용은 [변경 전 커밋의 불변 원본](https://github.com/july-rust/BoardSI/blob/d2e99bfde2c3bbd98fa6655a15ab8d1ad7731cf3/docs/development-checklist.md)에서 확인하세요. 기존 Git 커밋을 직접 참조하므로 원본 내부 상대경로 증거 링크도 그대로 동작합니다. 과거 원장은 두 번째 현행 체크리스트가 아닙니다.
 
-**바로가기:** [현황](#stage-overview) · [E 작업](#stage-e) · [F 작업](#stage-f) · [G 작업](#stage-g) · [차단](#blocked) · [A~D](#stage-history) · [U/T](#stage-acceptance) · [항목별 체크 증거](#check-evidence)
+**바로가기:** [현황](#stage-overview) · [E 작업](#stage-e) · [F 작업](#stage-f) · [G 작업](#stage-g) · [H 작업](#stage-h) · [차단](#blocked) · [A~D](#stage-history) · [U/T](#stage-acceptance) · [항목별 체크 증거](#check-evidence)
 
 <a id="stage-overview"></a>
 ## 1. 전체 현황
@@ -21,7 +21,7 @@
 | U01–U48 | 1 | 47 | 정식 요구사항 |
 | T01–T54 | 0 | 54 | 정식 시험 인수 |
 
-**주의:** A~D의 [x]는 해당 *한정 검증*만 확인했다는 뜻입니다. E·F·G 작업은 이 수치에 포함하지 않습니다. 실제 PCB 전기 접속·Return Path·RLGC/S Solver 및 PH-08 원본 Gate는 정식 인수가 아닙니다.
+**주의:** A~D의 [x]는 해당 *한정 검증*만 확인했다는 뜻입니다. E·F·G·H 작업은 이 수치에 포함하지 않습니다. 실제 PCB 전기 접속·Return Path·RLGC/S Solver 및 PH-08 원본 Gate는 정식 인수가 아닙니다.
 
 <a id="stage-e"></a>
 ## 2. E_001~E_030 정산
@@ -159,6 +159,13 @@
 | **G_006** | Worker Solver Execution | **2026-12-27 KST · Native Worker** · 저장 쿠폰 4건의 SI 결과 대조와 실패 시 출력 차단 | [검증 기록](validation/g006-worker.md) |
 | **G_007** | Qt Analysis & Result Display | **2026-12-27 KST · Qt** · 단일 종단 쿠폰 해석 실행, 결과 7종 표시 및 무효화 | [검증 기록](validation/g007-analysis.md) |
 | **G_008** | Final Acceptance & G Stage Closure | **COMPLETE · 2026-12-28 KST** · 합성 쿠폰 4건의 단면 추출·무손실 해석·Worker·Qt 표시 인수. 실제 PCB 검증 제외 | [종료 근거](validation/g008-final-acceptance.md) |
+
+<a id="stage-h"></a>
+## 3.2 H 단계 — S-Parameter
+
+| 작업 | 핵심 결과 | 상태 | 근거 |
+| :--- | :--- | :--- | :--- |
+| **H_001** | S-Parameter Baseline & Scope Definition | **2026-12-28 KST · 기준 확정** · 무손실 2포트 입력·출력과 수치 합격선, 수식 검산. 제품 연동 미검증 | [검토 기록](validation/h001-s-parameter-baseline.md) |
 
 <a id="blocked"></a>
 ## 4. 진행 차단·후속 의무

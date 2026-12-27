@@ -4,6 +4,10 @@
 >
 > **색인 범위:** 2026-12-12 KST 기준 기존 검증 Markdown 원장, [Validation 개요](README.md) 제외. 현재 파일 목록을 작성한 것이며 외부 웹 링크·내부 앵커까지 모든 접속을 보증한 것이 아닙니다.
 
+## H_001 S-Parameter Baseline & Scope Definition
+
+- [단일 종단 2포트 입력과 수치 합격선](h001-s-parameter-baseline.md) · 2026-12-28 KST
+
 ## G_008 Single-ended transmission line analysis
 
 - [G 단계 종료 및 플랫폼별 인수 근거](g008-final-acceptance.md) · 2026-12-28 KST · G_001–007
