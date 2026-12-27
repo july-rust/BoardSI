@@ -158,6 +158,7 @@
 | **G_005** | Numerical Accuracy Verification | **2026-12-26 KST · Native 합성 단면 3종** · 저장 쿠폰 4건의 격자·장·독립 기준 오차 검사 | [검증 기록](validation/g005-accuracy.md) |
 | **G_006** | Worker Solver Execution | **2026-12-27 KST · Native Worker** · 저장 쿠폰 4건의 SI 결과 대조와 실패 시 출력 차단 | [검증 기록](validation/g006-worker.md) |
 | **G_007** | Qt Analysis & Result Display | **2026-12-27 KST · Qt** · 단일 종단 쿠폰 해석 실행, 결과 7종 표시 및 무효화 | [검증 기록](validation/g007-analysis.md) |
+| **G_008** | Final Acceptance & G Stage Closure | **COMPLETE · 2026-12-28 KST** · 합성 쿠폰 4건의 단면 추출·무손실 해석·Worker·Qt 표시 인수. 실제 PCB 검증 제외 | [종료 근거](validation/g008-final-acceptance.md) |
 
 <a id="blocked"></a>
 ## 4. 진행 차단·후속 의무
