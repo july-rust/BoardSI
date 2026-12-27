@@ -14,6 +14,15 @@ fn g004_saved_microstrip_vs_independent_fvm() {
         save(&path, &b).unwrap();
         let bytes = std::fs::read(&path).unwrap();
         let input = capture(&path);
+        let worker = super::g006::execute(
+            &path,
+            &input,
+            if bottom {
+                "microstrip-bottom"
+            } else {
+                "microstrip-top"
+            },
+        );
         assert_eq!(bytes, std::fs::read(&path).unwrap());
         std::fs::remove_file(path).unwrap();
         if let Some(old) = previous {
@@ -49,6 +58,7 @@ fn g004_saved_microstrip_vs_independent_fvm() {
         }
         assert!((p.lext_h_per_m / (p.z0_ohm * p.delay_s_per_m) - 1.).abs() <= 1e-10);
         assert!((p.epsilon_effective - p.c_f_per_m / p.c0_f_per_m).abs() <= 1e-10);
+        super::g006::compare(&worker, p);
         super::g005::verify(p, bottom);
         previous = Some(result);
     }
