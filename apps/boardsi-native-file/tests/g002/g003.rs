@@ -27,6 +27,7 @@ fn g003_saved_stripline_vs_independent_fvm() {
         save(&path, &b).unwrap();
         let bytes = std::fs::read(&path).unwrap();
         let input = capture(&path);
+        let worker = super::g006::execute(&path, &input, "stripline");
         assert_eq!(bytes, std::fs::read(&path).unwrap());
         std::fs::remove_file(path).unwrap();
         if let Some(old) = previous {
@@ -56,6 +57,7 @@ fn g003_saved_stripline_vs_independent_fvm() {
             );
             assert!(error <= limit);
         }
+        super::g006::compare(&worker, p);
         super::g005::verify(p, false);
         previous = Some(result);
     }
