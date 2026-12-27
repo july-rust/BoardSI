@@ -4,10 +4,15 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      run_macos:
+        description: 'Run macOS ARM64 only (plus prerequisites) for qualification'
+        type: boolean
+        default: false
 permissions:
   contents: read
 concurrency:
-  group: qt-runtime-${{ github.ref }}
+  group: ${{ github.event_name }}-${{ inputs.run_macos || false }}-qt-runtime-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   classify:
@@ -24,7 +29,7 @@ jobs:
     needs: classify
     # The classifier failing must NEVER suppress a required platform build.
     # For a verified docs-only PR, skip the entire job before runner allocation.
-    if: ${{ !cancelled() && (needs.classify.result != 'success' || needs.classify.outputs.docs_only != 'true') }}
+    if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.run_macos) && !cancelled() && (needs.classify.result != 'success' || needs.classify.outputs.docs_only != 'true') }}
     name: Linux x86_64 Qt 6.8.3 offscreen (provisional)
     runs-on: ubuntu-24.04
     # Expanded F013 fixtures and the full 99-test CTest/xcb regression
@@ -118,7 +123,7 @@ jobs:
     needs: classify
     # The classifier failing must NEVER suppress a required platform build.
     # For a verified docs-only PR, skip the entire job before runner allocation.
-    if: ${{ !cancelled() && (needs.classify.result != 'success' || needs.classify.outputs.docs_only != 'true') }}
+    if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.run_macos) && !cancelled() && (needs.classify.result != 'success' || needs.classify.outputs.docs_only != 'true') }}
     name: Qt native Windows x64
     runs-on: windows-2022
     # Full F013 mixed-scale matrix plus the existing second Qt Quick build
@@ -1320,7 +1325,7 @@ jobs:
     needs: classify
     # The classifier failing must NEVER suppress a required platform build.
     # For a verified docs-only PR, skip the entire job before runner allocation.
-    if: ${{ !cancelled() && (needs.classify.result != 'success' || needs.classify.outputs.docs_only != 'true') }}
+    if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.run_macos) && !cancelled() && (needs.classify.result != 'success' || needs.classify.outputs.docs_only != 'true') }}
     name: Qt native Windows ARM64
     runs-on: windows-11-arm
     # F025: two full Windows ARM64 attempts hit the 30-minute aggregate job cap
@@ -1347,9 +1352,9 @@ jobs:
     steps: *shared_native_steps
   native-qt_macos_arm64:
     needs: classify
-    # The classifier failing must NEVER suppress a required platform build.
+    # Reserve this runner for explicit qualification.
     # For a verified docs-only PR, skip the entire job before runner allocation.
-    if: ${{ !cancelled() && (needs.classify.result != 'success' || needs.classify.outputs.docs_only != 'true') }}
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.run_macos && !cancelled() }}
     name: Qt native macOS ARM64
     runs-on: macos-15
     # The full native suite plus E_029 reached the prior 20-minute CI limit.

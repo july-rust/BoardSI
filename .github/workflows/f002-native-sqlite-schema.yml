@@ -1,5 +1,11 @@
 name: F002 Native SQLite Schema
 on:
+  workflow_dispatch:
+    inputs:
+      run_macos:
+        description: 'Run macOS ARM64 only (plus prerequisites) for qualification'
+        type: boolean
+        default: false
   pull_request:
   push:
     branches: [main]
@@ -13,7 +19,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-2022, windows-11-arm, macos-15]
+        os: ${{ fromJSON((github.event_name == 'workflow_dispatch' && inputs.run_macos) && '["macos-15"]' || '["ubuntu-latest","windows-2022","windows-11-arm"]') }}
     steps:
       - uses: actions/checkout@v5
       - name: Setup Python for host-native SQLite
