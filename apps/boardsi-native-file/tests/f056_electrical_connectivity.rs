@@ -253,3 +253,5 @@ fn f056_ec17_stale_document() {
     );
 }
 mod g002;
+#[path = "../src/g007_fixture.rs"]
+mod g007_fixture;

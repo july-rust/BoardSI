@@ -33,6 +33,8 @@ mod f064_readiness;
 #[cfg(feature = "f0031-qualification")]
 mod f066_fixture;
 mod g006_solver;
+#[cfg(feature = "f0031-qualification")]
+mod g007_fixture;
 
 use boardsi_native::{
     canonical_semantics_equal, load, migrate_to_current, recover_owned_staging, save, save_guarded,
@@ -801,6 +803,19 @@ fn run() -> Result<Value, String> {
             .ok_or_else(|| fail("BSI_F062_FIXTURE"))?;
         save(&path, &board).map_err(native_error)?;
         return receipt("f062-physical-port-seed", &path, false);
+    }
+    #[cfg(feature = "f0031-qualification")]
+    if args.len() == 3 && arg_text(&args, 0)? == "g007-coupon-seed" {
+        let path = arg_path(&args, 1)?;
+        let (gap, bottom) = match arg_text(&args, 2)?.as_str() {
+            "PH-05" => (375, false),
+            "PH-06A" => (275, false),
+            "top" => (200, false),
+            "bottom" => (200, true),
+            _ => return Err(fail("BSI_G007_FIXTURE")),
+        };
+        save(&path, &g007_fixture::coupon(gap, bottom)).map_err(native_error)?;
+        return receipt("g007-coupon-seed", &path, false);
     }
     #[cfg(feature = "f0031-qualification")]
     if args.len() == 3 && arg_text(&args, 0)? == "f066-readiness-seed" {
