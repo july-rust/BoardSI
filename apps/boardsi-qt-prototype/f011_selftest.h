@@ -2089,6 +2089,73 @@ static bool runF051SnapshotQualification(const QString &nativeBinary,const QTemp
     evidence.insert("f066_readiness_results",readinessResults);
     evidence.insert("f066_max_event_gap_ms",maxReadinessGap);
     qInfo()<<"F066 actual Qt readiness PASS; maximum event gap ms"<<maxReadinessGap;
+    auto *analyze=panel->findChild<QPushButton *>("g007Analyze");
+    auto *structure=panel->findChild<QComboBox *>("g007Structure");
+    if(!analyze || !structure || analyze->isEnabled())return false;
+    struct CouponCase {QString name;int index;double impedance;};
+    const CouponCase coupons[]={{"PH-05",0,54.809271},{"PH-06A",0,52.410964},
+                                {"top",1,61.508485},{"bottom",2,61.508485}};
+    QJsonObject analysis;
+    for(const auto &test:coupons) {
+        qInfo()<<"G007 START"<<test.name;
+        const auto path=dir.filePath("g007-"+test.name+".bsi");
+        QByteArray output;
+        if(!invoke({"g007-coupon-seed",path,test.name},output))return false;
+        const auto before=digestOf(path);
+        if(before.isEmpty() || !opened(path) || !select("port-configurations") || !port->isEnabled())return false;
+        const auto row=inspector->selectedPortConfigurationRow();
+        port->click();
+        if(!select("frequency-sweep") || !analyze->isEnabled())return false;
+        const auto sweep=inspector->selectedFrequencySweepRow();
+        if(!invoke({"capture-run-snapshot",path,before,portId,profileId,"A"},output))return false;
+        const auto saved=QJsonDocument::fromJson(output).object();
+        structure->setCurrentIndex(test.index);
+        analyze->click();
+        if(!panel->busy() || analyze->isEnabled() || structure->isEnabled() ||
+           !report->toPlainText().isEmpty())return false;
+        if(!finished() || panel->status()!="COMPLETED / Lossless coupon" ||
+           report->isHidden() || digestOf(path)!=before) {
+            qCritical()<<"G007 failed"<<panel->status()<<label->text();return false;
+        }
+        const auto result=panel->analysisReceiptForTest();
+        auto captureOnly=result;
+        auto values=captureOnly.take("result").toObject();
+        captureOnly.insert("action","capture-run-snapshot");
+        const auto shown=report->toPlainText();
+        if(captureOnly!=saved || std::abs(values.value("z0_ohm").toDouble()-test.impedance)>0.000001 ||
+           !shown.contains(saved.value("run_configuration_snapshot_sha256").toString()))return false;
+        struct Display {QString key,prefix,unit;double scale;};
+        const Display units[]={{"z0_ohm","Z0 = "," Ω",1},{"delay_s","Total delay = "," ps",1e12},
+            {"delay_s_per_m","Delay = "," ns/m",1e9},{"epsilon_effective","Effective permittivity = ","",1},
+            {"c_f_per_m","C' = "," pF/m",1e12},{"c0_f_per_m","C0' = "," pF/m",1e12},
+            {"lext_h_per_m","External L' = "," nH/m",1e9}};
+        for(const auto &field:units) {
+            const auto expected=QString::number(values.value(field.key).toDouble()*field.scale,'g',12);
+            if(!shown.contains(field.prefix+expected+field.unit))return false;
+        }
+        analysis.insert(test.name,QJsonObject{{"worker",result},{"display",shown}});
+        auto bad=result;
+        values.insert("z0_ohm",-1);
+        bad.insert("result",values);
+        if(!g007::report(bad,before,row,sweep,panel->isReadOnly(),structure->currentData().toString()).isEmpty())return false;
+        structure->setCurrentIndex(test.index==0?1:0);
+        if(!report->toPlainText().isEmpty() || !report->isHidden())return false;
+        if(test.index==1) {
+            if(!select("frequency-sweep") || !analyze->isEnabled())return false;
+            analyze->click();
+            if(!finished() || !panel->status().startsWith("FAILED") || !report->toPlainText().isEmpty())return false;
+            structure->setCurrentIndex(test.index);
+            if(!select("frequency-sweep") || !analyze->isEnabled())return false;
+            analyze->click();
+            if(!panel->busy())return false;
+            panel->cancel();
+            if(!finished() || !label->text().startsWith("Cancelled") || !report->toPlainText().isEmpty())return false;
+        }
+        if(digestOf(path)!=before)return false;
+        qInfo()<<"G007 PASS"<<test.name<<shown;
+        panel->forget();
+    }
+    evidence.insert("g007_analysis",analysis);
     qInfo()<<"F051 actual Qt Snapshot Capture, wide IDs and fail-closed lifecycle PASS";
     return cases==4;
 }

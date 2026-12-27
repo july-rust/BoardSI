@@ -51,6 +51,7 @@
 #include "f058_connectivity_qt.h"
 #include "f061_physical_port_qt.h"
 #include "f065_readiness_qt.h"
+#include "g007_analysis_qt.h"
 #include <QRegularExpression>
 #include <QTimer>
 #include <QVBoxLayout>
@@ -467,7 +468,15 @@ class F0031NativePanel final : public QWidget {
     QPushButton *snapshotPortButton_=nullptr,*snapshotCapture_=nullptr;
     QPushButton *preflightButton_=nullptr,*connectivityButton_=nullptr,*physicalPortButton_=nullptr,*readinessButton_=nullptr;
     QPlainTextEdit *preflightReport_=nullptr;
+    QPushButton *analyze_=nullptr;
+    QComboBox *structure_=nullptr;
+    QString requestedStructure_;
     void clearPreflight() {
+#ifdef BOARDSI_RUNTIME_TEST
+        analysisReceipt_=QJsonObject{};
+#endif
+        if(state_ && state_->text()=="COMPLETED / Lossless coupon")
+            state_->setText("IDLE / Analysis invalidated");
         if(preflightReport_) {preflightReport_->clear();preflightReport_->hide();}
         if(state_ && (state_->text()=="COMPLETED / Solver Input Preflight (NOT_RUN)" ||
                       state_->text()=="COMPLETED / Solver Readiness (NOT_RUN)" ||
@@ -490,6 +499,7 @@ class F0031NativePanel final : public QWidget {
     QString signalStageToken_,expectedSignalOperation_,expectedSignalId_;
 
 #ifdef BOARDSI_RUNTIME_TEST
+    QJsonObject analysisReceipt_;
     QString materialTargetForTest_, thicknessTargetForTest_, reflowTargetForTest_, referenceTargetForTest_, signalTargetForTest_, portTargetForTest_, frequencyTargetForTest_;
 #endif
     QMetaObject::Connection inspectorPicking_;
@@ -520,6 +530,8 @@ class F0031NativePanel final : public QWidget {
     }
     void refreshSnapshotContext() {
         if(!snapshotStatus_ || !inspector_)return;
+        if(analyze_)analyze_->setEnabled(false);
+        if(structure_)structure_->setEnabled(!running_ && !snapshotCapturing_);
         if(snapshotCapturing_) {
             // The internal suspension intentionally clears the Inspector page.
             // External category changes (including ABA) latch stale.
@@ -550,6 +562,7 @@ class F0031NativePanel final : public QWidget {
         connectivityButton_->setEnabled(snapshotCapture_->isEnabled());
         physicalPortButton_->setEnabled(snapshotCapture_->isEnabled());
         readinessButton_->setEnabled(snapshotCapture_->isEnabled());
+        if(analyze_)analyze_->setEnabled(snapshotCapture_->isEnabled());
     }
     void stageSnapshotPort() {
         if(running_ || !inspector_ || !inspectToggle_->isChecked() ||
@@ -563,7 +576,7 @@ class F0031NativePanel final : public QWidget {
                                  " selected; inspect and select Frequency Sweep");
         refreshSnapshotContext();
     }
-    enum class SnapshotAction { Capture, Input, Connectivity, PhysicalPort, Readiness };
+    enum class SnapshotAction { Capture, Input, Connectivity, PhysicalPort, Readiness, Solve };
     void captureRunSnapshot(SnapshotAction mode=SnapshotAction::Capture) {
         if(running_ || !snapshotSourceCurrent() || snapshotPort_.isEmpty() ||
            !inspectToggle_->isChecked())return;
@@ -572,6 +585,16 @@ class F0031NativePanel final : public QWidget {
         snapshotProfile_=profile;snapshotAccepted_=false;snapshotStale_=false;
         snapshotCapturing_=true;
         clearPreflight();
+        if(mode==SnapshotAction::Solve) {
+            requestedStructure_=structure_->currentData().toString();
+            snapshotStatus_->setText("Solving lossless coupon / Physical SI NOT_RUN");
+            begin("execute-solver",snapshotPath_,
+                  {"execute-solver",snapshotPath_,snapshotSource_,
+                   snapshotPort_.value("configuration_id").toString(),
+                   profile.value("profile_id").toString(),profile.value("revision").toString(),
+                   requestedStructure_});
+            return;
+        }
         const bool readiness=mode==SnapshotAction::Readiness;
         const bool physical=mode==SnapshotAction::PhysicalPort;
         const bool connectivity=mode==SnapshotAction::Connectivity;
@@ -769,7 +792,7 @@ class F0031NativePanel final : public QWidget {
         }
         if(operation!="capture-run-snapshot" && operation!="preflight-solver-input" &&
            operation!="preflight-connectivity" && operation!="preflight-physical-port" &&
-           operation!="assess-solver-readiness")resetSnapshotContext();
+           operation!="assess-solver-readiness" && operation!="execute-solver")resetSnapshotContext();
         running_=true; cancelled_=false; transportFailed_=false; errors_.clear();
         QString token=QUuid::createUuid().toString(QUuid::Id128);
         stream_.reset(token);
@@ -1135,6 +1158,26 @@ class F0031NativePanel final : public QWidget {
         workerMs_=phaseClock_.elapsed();
         streamBytes_=stream_.bytesReceived();streamBatches_=stream_.batchesReceived();
         stream_.reset(QString());
+        if(operation_=="execute-solver") {
+            const auto text=g007::report(receipt,snapshotSource_,snapshotPort_,snapshotProfile_,
+                                         readOnly_,requestedStructure_);
+            if(!streamValid || !snapshotCapturing_ || snapshotStale_ || text.isEmpty() ||
+               !snapshotSourceCurrent() || target_!=snapshotPath_ ||
+               structure_->currentData().toString()!=requestedStructure_) {
+                state("FAILED / Invalid or stale analysis result");return;
+            }
+            snapshotCapturing_=false;
+            state("COMPLETED / Lossless coupon");
+            snapshotSelectionToken_=inspector_->frequencySelectionToken();
+            snapshotAccepted_=true;
+#ifdef BOARDSI_RUNTIME_TEST
+            analysisReceipt_=receipt;
+#endif
+            snapshotStatus_->setText("Lossless coupon / Physical SI NOT_RUN");
+            preflightReport_->setPlainText(text);
+            preflightReport_->show();
+            refreshSnapshotContext();return;
+        }
         if(operation_=="preflight-solver-input" || operation_=="preflight-connectivity" ||
            operation_=="preflight-physical-port" || operation_=="assess-solver-readiness") {
             const bool readiness=operation_=="assess-solver-readiness";
@@ -1730,6 +1773,28 @@ public:
         assessmentBar->addWidget(physicalPortButton_);
         assessmentBar->addWidget(readinessButton_);
         layout->addLayout(assessmentBar);
+        auto *analysisBar=new QHBoxLayout;
+        structure_=new QComboBox(this);
+        structure_->setObjectName("g007Structure");
+        structure_->addItem("Stripline","stripline");
+        structure_->addItem("Microstrip (top, air)","microstrip-top");
+        structure_->addItem("Microstrip (bottom, air)","microstrip-bottom");
+        analyze_=new QPushButton("Run Analysis",this);
+        analyze_->setObjectName("g007Analyze");
+        analyze_->setEnabled(false);
+        analyze_->setToolTip("Single-ended lossless coupon only. Select a snapshot port and saved sweep.");
+        analysisBar->addWidget(structure_);
+        analysisBar->addWidget(analyze_);
+        layout->addLayout(analysisBar);
+        connect(analyze_,&QPushButton::clicked,this,[this]{captureRunSnapshot(SnapshotAction::Solve);});
+        connect(structure_,&QComboBox::currentIndexChanged,this,[this]{
+            if(snapshotCapturing_ && operation_=="execute-solver")snapshotStale_=true;
+            if(snapshotAccepted_ && operation_=="execute-solver") {
+                clearPreflight();
+                snapshotAccepted_=false;
+                snapshotStatus_->setText("Structure changed / Run analysis again");
+            }
+        });
         preflightReport_=new QPlainTextEdit(this);
         preflightReport_->setObjectName("f055InputReport");
         preflightReport_->setReadOnly(true);
@@ -1820,6 +1885,7 @@ public:
                 {"max_publish_ms",maxPublishMs_},{"max_paint_ms",artworkView_->maxPaintMs()},
                 {"max_retire_ms",maxRetireMs_},{"paint_count",artworkView_->paintCount()}};
     }
+    QJsonObject analysisReceiptForTest() const {return analysisReceipt_;}
     qsizetype streamBytesForTest() const {return streamBytes_;}
     int streamBatchesForTest() const {return streamBatches_;}
     // CI only: drive the *real* QProcess timeout state machine faster.
