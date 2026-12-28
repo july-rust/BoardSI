@@ -171,6 +171,7 @@
 | **H_004** | S-Parameter Accuracy Verification | **2026-12-28 KST · 독립 ABCD 대조** · 125점 500개 복소 성분, 상호성·수동성·무손실 및 해석 벡터 | [정확도 시험](validation/h004-accuracy.md) |
 | **H_005** | Worker S-Parameter Execution | **2026-12-28 KST · Native Worker** · 저장 쿠폰 4종 직접 대조, 스냅샷·요청 식별과 오류·취소 시험 | [실행 계약과 시험](validation/h005-worker.md) |
 | **H_006** | Qt S-Parameter Display | **2026-12-28 KST · Qt** · 저장 쿠폰 4종의 주파수별 선형 크기·위상 표시, 요청 검증과 무효화 | [사용법과 시험](validation/h006-display.md) |
+| **H_007** | Touchstone Export & Verification | **2026-12-28 KST · Qt** · 최신 결과의 .s2p 저장, 독립 재독출 및 쓰기 실패 시험 | [출력과 검증](validation/h007-touchstone.md) |
 
 <a id="blocked"></a>
 ## 4. 진행 차단·후속 의무
