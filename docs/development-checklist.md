@@ -172,7 +172,7 @@
 | **H_005** | Worker S-Parameter Execution | **2026-12-28 KST · Native Worker** · 저장 쿠폰 4종 직접 대조, 스냅샷·요청 식별과 오류·취소 시험 | [실행 계약과 시험](validation/h005-worker.md) |
 | **H_006** | Qt S-Parameter Display | **2026-12-28 KST · Qt** · 저장 쿠폰 4종의 주파수별 선형 크기·위상 표시, 요청 검증과 무효화 | [사용법과 시험](validation/h006-display.md) |
 | **H_007** | Touchstone Export & Verification | **2026-12-28 KST · Qt** · 최신 결과의 .s2p 저장, 독립 재독출 및 쓰기 실패 시험 | [출력과 검증](validation/h007-touchstone.md) |
-| **H_008** | Final Acceptance & H Stage Closure | **BLOCKED · 2026-12-28 KST** · Windows x64·ARM64와 macOS Worker·Qt 통과. macOS 수치 코어 검증 대기 | [인수 기록](validation/h008-final-acceptance.md) |
+| **H_008** | Final Acceptance & H Stage Closure | **COMPLETE · 2026-12-28 KST** · 합성 쿠폰 4종의 무손실 2포트 스윕·Worker·Qt·.s2p 재독출을 3개 환경에서 인수. 실제 PCB 검증 제외 | [인수 기록](validation/h008-final-acceptance.md) |
 
 <a id="blocked"></a>
 ## 4. 진행 차단·후속 의무

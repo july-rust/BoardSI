@@ -1,6 +1,6 @@
 # [H_008] BoardSI — Final Acceptance & H Stage Closure
 
-**2026-12-28 KST · BLOCKED · macOS 수치 검증 대기** · [인수 기준](h001-s-parameter-baseline.md) · [개발 체크리스트](../development-checklist.md#stage-h)
+**2026-12-28 KST · PASS (scoped) · H 단계 종료** · [인수 기준](h001-s-parameter-baseline.md) · [개발 체크리스트](../development-checklist.md#stage-h)
 
 저장된 Native .bsi의 단일 종단 균일 선로에서 무손실 준 TEM 2포트 S 행렬을 계산하고 Worker를 거쳐 Qt에 표시한 뒤 .s2p로 저장하고 독립 파서로 다시 읽는 경로를 검증했다. 대상은 PH-05, PH-06A 내층과 PH-07A 상면·하면 합성 쿠폰 4건이다. **실제 PCB의 Physical SI는 NOT_RUN, PH-08 Gate Q는 FAIL이다.** U/T 판정은 유지한다.
 
@@ -12,9 +12,9 @@
 | --- | --- | --- | --- | --- |
 | Windows x64 | [수치](https://github.com/july-rust/BoardSI/actions/runs/52286906817/job/161711311399) | [Worker](https://github.com/july-rust/BoardSI/actions/runs/52244574399/job/161561559262) | [Qt](https://github.com/july-rust/BoardSI/actions/runs/52286906803/job/161700741385) | PASS |
 | Windows ARM64 | [수치](https://github.com/july-rust/BoardSI/actions/runs/52286906817/job/161711390017) | [Worker](https://github.com/july-rust/BoardSI/actions/runs/52244574399/job/161561559688) | [Qt](https://github.com/july-rust/BoardSI/actions/runs/52286906803/job/161700741404) | PASS |
-| macOS ARM64 | [수치](https://github.com/july-rust/BoardSI/actions/runs/52295847502/job/161784042162) | [Worker](https://github.com/july-rust/BoardSI/actions/runs/52295847429/job/161730347236) | [Qt](https://github.com/july-rust/BoardSI/actions/runs/52295847534/job/161730450938) | 수치 검증 대기 |
+| macOS ARM64 | [수치](https://github.com/july-rust/BoardSI/actions/runs/52295847502/job/161794093312) | [Worker](https://github.com/july-rust/BoardSI/actions/runs/52295847429/job/161730347236) | [Qt](https://github.com/july-rust/BoardSI/actions/runs/52295847534/job/161730450938) | PASS |
 
-Windows F043 전용 실행은 [H_005의 224f530](https://github.com/july-rust/BoardSI/commit/224f530852955cf021ed76987144d319b7cf2f95)에서 재사용했다. 이후 차이는 Qt와 문서에만 있다. Worker 소스, 시험, Cargo 의존성과 워크플로가 같고 88c3566의 Numerical core에서도 Worker 시험을 실행했다. macOS Numerical core는 6회 러너가 배정되지 않은 채 취소됐다(각 약 15분, runner_id 0, 실행 단계 없음). 아직 debug·release 전체 결과를 확인할 수 없어 H 단계를 열어 둔다.
+Windows F043 전용 실행은 [H_005의 224f530](https://github.com/july-rust/BoardSI/commit/224f530852955cf021ed76987144d319b7cf2f95)에서 재사용했다. 이후 차이는 Qt와 문서에만 있다. Worker 소스, 시험, Cargo 의존성과 워크플로가 같고 88c3566의 Numerical core에서도 Worker 시험을 실행했다. macOS Numerical core는 7회 러너가 배정되지 않은 채 취소됐다(각 약 15분, runner_id 0, 실행 단계 없음). 같은 SHA에서 해당 작업만 다시 실행해 통과했다.
 
 ## 수치와 전달 정확도
 
