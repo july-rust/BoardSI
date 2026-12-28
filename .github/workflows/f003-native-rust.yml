@@ -1,12 +1,18 @@
 name: F003 Native BSI Rust
 on:
+  workflow_dispatch:
+    inputs:
+      run_macos:
+        description: 'Run macOS ARM64 only (plus prerequisites) for qualification'
+        type: boolean
+        default: false
   pull_request:
   push:
     branches: [main]
 permissions:
   contents: read
 concurrency:
-  group: f003-${{ github.event.pull_request.number || github.ref }}
+  group: ${{ github.event_name }}-${{ inputs.run_macos || false }}-f003-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 jobs:
   reference:
@@ -40,7 +46,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-2022, windows-11-arm, macos-15]
+        os: ${{ fromJSON((github.event_name == 'workflow_dispatch' && inputs.run_macos) && '["macos-15"]' || '["ubuntu-latest","windows-2022","windows-11-arm"]') }}
     env:
       F003_CROSS_OS_DIR: ${{ github.workspace }}/f003-cross-os
     steps:
