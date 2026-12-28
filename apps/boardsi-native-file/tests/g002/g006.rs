@@ -52,7 +52,14 @@ pub(super) fn execute(path: &Path, input: &SolverInputHandoff, structure: &str) 
     assert_eq!(v["native_read_only"], input.is_read_only());
     assert_eq!(v["physical_si"], "NOT_RUN");
     assert_eq!(v["result"]["structure"], structure);
-    let mut cmd = request("execute-s-parameters", path, input, &sha, revision, structure);
+    let mut cmd = request(
+        "execute-s-parameters",
+        path,
+        input,
+        &sha,
+        revision,
+        structure,
+    );
     let output = cmd.arg(s.digest_hex()).arg("a005").output().unwrap();
     assert!(
         output.status.success(),
