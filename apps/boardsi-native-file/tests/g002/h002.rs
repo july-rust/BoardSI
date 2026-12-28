@@ -23,17 +23,17 @@ pub(super) fn verify(input: &SolverInputHandoff, solution: &Solution) {
     let b = (ratio + ratio.recip()) * sin;
     let c = (ratio - ratio.recip()) * sin;
     let norm = a * a + b * b;
-    for i in 0..2 {
-        let reflection = s[i][i];
-        let through = s[i][1 - i];
+    for (i, row) in s.iter().enumerate() {
+        let reflection = row[i];
+        let through = row[1 - i];
         assert!((reflection.re - c * b / norm).hypot(reflection.im - c * a / norm) < 1e-12);
         assert!((through.re - 2.0 * a / norm).hypot(through.im + 2.0 * b / norm) < 1e-12);
     }
     println!("H002 {:?} 1 GHz 50 ohm {s:?}", p.model);
     let dc = at(input, solution, 0.0).unwrap().result.s;
-    for i in 0..2 {
-        assert_eq!(dc[i][i].abs(), 0.0);
-        assert_eq!((dc[i][1 - i].re, dc[i][1 - i].im), (1.0, 0.0));
+    for (i, row) in dc.iter().enumerate() {
+        assert_eq!(row[i].abs(), 0.0);
+        assert_eq!((row[1 - i].re, row[1 - i].im), (1.0, 0.0));
     }
     for hz in [-1.0, f64::NAN, f64::INFINITY] {
         assert!(matches!(at(input, solution, hz), Err(Error::Numerical(_))));
