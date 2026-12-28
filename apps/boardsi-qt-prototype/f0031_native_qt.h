@@ -51,7 +51,7 @@
 #include "f058_connectivity_qt.h"
 #include "f061_physical_port_qt.h"
 #include "f065_readiness_qt.h"
-#include "g007_analysis_qt.h"
+#include "h006_display_qt.h"
 #include <QRegularExpression>
 #include <QTimer>
 #include <QVBoxLayout>
@@ -471,7 +471,16 @@ class F0031NativePanel final : public QWidget {
     QPushButton *analyze_=nullptr;
     QComboBox *structure_=nullptr;
     QString requestedStructure_;
+    QPushButton *sweepButton_=nullptr;
+    QTableWidget *sweepTable_=nullptr;
+    QString sweepRequest_;
+    QJsonObject sweepCapture_,sweepReceipt_;
     void clearPreflight() {
+        sweepRequest_.clear();
+        sweepCapture_=sweepReceipt_=QJsonObject{};
+        if(sweepTable_) {sweepTable_->hide();sweepTable_->setRowCount(0);}
+        if(state_ && state_->text()=="COMPLETED / S-parameters")
+            state_->setText("IDLE / S-parameters invalidated");
 #ifdef BOARDSI_RUNTIME_TEST
         analysisReceipt_=QJsonObject{};
 #endif
@@ -531,6 +540,7 @@ class F0031NativePanel final : public QWidget {
     void refreshSnapshotContext() {
         if(!snapshotStatus_ || !inspector_)return;
         if(analyze_)analyze_->setEnabled(false);
+        if(sweepButton_)sweepButton_->setEnabled(false);
         if(structure_)structure_->setEnabled(!running_ && !snapshotCapturing_);
         if(snapshotCapturing_) {
             // The internal suspension intentionally clears the Inspector page.
@@ -563,6 +573,7 @@ class F0031NativePanel final : public QWidget {
         physicalPortButton_->setEnabled(snapshotCapture_->isEnabled());
         readinessButton_->setEnabled(snapshotCapture_->isEnabled());
         if(analyze_)analyze_->setEnabled(snapshotCapture_->isEnabled());
+        if(sweepButton_)sweepButton_->setEnabled(snapshotCapture_->isEnabled());
     }
     void stageSnapshotPort() {
         if(running_ || !inspector_ || !inspectToggle_->isChecked() ||
@@ -576,7 +587,7 @@ class F0031NativePanel final : public QWidget {
                                  " selected; inspect and select Frequency Sweep");
         refreshSnapshotContext();
     }
-    enum class SnapshotAction { Capture, Input, Connectivity, PhysicalPort, Readiness, Solve };
+    enum class SnapshotAction { Capture, Input, Connectivity, PhysicalPort, Readiness, Solve, Sweep };
     void captureRunSnapshot(SnapshotAction mode=SnapshotAction::Capture) {
         if(running_ || !snapshotSourceCurrent() || snapshotPort_.isEmpty() ||
            !inspectToggle_->isChecked())return;
@@ -585,6 +596,10 @@ class F0031NativePanel final : public QWidget {
         snapshotProfile_=profile;snapshotAccepted_=false;snapshotStale_=false;
         snapshotCapturing_=true;
         clearPreflight();
+        if(mode==SnapshotAction::Sweep) {
+            requestedStructure_=structure_->currentData().toString();
+            sweepRequest_=QUuid::createUuid().toString(QUuid::Id128);
+        }
         if(mode==SnapshotAction::Solve) {
             requestedStructure_=structure_->currentData().toString();
             snapshotStatus_->setText("Solving lossless coupon / Physical SI NOT_RUN");
@@ -644,6 +659,7 @@ class F0031NativePanel final : public QWidget {
         }
         if(snapshotCapturing_ && !running_ &&
            (value.startsWith("FAILED") || value.startsWith("CANCELLED"))) {
+            clearPreflight();
             snapshotCapturing_=false;snapshotAccepted_=false;refreshSnapshotContext();
             snapshotStatus_->setText(value.startsWith("CANCELLED")?
                 "Cancelled / Snapshot not accepted":"Failed / Snapshot not accepted: "+value);
@@ -792,7 +808,8 @@ class F0031NativePanel final : public QWidget {
         }
         if(operation!="capture-run-snapshot" && operation!="preflight-solver-input" &&
            operation!="preflight-connectivity" && operation!="preflight-physical-port" &&
-           operation!="assess-solver-readiness" && operation!="execute-solver")resetSnapshotContext();
+           operation!="assess-solver-readiness" && operation!="execute-solver" &&
+           operation!="execute-s-parameters")resetSnapshotContext();
         running_=true; cancelled_=false; transportFailed_=false; errors_.clear();
         QString token=QUuid::createUuid().toString(QUuid::Id128);
         stream_.reset(token);
@@ -1158,6 +1175,34 @@ class F0031NativePanel final : public QWidget {
         workerMs_=phaseClock_.elapsed();
         streamBytes_=stream_.bytesReceived();streamBatches_=stream_.batchesReceived();
         stream_.reset(QString());
+        if(operation_=="execute-s-parameters") {
+            if(!streamValid || !snapshotCapturing_ || snapshotStale_ || !snapshotSourceCurrent() ||
+               target_!=snapshotPath_ || structure_->currentData().toString()!=requestedStructure_) {
+                state("FAILED / Stale S-parameters");return;
+            }
+            const auto rows=h006::validate(receipt,sweepCapture_,sweepRequest_,snapshotPort_,
+                                           snapshotProfile_,readOnly_,requestedStructure_);
+            if(rows.isEmpty()) {state("FAILED / Invalid S-parameters");return;}
+            snapshotCapturing_=false;
+            state("COMPLETED / S-parameters");
+            snapshotSelectionToken_=inspector_->frequencySelectionToken();
+            snapshotAccepted_=true;
+            sweepReceipt_=receipt;
+            const auto sweep=receipt.value("s_parameters").toObject();
+            snapshotStatus_->setText(QString("%1 / Lossless / Zref = %2 Ω / %3 points\n"
+                "Linear magnitude, phase in degrees / Physical SI NOT_RUN")
+                .arg(requestedStructure_).arg(sweep.value("reference_ohm").toDouble(),0,'g',15)
+                .arg(rows.size()));
+            sweepTable_->setRowCount(int(rows.size()));
+            for(int i=0;i<sweepTable_->rowCount();++i)
+                for(int j=0;j<sweepTable_->columnCount();++j) {
+                    auto *item=new QTableWidgetItem(rows.at(i).at(j));
+                    item->setTextAlignment(Qt::AlignRight|Qt::AlignVCenter);
+                    sweepTable_->setItem(i,j,item);
+                }
+            sweepTable_->show();
+            refreshSnapshotContext();return;
+        }
         if(operation_=="execute-solver") {
             const auto text=g007::report(receipt,snapshotSource_,snapshotPort_,snapshotProfile_,
                                          readOnly_,requestedStructure_);
@@ -1209,6 +1254,17 @@ class F0031NativePanel final : public QWidget {
                !snapshotSourceCurrent() || target_!=snapshotPath_ ||
                !f051::validReceipt(receipt,snapshotSource_,snapshotPort_,snapshotProfile_,readOnly_)) {
                 state("FAILED / Snapshot receipt or source/selection mismatch");return;
+            }
+            if(!sweepRequest_.isEmpty()) {
+                sweepCapture_=receipt;
+                snapshotStatus_->setText("Computing S-parameters / Physical SI NOT_RUN");
+                begin("execute-s-parameters",snapshotPath_,
+                      {"execute-s-parameters",snapshotPath_,snapshotSource_,
+                       snapshotPort_.value("configuration_id").toString(),
+                       snapshotProfile_.value("profile_id").toString(),
+                       snapshotProfile_.value("revision").toString(),requestedStructure_,
+                       receipt.value("run_configuration_snapshot_sha256").toString(),sweepRequest_});
+                return;
             }
             snapshotCapturing_=false;
             state("COMPLETED / Run Snapshot Capture (NOT_RUN)");
@@ -1785,11 +1841,18 @@ public:
         analyze_->setToolTip("Single-ended lossless coupon only. Select a snapshot port and saved sweep.");
         analysisBar->addWidget(structure_);
         analysisBar->addWidget(analyze_);
+        sweepButton_=new QPushButton("Run S-Parameters",this);
+        sweepButton_->setObjectName("h006Run");
+        sweepButton_->setEnabled(false);
+        analysisBar->addWidget(sweepButton_);
         layout->addLayout(analysisBar);
+        sweepTable_=h006::makeTable(this);
+        layout->addWidget(sweepTable_);
+        connect(sweepButton_,&QPushButton::clicked,this,[this]{captureRunSnapshot(SnapshotAction::Sweep);});
         connect(analyze_,&QPushButton::clicked,this,[this]{captureRunSnapshot(SnapshotAction::Solve);});
         connect(structure_,&QComboBox::currentIndexChanged,this,[this]{
-            if(snapshotCapturing_ && operation_=="execute-solver")snapshotStale_=true;
-            if(snapshotAccepted_ && operation_=="execute-solver") {
+            if(snapshotCapturing_ && (operation_=="execute-solver" || !sweepRequest_.isEmpty()))snapshotStale_=true;
+            if(snapshotAccepted_ && (operation_=="execute-solver" || !sweepRequest_.isEmpty())) {
                 clearPreflight();
                 snapshotAccepted_=false;
                 snapshotStatus_->setText("Structure changed / Run analysis again");
@@ -1885,6 +1948,7 @@ public:
                 {"max_publish_ms",maxPublishMs_},{"max_paint_ms",artworkView_->maxPaintMs()},
                 {"max_retire_ms",maxRetireMs_},{"paint_count",artworkView_->paintCount()}};
     }
+    QJsonObject sweepReceiptForTest() const {return sweepReceipt_;}
     QJsonObject analysisReceiptForTest() const {return analysisReceipt_;}
     qsizetype streamBytesForTest() const {return streamBytes_;}
     int streamBatchesForTest() const {return streamBatches_;}
