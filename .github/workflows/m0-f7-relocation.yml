@@ -21,6 +21,11 @@ on:
       - Cargo.lock
       - Cargo.toml
   workflow_dispatch:
+    inputs:
+      run_macos:
+        description: 'Run macOS ARM64 only (plus prerequisites) for qualification'
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
@@ -45,10 +50,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - {name: Windows x64, runner: windows-2022, host: windows, qt_arch: win64_msvc2022_64, target: x86_64-pc-windows-msvc, runner_arch: X64, python_arch: x64, cmake_arch: x64}
-          - {name: Windows ARM64, runner: windows-11-arm, host: windows, qt_arch: win64_msvc2022_arm64_cross_compiled, target: aarch64-pc-windows-msvc, runner_arch: ARM64, python_arch: x64, cmake_arch: arm64}
-          - {name: macOS ARM64, runner: macos-15, host: mac, qt_arch: clang_64, target: aarch64-apple-darwin, runner_arch: ARM64, python_arch: arm64, cmake_arch: arm64}
+        include: ${{ fromJSON((github.event_name == 'workflow_dispatch' && inputs.run_macos) && '[{"name":"macOS ARM64","runner":"macos-15","host":"mac","qt_arch":"clang_64","target":"aarch64-apple-darwin","runner_arch":"ARM64","python_arch":"arm64","cmake_arch":"arm64"}]' || '[{"name":"Windows x64","runner":"windows-2022","host":"windows","qt_arch":"win64_msvc2022_64","target":"x86_64-pc-windows-msvc","runner_arch":"X64","python_arch":"x64","cmake_arch":"x64"},{"name":"Windows ARM64","runner":"windows-11-arm","host":"windows","qt_arch":"win64_msvc2022_arm64_cross_compiled","target":"aarch64-pc-windows-msvc","runner_arch":"ARM64","python_arch":"x64","cmake_arch":"arm64"}]') }}
     env:
       RUSTUP_TOOLCHAIN: 1.75.0-${{ matrix.target }}
     steps:
