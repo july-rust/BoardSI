@@ -2153,6 +2153,7 @@ static bool runF051SnapshotQualification(const QString &nativeBinary,const QTemp
         }
         if(digestOf(path)!=before)return false;
         qInfo()<<"G007 PASS"<<test.name<<shown;
+        structure->setCurrentIndex(test.index);
         auto *runSweep=panel->findChild<QPushButton *>("h006Run");
         auto *gridTable=panel->findChild<QTableWidget *>("h006Table");
         const auto cleared=[&]{return gridTable->isHidden() && !gridTable->rowCount() &&
