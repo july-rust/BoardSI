@@ -4,7 +4,7 @@
 >
 > 현재 상태는 **이 파일 하나**에 기록합니다. 기존 2,802줄의 상세 내용은 [변경 전 커밋의 불변 원본](https://github.com/july-rust/BoardSI/blob/d2e99bfde2c3bbd98fa6655a15ab8d1ad7731cf3/docs/development-checklist.md)에서 확인하세요. 기존 Git 커밋을 직접 참조하므로 원본 내부 상대경로 증거 링크도 그대로 동작합니다. 과거 원장은 두 번째 현행 체크리스트가 아닙니다.
 
-**바로가기:** [현황](#stage-overview) · [E 작업](#stage-e) · [F 작업](#stage-f) · [G 작업](#stage-g) · [H 작업](#stage-h) · [차단](#blocked) · [A~D](#stage-history) · [U/T](#stage-acceptance) · [항목별 체크 증거](#check-evidence)
+**바로가기:** [현황](#stage-overview) · [E 작업](#stage-e) · [F 작업](#stage-f) · [G 작업](#stage-g) · [H 작업](#stage-h) · [I 작업](#stage-i) · [차단](#blocked) · [A~D](#stage-history) · [U/T](#stage-acceptance) · [항목별 체크 증거](#check-evidence)
 
 <a id="stage-overview"></a>
 ## 1. 전체 현황
@@ -21,7 +21,7 @@
 | U01–U48 | 1 | 47 | 정식 요구사항 |
 | T01–T54 | 0 | 54 | 정식 시험 인수 |
 
-**주의:** A~D의 [x]는 해당 *한정 검증*만 확인했다는 뜻입니다. E·F·G·H 작업은 이 수치에 포함하지 않습니다. 실제 PCB 전기 접속·Return Path·RLGC/S Solver 및 PH-08 원본 Gate는 정식 인수가 아닙니다.
+**주의:** A~D의 [x]는 해당 *한정 검증*만 확인했다는 뜻입니다. E·F·G·H·I 작업은 이 수치에 포함하지 않습니다. 실제 PCB 전기 접속·Return Path·RLGC/S Solver 및 PH-08 원본 Gate는 정식 인수가 아닙니다.
 
 <a id="stage-e"></a>
 ## 2. E_001~E_030 정산
@@ -173,6 +173,13 @@
 | **H_006** | Qt S-Parameter Display | **2026-12-28 KST · Qt** · 저장 쿠폰 4종의 주파수별 선형 크기·위상 표시, 요청 검증과 무효화 | [사용법과 시험](validation/h006-display.md) |
 | **H_007** | Touchstone Export & Verification | **2026-12-28 KST · Qt** · 최신 결과의 .s2p 저장, 독립 재독출 및 쓰기 실패 시험 | [출력과 검증](validation/h007-touchstone.md) |
 | **H_008** | Final Acceptance & H Stage Closure | **COMPLETE · 2026-12-28 KST** · 합성 쿠폰 4종의 무손실 2포트 스윕·Worker·Qt·.s2p 재독출을 3개 환경에서 인수. 실제 PCB 검증 제외 | [인수 기록](validation/h008-final-acceptance.md) |
+
+<a id="stage-i"></a>
+## 3.3 I 단계 — 손실 전송선로와 주파수 의존 RLGC
+
+| 작업 | 핵심 결과 | 상태 | 근거 |
+| :--- | :--- | :--- | :--- |
+| **I_001** | Lossy Transmission Line Baseline & Scope Definition | **COMPLETE · 2026-12-29 KST** · H 경로 감사, 손실 모델·DC·유효 대역과 독립 시험 기준 확정. 구현은 I_002부터 | [기준과 후속 인수 조건](validation/i001-lossy-line-baseline.md) |
 
 <a id="blocked"></a>
 ## 4. 진행 차단·후속 의무
