@@ -13,6 +13,7 @@ mod port_evidence;
 mod read;
 mod recovery;
 mod reference_evidence;
+pub mod s_parameters;
 mod shared;
 mod signal_evidence;
 mod solver_input_handoff;

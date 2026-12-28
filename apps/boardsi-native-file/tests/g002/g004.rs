@@ -26,6 +26,7 @@ fn g004_saved_microstrip_vs_independent_fvm() {
         assert_eq!(bytes, std::fs::read(&path).unwrap());
         std::fs::remove_file(path).unwrap();
         if let Some(old) = previous {
+            super::h002::reject_stale(&input, &old);
             assert!(old.for_input(&input).is_none());
         }
         assert!(matches!(
@@ -59,6 +60,7 @@ fn g004_saved_microstrip_vs_independent_fvm() {
         assert!((p.lext_h_per_m / (p.z0_ohm * p.delay_s_per_m) - 1.).abs() <= 1e-10);
         assert!((p.epsilon_effective - p.c_f_per_m / p.c0_f_per_m).abs() <= 1e-10);
         super::g006::compare(&worker, p);
+        super::h002::verify(&input, &result);
         super::g005::verify(p, bottom);
         previous = Some(result);
     }

@@ -166,6 +166,7 @@
 | 작업 | 핵심 결과 | 상태 | 근거 |
 | :--- | :--- | :--- | :--- |
 | **H_001** | S-Parameter Baseline & Scope Definition | **2026-12-28 KST · 기준 확정** · F·G 입력과 수치 코어 연결 방식, H_002~008 인수 기준 정의. 구현 제외 | [검토 기록](validation/h001-s-parameter-baseline.md) |
+| **H_002** | Transmission Line S-Parameter Integration | **2026-12-28 KST · 단일점 구현** · 저장 쿠폰 4종, 공통 Zref와 입력 일치 검사. Sweep은 H_003 대상 | [통합 및 시험](validation/h002-transmission-line.md) |
 
 <a id="blocked"></a>
 ## 4. 진행 차단·후속 의무

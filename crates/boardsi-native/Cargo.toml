@@ -11,6 +11,7 @@ f003-qualification = []
 
 [dependencies]
 boardsi-model = { path = "../boardsi-model" }
+boardsi-numerics = { path = "../boardsi-numerics" }
 boardsi-import = { path = "../boardsi-import" }
 rusqlite = { version = "=0.30.0", features = ["bundled", "limits", "serialize"] }
 sha2 = "=0.10.8"

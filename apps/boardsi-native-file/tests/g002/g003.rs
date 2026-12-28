@@ -31,6 +31,7 @@ fn g003_saved_stripline_vs_independent_fvm() {
         assert_eq!(bytes, std::fs::read(&path).unwrap());
         std::fs::remove_file(path).unwrap();
         if let Some(old) = previous {
+            super::h002::reject_stale(&input, &old);
             assert!(old.for_input(&input).is_none())
         }
         let result = solve(&input, || false).unwrap();
@@ -58,6 +59,7 @@ fn g003_saved_stripline_vs_independent_fvm() {
             assert!(error <= limit);
         }
         super::g006::compare(&worker, p);
+        super::h002::verify(&input, &result);
         super::g005::verify(p, false);
         previous = Some(result);
     }
