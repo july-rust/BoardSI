@@ -8,6 +8,7 @@ use sha2::{Digest, Sha256};
 use std::{fs, path::Path, process::Command};
 
 fn request(
+    action: &str,
     path: &Path,
     input: &SolverInputHandoff,
     sha: &str,
@@ -17,7 +18,7 @@ fn request(
     let s = input.snapshot();
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_boardsi-native-file"));
     cmd.env_remove("BOARDSI_ARTWORK_REQUEST")
-        .arg("execute-solver")
+        .arg(action)
         .arg(path)
         .arg(sha)
         .arg(s.port_configuration_id().to_string())
@@ -30,7 +31,8 @@ fn request(
 pub(super) fn execute(path: &Path, input: &SolverInputHandoff, structure: &str) -> Value {
     let s = input.snapshot();
     let sha = format!("{:x}", Sha256::digest(fs::read(path).unwrap()));
-    let out = request(path, input, &sha, s.frequency_profile_revision(), structure)
+    let revision = s.frequency_profile_revision();
+    let out = request("execute-solver", path, input, &sha, revision, structure)
         .output()
         .unwrap();
     assert!(
@@ -50,7 +52,25 @@ pub(super) fn execute(path: &Path, input: &SolverInputHandoff, structure: &str) 
     assert_eq!(v["native_read_only"], input.is_read_only());
     assert_eq!(v["physical_si"], "NOT_RUN");
     assert_eq!(v["result"]["structure"], structure);
-    v["result"].clone()
+    let mut cmd = request("execute-s-parameters", path, input, &sha, revision, structure);
+    let output = cmd.arg(s.digest_hex()).arg("a005").output().unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(output.stdout.len() <= 59000);
+    let mut response: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(response["action"], "execute-s-parameters");
+    assert_eq!(response["request_id"], "a005");
+    for (key, expected) in v.as_object().unwrap() {
+        if key != "action" {
+            assert_eq!(&response[key.as_str()], expected, "{key}");
+        }
+    }
+    let mut result = v["result"].clone();
+    result["s_parameters"] = response["s_parameters"].take();
+    result
 }
 
 pub(super) fn compare(r: &Value, p: &Parameters) {
@@ -150,7 +170,7 @@ fn g006_failures_publish_nothing() {
         } else {
             input.snapshot().frequency_profile_revision()
         };
-        let out = request(&path, &input, &sha, rev, structure)
+        let out = request("execute-solver", &path, &input, &sha, rev, structure)
             .output()
             .unwrap();
         let err = String::from_utf8_lossy(&out.stderr);
@@ -160,4 +180,45 @@ fn g006_failures_publish_nothing() {
         );
         assert_eq!(bytes, fs::read(path).unwrap());
     }
+}
+
+#[test]
+fn g006_h005_stale_invalid_and_cancelled() {
+    use std::process::Stdio;
+
+    let dir = Directory::new();
+    let path = dir.0.join("h005.bsi");
+    save(&path, &coupon(375, false)).unwrap();
+    let input = capture(&path);
+    let bytes = fs::read(&path).unwrap();
+    let sha = format!("{:x}", Sha256::digest(&bytes));
+    let s = input.snapshot();
+    let command = || {
+        request(
+            "execute-s-parameters",
+            &path,
+            &input,
+            &sha,
+            s.frequency_profile_revision(),
+            "stripline",
+        )
+    };
+    for (digest, id, reason) in [
+        ("0".repeat(64), "a005", "BSI_H005_STALE"),
+        (s.digest_hex(), "!", "BSI_H005_REQUEST"),
+    ] {
+        let out = command().arg(digest).arg(id).output().unwrap();
+        assert!(!out.status.success() && out.stdout.is_empty());
+        assert!(String::from_utf8_lossy(&out.stderr).contains(reason));
+    }
+    let mut child = command()
+        .arg(s.digest_hex())
+        .arg("a006")
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child.kill().unwrap();
+    let out = child.wait_with_output().unwrap();
+    assert!(!out.status.success() && out.stdout.is_empty());
+    assert_eq!(bytes, fs::read(path).unwrap());
 }

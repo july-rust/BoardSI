@@ -16,7 +16,7 @@ pub(super) fn configure(board: &mut BoardModel, log: bool, dc: bool) {
     profile.start_hz = Rational::integer(if dc && !log { 0 } else { 1_000_000 });
 }
 
-pub(super) fn verify(input: &SolverInputHandoff, solution: &Solution) {
+pub(super) fn verify(input: &SolverInputHandoff, solution: &Solution, worker: &serde_json::Value) {
     let capture = input.frequency_grid_snapshot();
     let grid = capture.grid();
     let profile = input.model().frequency_sweep.as_ref().unwrap();
@@ -25,6 +25,30 @@ pub(super) fn verify(input: &SolverInputHandoff, solution: &Solution) {
     assert_eq!(result.snapshot_digest, input.snapshot().digest());
     assert_eq!(result.grid_digest, capture.digest());
     assert_eq!(result.reference_ohm, 50.0);
+    assert_eq!(worker["schema"], "BSI_LOSSLESS_TWO_PORT_V1");
+    assert_eq!(worker["reference_ohm"], result.reference_ohm);
+    let received = worker["points"].as_array().unwrap();
+    assert_eq!(received.len(), result.points.len());
+    let mut worst = 0.0_f64;
+    for (sample, expected) in received.iter().zip(&result.points) {
+        let hz = sample["frequency_hz"].as_f64().unwrap();
+        assert!((hz - expected.frequency_hz).abs() <= expected.frequency_hz * 1e-15);
+        let matrix = sample["s"].as_array().unwrap();
+        assert_eq!(matrix.len(), 2);
+        for (row, target) in matrix.iter().zip(expected.s) {
+            let row = row.as_array().unwrap();
+            assert_eq!(row.len(), 2);
+            for (pair, z) in row.iter().zip(target) {
+                assert_eq!(pair.as_array().unwrap().len(), 2);
+                let re = pair[0].as_f64().unwrap() - z.re;
+                let im = pair[1].as_f64().unwrap() - z.im;
+                let error = re.hypot(im);
+                assert!(error <= 1e-12);
+                worst = worst.max(error);
+            }
+        }
+    }
+    println!("H005 points={} max_complex_error={worst:e}", received.len());
     let points = result.points;
     assert_eq!(points.len(), grid.total_point_count());
     assert_eq!(points.len(), 31 + usize::from(extra));

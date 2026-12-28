@@ -61,7 +61,7 @@ fn g003_saved_stripline_vs_independent_fvm() {
         }
         super::g006::compare(&worker, p);
         super::h002::verify(&input, &result);
-        super::h003::verify(&input, &result);
+        super::h003::verify(&input, &result, &worker["s_parameters"]);
         super::g005::verify(p, false);
         previous = Some(result);
     }
