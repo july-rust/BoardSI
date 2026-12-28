@@ -1,5 +1,6 @@
-//! Single-frequency, lossless two-port conversion for a qualified G solution.
+//! Lossless two-port conversion for a qualified G solution.
 use crate::{lossless::Solution, SolverInputHandoff};
+use boardsi_model::{FrequencyGridPoint, FrequencyRange};
 use boardsi_model::{PortConfigurationType, PortDirection, PortEndpoint, PortSignalRole, Rational};
 use boardsi_numerics::{LineResult, Rlgc, UniformLine};
 
@@ -9,6 +10,8 @@ pub enum Error {
     InvalidPorts,
     InvalidReference,
     InvalidLine,
+    InvalidFrequency(usize),
+    Cancelled,
     Numerical(boardsi_numerics::Error),
 }
 
@@ -35,6 +38,18 @@ pub fn at(
     solution: &Solution,
     frequency_hz: f64,
 ) -> Result<Point, Error> {
+    let (line, _) = prepare(input, solution)?;
+    Ok(Point {
+        snapshot_digest: solution.snapshot_digest(),
+        reference_ohm: line.reference_ohm,
+        result: line.at(frequency_hz).map_err(Error::Numerical)?,
+    })
+}
+
+fn prepare(
+    input: &SolverInputHandoff,
+    solution: &Solution,
+) -> Result<(UniformLine, FrequencyRange), Error> {
     let (section, p) = solution.for_input(input).ok_or(Error::StaleInput)?;
     let config = input.port_configuration().ok_or(Error::InvalidPorts)?;
     let [near, far] = config.ports.as_slice() else {
@@ -69,16 +84,121 @@ pub fn at(
             c_f_per_m: p.c_f_per_m,
         },
     };
-    Ok(Point {
+    // G_002 requires the same material above and below a stripline.
+    Ok((line, section.lower.band))
+}
+
+#[derive(Debug)]
+pub struct Sweep {
+    pub snapshot_digest: [u8; 32],
+    pub grid_digest: [u8; 32],
+    pub reference_ohm: f64,
+    pub points: Vec<LineResult>,
+}
+
+/// Evaluate the frozen F_045 grid with one G solution. No partial publication.
+pub fn sweep(
+    input: &SolverInputHandoff,
+    solution: &Solution,
+    cancelled: impl FnMut() -> bool,
+) -> Result<Sweep, Error> {
+    let (line, band) = prepare(input, solution)?;
+    let capture = input.frequency_grid_snapshot();
+    let grid = capture.grid();
+    let solve = |hz| line.at(hz);
+    let points = evaluate(grid.points(), grid.includes_dc(), band, cancelled, solve)?;
+    Ok(Sweep {
         snapshot_digest: solution.snapshot_digest(),
-        reference_ohm,
-        result: line.at(frequency_hz).map_err(Error::Numerical)?,
+        grid_digest: capture.digest(),
+        reference_ohm: line.reference_ohm,
+        points,
     })
+}
+
+fn evaluate(
+    samples: &[FrequencyGridPoint],
+    includes_dc: bool,
+    band: FrequencyRange,
+    mut cancelled: impl FnMut() -> bool,
+    mut solve: impl FnMut(f64) -> Result<LineResult, boardsi_numerics::Error>,
+) -> Result<Vec<LineResult>, Error> {
+    let mut results = Vec::with_capacity(samples.len());
+    let mut previous = -1.0;
+    for (index, sample) in samples.iter().enumerate() {
+        if cancelled() {
+            return Err(Error::Cancelled);
+        }
+        let hz = sample
+            .to_f64_hz()
+            .map_err(|_| Error::InvalidFrequency(index))?;
+        if !hz.is_finite()
+            || hz <= previous
+            || (hz == 0.0) != (index == 0 && includes_dc)
+            || !(band.min_hz..=band.max_hz).contains(&hz)
+        {
+            return Err(Error::InvalidFrequency(index));
+        }
+        results.push(solve(hz).map_err(Error::Numerical)?);
+        previous = hz;
+    }
+    if cancelled() {
+        return Err(Error::Cancelled);
+    }
+    Ok(results)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn h003_atomic_failure_and_invalid_grid() {
+        use FrequencyGridPoint::ExactHz;
+        let band = FrequencyRange {
+            min_hz: 0.0,
+            max_hz: 3.0,
+        };
+        let line = UniformLine {
+            length_m: 0.01,
+            reference_ohm: 50.0,
+            rlgc: Rlgc {
+                r_ohm_per_m: 0.0,
+                l_h_per_m: 250e-9,
+                g_s_per_m: 0.0,
+                c_f_per_m: 100e-12,
+            },
+        };
+        let samples = [1, 2, 3].map(|f| ExactHz(Rational::integer(f)));
+        let failure = boardsi_numerics::Error::NumericalInstability("middle");
+        let mut calls = 0;
+        let result = evaluate(
+            &samples,
+            false,
+            band,
+            || false,
+            |hz| {
+                calls += 1;
+                if hz == 2.0 {
+                    return Err(failure);
+                }
+                line.at(hz)
+            },
+        );
+        assert_eq!(result.unwrap_err(), Error::Numerical(failure));
+        assert_eq!(calls, 2);
+
+        let n = 1_i128 << 60;
+        for second in [
+            Rational::new(n + 1, n).unwrap(),
+            Rational::new(1, 2).unwrap(),
+            Rational::integer(4),
+            Rational::integer(0),
+        ] {
+            let pair = [samples[0], ExactHz(second)];
+            let result = evaluate(&pair, false, band, || false, |hz| line.at(hz));
+            assert_eq!(result.unwrap_err(), Error::InvalidFrequency(1));
+        }
+    }
 
     #[test]
     fn h002_exact_common_reference() {
