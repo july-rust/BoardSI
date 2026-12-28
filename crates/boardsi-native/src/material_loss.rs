@@ -120,7 +120,10 @@ fn conductor<'a>(
         .iter()
         .find(|l| &l.meta.id == id)
         .ok_or(Error::MissingMaterial)?;
-    let m = material(input, layer.material.as_ref().ok_or(Error::MissingMaterial)?)?;
+    let m = material(
+        input,
+        layer.material.as_ref().ok_or(Error::MissingMaterial)?,
+    )?;
     let thickness_m = layer
         .thickness_m
         .value()
@@ -206,6 +209,8 @@ mod tests {
 
     #[test]
     fn i002_series_reference() {
+        let missing = property(&Property::Missing, 23.0);
+        assert_eq!(missing, Err(Error::MissingMaterial));
         let r = resistance(1.0 / 5e7, 100e-6, 20e-6).unwrap();
         assert!((r - 10.0).abs() < 1e-14);
         let s = series((r + r) * 0.1, 50.0).unwrap();
