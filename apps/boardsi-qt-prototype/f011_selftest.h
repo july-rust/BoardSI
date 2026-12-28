@@ -2156,7 +2156,9 @@ static bool runF051SnapshotQualification(const QString &nativeBinary,const QTemp
         structure->setCurrentIndex(test.index);
         auto *runSweep=panel->findChild<QPushButton *>("h006Run");
         auto *gridTable=panel->findChild<QTableWidget *>("h006Table");
-        const auto cleared=[&]{return gridTable->isHidden() && !gridTable->rowCount() &&
+        auto *exportButton=panel->findChild<QPushButton *>("h007Export");
+        if(!exportButton)return false;
+        const auto cleared=[&]{return !exportButton->isEnabled() && gridTable->isHidden() && !gridTable->rowCount() &&
                                       panel->sweepReceiptForTest().isEmpty();};
         if(!runSweep || !gridTable || !cleared() || !select("frequency-sweep") ||
            !runSweep->isEnabled())return false;
@@ -2212,8 +2214,27 @@ static bool runF051SnapshotQualification(const QString &nativeBinary,const QTemp
             R"({"frequency_hz":1,"s":[[[0,0],[0,1]],[[-1,0],[0,-1]]]})").object();
         if(h006::formatPoint(asymmetric)!=QStringList{"1","0","undefined","1","90.000000",
                                                         "1","180.000000","1","-90.000000"})return false;
+        QTemporaryDir exportDir;
+        const auto outputPath=exportDir.filePath("coupon.s2p");
+        double worstError=0;
+        if(!exportDir.isValid() || !exportButton->isEnabled() ||
+           panel->exportForTest(outputPath,request+"0") || QFileInfo::exists(outputPath) ||
+           panel->exportForTest(exportDir.filePath("wrong.bsi"),request) ||
+           !panel->exportForTest(outputPath,request) ||
+           !h007::verifyFile(outputPath,data,worstError))return false;
+        const auto exportedDigest=digestOf(outputPath);
+        if(exportedDigest.isEmpty() || h007::save(outputPath,"replacement",
+           [](QSaveFile &out,const QByteArray &bytes){return out.write(bytes.left(3));}) ||
+           digestOf(outputPath)!=exportedDigest)return false;
+        const QJsonObject fixture{{"reference_ohm",72.125},{"points",QJsonArray{asymmetric}}};
+        double fixtureError=0;
+        if(!h007::save(outputPath,h007::encode(fixture),
+            [](QSaveFile &out,const QByteArray &bytes){return out.write(bytes);}) ||
+           !h007::verifyFile(outputPath,fixture,fixtureError) || fixtureError!=0)return false;
         structure->setCurrentIndex(test.index==0?1:0);
-        if(!cleared())return false;
+        if(!cleared() || panel->exportForTest(outputPath,request) ||
+           !h007::verifyFile(outputPath,fixture,fixtureError) || digestOf(path)!=before)return false;
+        qInfo()<<"H007 PASS"<<test.name<<"31 points, max complex error"<<worstError;
         if(test.index==1) {
             if(!select("frequency-sweep"))return false;
             runSweep->click();

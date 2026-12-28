@@ -51,7 +51,7 @@
 #include "f058_connectivity_qt.h"
 #include "f061_physical_port_qt.h"
 #include "f065_readiness_qt.h"
-#include "h006_display_qt.h"
+#include "h007_touchstone_qt.h"
 #include <QRegularExpression>
 #include <QTimer>
 #include <QVBoxLayout>
@@ -475,7 +475,20 @@ class F0031NativePanel final : public QWidget {
     QTableWidget *sweepTable_=nullptr;
     QString sweepRequest_;
     QJsonObject sweepCapture_,sweepReceipt_;
+    QPushButton *exportButton_=nullptr;
+    bool exportSweep(const QString &path,const QString &request) const {
+        if(running_ || snapshotCapturing_ || snapshotStale_ || !snapshotAccepted_ ||
+           !snapshotSourceCurrent() || !inspectToggle_->isChecked() ||
+           inspector_->frequencySelectionToken()!=snapshotSelectionToken_ ||
+           structure_->currentData().toString()!=requestedStructure_ ||
+           request!=sweepRequest_ ||
+           h006::validate(sweepReceipt_,sweepCapture_,request,snapshotPort_,snapshotProfile_,
+                          readOnly_,requestedStructure_).isEmpty())return false;
+        return h007::save(path,h007::encode(sweepReceipt_.value("s_parameters").toObject()),
+                          [](QSaveFile &out,const QByteArray &bytes){return out.write(bytes);});
+    }
     void clearPreflight() {
+        if(exportButton_)exportButton_->setEnabled(false);
         sweepRequest_.clear();
         sweepCapture_=sweepReceipt_=QJsonObject{};
         if(sweepTable_) {sweepTable_->hide();sweepTable_->setRowCount(0);}
@@ -1201,6 +1214,7 @@ class F0031NativePanel final : public QWidget {
                     sweepTable_->setItem(i,j,item);
                 }
             sweepTable_->show();
+            exportButton_->setEnabled(true);
             refreshSnapshotContext();return;
         }
         if(operation_=="execute-solver") {
@@ -1845,6 +1859,21 @@ public:
         sweepButton_->setObjectName("h006Run");
         sweepButton_->setEnabled(false);
         analysisBar->addWidget(sweepButton_);
+        exportButton_=new QPushButton("Export .s2p",this);
+        exportButton_->setObjectName("h007Export");
+        exportButton_->setEnabled(false);
+        analysisBar->addWidget(exportButton_);
+        connect(exportButton_,&QPushButton::clicked,this,[this] {
+            const auto request=sweepRequest_;
+            QFileDialog dialog(this,"Export Touchstone",QString(),"Touchstone (*.s2p)");
+            dialog.setAcceptMode(QFileDialog::AcceptSave);
+            dialog.setDefaultSuffix("s2p");
+            if(dialog.exec()!=QDialog::Accepted)return;
+            const auto path=dialog.selectedFiles().value(0);
+            if(!exportSweep(path,request))
+                QMessageBox::warning(this,"Export failed",
+                    "Check the current sweep and choose a writable .s2p file.");
+        });
         layout->addLayout(analysisBar);
         sweepTable_=h006::makeTable(this);
         layout->addWidget(sweepTable_);
@@ -1947,6 +1976,9 @@ public:
         return {{"max_drain_ms",maxOpenDrainMs_},{"max_render_slice_ms",maxRenderSliceMs_},
                 {"max_publish_ms",maxPublishMs_},{"max_paint_ms",artworkView_->maxPaintMs()},
                 {"max_retire_ms",maxRetireMs_},{"paint_count",artworkView_->paintCount()}};
+    }
+    bool exportForTest(const QString &path,const QString &request) const {
+        return exportSweep(path,request);
     }
     QJsonObject sweepReceiptForTest() const {return sweepReceipt_;}
     QJsonObject analysisReceiptForTest() const {return analysisReceipt_;}
