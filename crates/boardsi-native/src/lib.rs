@@ -12,6 +12,7 @@ mod physical_port;
 mod port_evidence;
 mod read;
 mod recovery;
+pub mod s_parameters;
 mod reference_evidence;
 mod shared;
 mod signal_evidence;

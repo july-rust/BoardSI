@@ -72,6 +72,7 @@ dependencies = [
  "boardsi-import",
  "boardsi-m2-lossless-fem",
  "boardsi-model",
+ "boardsi-numerics",
  "rusqlite",
  "sha2",
 ]
