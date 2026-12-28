@@ -37,6 +37,24 @@ pub(super) fn run(args: &[OsString]) -> Result<Value, String> {
         _ => return Err(fail("BSI_G006_STRUCTURE")),
     };
     let (verified, mut receipt) = f050_snapshot::capture(&args[..6])?;
+    let request = if args.len() == 9 {
+        let expected = arg_text(args, 7)?;
+        if expected != verified.snapshot().digest_hex() {
+            return Err(fail("BSI_H005_STALE"));
+        }
+        // Even the shortest JSON point exceeds 50 bytes. Bound allocation before FEM.
+        let grid = verified.snapshot().frequency_grid_snapshot().grid();
+        if grid.total_point_count() > 1180 {
+            return Err(fail("BSI_H005_OUTPUT_LIMIT"));
+        }
+        let id = arg_text(args, 8)?;
+        if id.is_empty() || id.len() > 64 || !id.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return Err(fail("BSI_H005_REQUEST"));
+        }
+        Some(id)
+    } else {
+        None
+    };
     let input =
         SolverInputHandoff::from_verified(verified).map_err(|_| fail("BSI_G006_HANDOFF"))?;
     let solution = match bottom {
@@ -66,6 +84,25 @@ pub(super) fn run(args: &[OsString]) -> Result<Value, String> {
         "lext_h_per_m":p.lext_h_per_m, "epsilon_effective":p.epsilon_effective,
         "z0_ohm":p.z0_ohm, "delay_s_per_m":p.delay_s_per_m, "delay_s":p.delay_s
     });
+    if let Some(id) = request {
+        let sweep = boardsi_native::s_parameters::sweep(&input, &solution, || false)
+            .map_err(|error| format!("BSI_H005_SWEEP: {error:?}"))?;
+        let mut points = Vec::with_capacity(sweep.points.len());
+        for point in sweep.points {
+            let s = point.s.map(|row| row.map(|z| [z.re, z.im]));
+            points.push(json!({"frequency_hz":point.frequency_hz, "s":s}));
+        }
+        receipt["action"] = json!("execute-s-parameters");
+        receipt["request_id"] = json!(id);
+        receipt["s_parameters"] = json!({
+            "schema":"BSI_LOSSLESS_TWO_PORT_V1",
+            "reference_ohm":sweep.reference_ohm, "points":points
+        });
+        if receipt.to_string().len() >= 59_000 {
+            return Err(fail("BSI_H005_OUTPUT_LIMIT"));
+        }
+        return Ok(receipt);
+    }
     if receipt.to_string().len() >= 59_000 {
         return Err(fail("BSI_G006_OUTPUT_LIMIT"));
     }

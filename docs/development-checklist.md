@@ -169,6 +169,7 @@
 | **H_002** | Transmission Line S-Parameter Integration | **2026-12-28 KST · 단일점 구현** · 저장 쿠폰 4종, 공통 Zref와 입력 일치 검사. Sweep은 H_003 대상 | [통합 및 시험](validation/h002-transmission-line.md) |
 | **H_003** | Frequency Sweep Integration | **2026-12-28 KST · Native 스윕 구현** · 선형·로그 DC 포함/제외, 단일점 대조 및 취소·오류 시 전체 폐기 | [통합 및 시험](validation/h003-frequency-sweep.md) |
 | **H_004** | S-Parameter Accuracy Verification | **2026-12-28 KST · 독립 ABCD 대조** · 125점 500개 복소 성분, 상호성·수동성·무손실 및 해석 벡터 | [정확도 시험](validation/h004-accuracy.md) |
+| **H_005** | Worker S-Parameter Execution | **2026-12-28 KST · Native Worker** · 저장 쿠폰 4종 직접 대조, 스냅샷·요청 식별과 오류·취소 시험 | [실행 계약과 시험](validation/h005-worker.md) |
 
 <a id="blocked"></a>
 ## 4. 진행 차단·후속 의무

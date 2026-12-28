@@ -62,7 +62,7 @@ fn g004_saved_microstrip_vs_independent_fvm() {
         assert!((p.epsilon_effective - p.c_f_per_m / p.c0_f_per_m).abs() <= 1e-10);
         super::g006::compare(&worker, p);
         super::h002::verify(&input, &result);
-        super::h003::verify(&input, &result);
+        super::h003::verify(&input, &result, &worker["s_parameters"]);
         super::g005::verify(p, bottom);
         previous = Some(result);
     }

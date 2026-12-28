@@ -1133,6 +1133,7 @@ fn run() -> Result<Value, String> {
         "preflight-connectivity" if args.len() == 6 => f057_connectivity::run(&args),
         "preflight-physical-port" if args.len() == 6 => f060_physical_port::run(&args),
         "execute-solver" if args.len() == 7 => g006_solver::run(&args),
+        "execute-s-parameters" if args.len() == 9 => g006_solver::run(&args),
         "assess-solver-readiness" if args.len() == 6 => f064_readiness::run(&args),
         "preflight-solver-input" if args.len() == 6 => f054_preflight::run(&args),
         "save-material" if args.len() == 9 => f036_material::run(&args),
