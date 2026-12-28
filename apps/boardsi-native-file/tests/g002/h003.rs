@@ -37,6 +37,30 @@ pub(super) fn verify(input: &SolverInputHandoff, solution: &Solution) {
         assert_eq!(point.frequency_hz, hz);
         assert_eq!(point.s, at(input, solution, hz).unwrap().result.s);
     }
+    // H_004 uses the same solved section and exact sweep, without a second FEM run.
+    let (section, p) = solution.for_input(input).unwrap();
+    let name = match (profile.mode == FrequencySweepMode::Logarithmic, extra) {
+        (true, true) => "PH07-bottom",
+        (true, false) => "PH07-top",
+        (false, _) if profile.include_dc => "PH05",
+        _ => "PH06A",
+    };
+    let line = [
+        p.lext_h_per_m,
+        p.c_f_per_m,
+        section.length_m,
+        result.reference_ohm,
+    ];
+    let mut samples = Vec::new();
+    for point in &points {
+        let mut matrix = Vec::new();
+        for z in point.s.iter().flatten() {
+            assert!(z.is_finite());
+            matrix.push([z.re, z.im]);
+        }
+        samples.push((point.frequency_hz, matrix));
+    }
+    check_accuracy(serde_json::json!([name, line, samples]));
     for stop in [1, 16, points.len() + 1] {
         let mut polls = 0;
         let aborted = sweep(input, solution, || {
@@ -52,4 +76,17 @@ pub(super) fn verify(input: &SolverInputHandoff, solution: &Solution) {
         grid.includes_dc(),
         points.len()
     );
+}
+
+fn check_accuracy(data: serde_json::Value) {
+    use std::process::{Command, Stdio};
+
+    let python = if cfg!(windows) { "python" } else { "python3" };
+    let mut child = Command::new(python)
+        .args(["-I", "-c", include_str!("h004.py")])
+        .stdin(Stdio::piped())
+        .spawn()
+        .expect("H004 requires Python 3");
+    serde_json::to_writer(child.stdin.take().unwrap(), &data).unwrap();
+    assert!(child.wait().unwrap().success());
 }
