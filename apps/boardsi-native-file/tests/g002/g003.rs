@@ -23,7 +23,8 @@ fn g003_saved_stripline_vs_independent_fvm() {
         ),
     ] {
         let path = dir.0.join(format!("{gap}.bsi"));
-        let b = coupon(gap, false);
+        let mut b = coupon(gap, false);
+        super::h003::configure(&mut b, false, gap == 375);
         save(&path, &b).unwrap();
         let bytes = std::fs::read(&path).unwrap();
         let input = capture(&path);
@@ -60,6 +61,7 @@ fn g003_saved_stripline_vs_independent_fvm() {
         }
         super::g006::compare(&worker, p);
         super::h002::verify(&input, &result);
+        super::h003::verify(&input, &result);
         super::g005::verify(p, false);
         previous = Some(result);
     }
