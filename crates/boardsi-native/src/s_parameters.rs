@@ -31,6 +31,26 @@ fn reference(near: Rational, far: Rational) -> Result<f64, Error> {
     near.to_f64().map_err(|_| Error::InvalidReference)
 }
 
+pub(crate) fn port_reference(input: &SolverInputHandoff) -> Result<f64, Error> {
+    let config = input.port_configuration().ok_or(Error::InvalidPorts)?;
+    let [near, far] = config.ports.as_slice() else {
+        return Err(Error::InvalidPorts);
+    };
+    if config.kind != PortConfigurationType::SingleEnded
+        || near.number != 1
+        || far.number != 2
+        || near.endpoint != PortEndpoint::Near
+        || far.endpoint != PortEndpoint::Far
+        || near.direction != PortDirection::Source
+        || far.direction != PortDirection::Load
+        || near.signal_role != PortSignalRole::Single
+        || far.signal_role != PortSignalRole::Single
+    {
+        return Err(Error::InvalidPorts);
+    }
+    reference(near.zref_ohms, far.zref_ohms)
+}
+
 /// Evaluate an explicit frequency in Hz, including the lossless DC limit.
 /// The caller supplies the current capture and can reuse one FEM solution.
 pub fn at(
@@ -51,23 +71,7 @@ fn prepare(
     solution: &Solution,
 ) -> Result<(UniformLine, FrequencyRange), Error> {
     let (section, p) = solution.for_input(input).ok_or(Error::StaleInput)?;
-    let config = input.port_configuration().ok_or(Error::InvalidPorts)?;
-    let [near, far] = config.ports.as_slice() else {
-        return Err(Error::InvalidPorts);
-    };
-    if config.kind != PortConfigurationType::SingleEnded
-        || near.number != 1
-        || far.number != 2
-        || near.endpoint != PortEndpoint::Near
-        || far.endpoint != PortEndpoint::Far
-        || near.direction != PortDirection::Source
-        || far.direction != PortDirection::Load
-        || near.signal_role != PortSignalRole::Single
-        || far.signal_role != PortSignalRole::Single
-    {
-        return Err(Error::InvalidPorts);
-    }
-    let reference_ohm = reference(near.zref_ohms, far.zref_ohms)?;
+    let reference_ohm = port_reference(input)?;
     let length_m = section.length_m;
     for value in [length_m, p.lext_h_per_m, p.c_f_per_m] {
         if !value.is_finite() || value <= 0.0 {
