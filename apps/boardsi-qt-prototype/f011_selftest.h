@@ -2153,6 +2153,80 @@ static bool runF051SnapshotQualification(const QString &nativeBinary,const QTemp
         }
         if(digestOf(path)!=before)return false;
         qInfo()<<"G007 PASS"<<test.name<<shown;
+        structure->setCurrentIndex(test.index);
+        auto *runSweep=panel->findChild<QPushButton *>("h006Run");
+        auto *gridTable=panel->findChild<QTableWidget *>("h006Table");
+        const auto cleared=[&]{return gridTable->isHidden() && !gridTable->rowCount() &&
+                                      panel->sweepReceiptForTest().isEmpty();};
+        if(!runSweep || !gridTable || !cleared() || !select("frequency-sweep") ||
+           !runSweep->isEnabled())return false;
+        runSweep->click();
+        if(!panel->busy() || runSweep->isEnabled() || !finished() ||
+           panel->status()!="COMPLETED / S-parameters" || gridTable->isHidden() ||
+           !label->text().contains("Zref = 50 Ω") || digestOf(path)!=before) {
+            qCritical()<<"H006 failed"<<test.name<<panel->status()<<label->text();return false;
+        }
+        const auto response=panel->sweepReceiptForTest();
+        const auto data=response.value("s_parameters").toObject();
+        const auto points=data.value("points").toArray();
+        const auto request=response.value("request_id").toString();
+        const auto valid=[&](QJsonObject candidate,QString token) {
+            return !h006::validate(candidate,saved,token,row,sweep,panel->isReadOnly(),
+                                    structure->currentData().toString()).isEmpty();
+        };
+        if(!valid(response,request) || valid(response,request+"0") || points.size()!=31 ||
+           gridTable->rowCount()!=31 || gridTable->columnCount()!=9)return false;
+        auto corrupt=response;
+        corrupt.insert("frequency_grid_snapshot_sha256",QString(64,'x'));
+        if(valid(corrupt,request))return false;
+        auto truncated=data;
+        auto missing=points;
+        missing.removeLast();
+        truncated.insert("points",missing);
+        corrupt=response;
+        corrupt.insert("s_parameters",truncated);
+        if(valid(corrupt,request))return false;
+        for(int i=0;i<31;++i) {
+            const auto point=points.at(i).toObject();
+            const auto matrix=point.value("s").toArray();
+            if(gridTable->item(i,0)->text().toDouble()!=point.value("frequency_hz").toDouble())return false;
+            for(int j=0;j<4;++j) {
+                const auto z=matrix.at(j/2).toArray().at(j%2).toArray();
+                const double x=z.at(0).toDouble(),y=z.at(1).toDouble();
+                const double amplitude=std::sqrt(x*x+y*y);
+                const auto phase=gridTable->item(i,2*j+2)->text();
+                bool ok=false;
+                const double displayed=gridTable->item(i,2*j+1)->text().toDouble(&ok);
+                if(!ok)return false;
+                if(amplitude==0) {
+                    if(displayed!=0 || phase!="undefined")return false;
+                } else {
+                    const double unit=std::pow(10.0,std::floor(std::log10(amplitude))-9);
+                    const double degrees=phase.toDouble(&ok);
+                    if(!ok || std::abs(displayed-amplitude)>0.5*unit+3e-16 ||
+                       std::abs(degrees-std::atan2(y,x)*180/std::acos(-1.0))>0.500001e-6)return false;
+                }
+            }
+        }
+        const auto asymmetric=QJsonDocument::fromJson(
+            R"({"frequency_hz":1,"s":[[[0,0],[0,1]],[[-1,0],[0,-1]]]})").object();
+        if(h006::formatPoint(asymmetric)!=QStringList{"1","0","undefined","1","90.000000",
+                                                        "1","180.000000","1","-90.000000"})return false;
+        structure->setCurrentIndex(test.index==0?1:0);
+        if(!cleared())return false;
+        if(test.index==1) {
+            if(!select("frequency-sweep"))return false;
+            runSweep->click();
+            if(!finished() || !panel->status().startsWith("FAILED") || !cleared())return false;
+            structure->setCurrentIndex(test.index);
+            if(!select("frequency-sweep"))return false;
+            runSweep->click();
+            if(!until([&]{return panel->status()=="RUNNING / Native execute-s-parameters";}))return false;
+            panel->cancel();
+            if(!finished() || !label->text().startsWith("Cancelled") || !cleared())return false;
+        }
+        if(before!=digestOf(path))return false;
+        qInfo()<<"H006 PASS"<<test.name<<"31 frequencies, 124 magnitude/phase pairs";
         panel->forget();
     }
     evidence.insert("g007_analysis",analysis);
