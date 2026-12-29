@@ -1,4 +1,4 @@
-//! I_002/I_003. Approximate uniform-current loss for a saved, isolated coupon.
+//! I_002–I_004. Approximate uniform-current loss for a saved, isolated coupon.
 use crate::cross_section::Extraction;
 use crate::{s_parameters, SolverInputHandoff};
 use boardsi_model::{Material, ObjectId, Property};
@@ -15,6 +15,7 @@ pub enum Error {
     InvalidFrequency(usize),
     MixedDielectric,
     MissingEvidence,
+    Numerical(usize, boardsi_numerics::Error),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -207,6 +208,7 @@ fn resolve<'a>(
 }
 
 pub mod rlgc;
+pub mod scattering;
 
 /// Evaluate only the explicit DC limit. Never fall back to lossless through.
 pub fn dc<'a>(
