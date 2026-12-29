@@ -186,7 +186,7 @@
 | **I_005** | Worker Lossy Analysis Integration | **COMPLETE · 2026-12-29 KST** · Native 대조, 요청과 손실 근거 식별, 취소·만료·응답 크기 제한 | [Worker 계약과 시험](validation/i005-worker.md) |
 | **I_006** | Qt Lossy Analysis & Result Display | **COMPLETE · 2026-12-29 KST** · 네 구조의 RLGC와 S 크기·위상, 무효화 검사 | [표시 검증](validation/i006-qt-lossy.md) |
 | **I_007** | Lossy Touchstone Export & End-to-End Verification | **COMPLETE · 2026-12-29 KST** · 복소수 재독출, 원본과 기존 파일 보존 | [파일 검증](validation/i007-lossy-touchstone.md) |
-| **I_008** | Final Acceptance & I Stage Closure | **OPEN** · Windows 검증 기록, macOS ARM64 및 최종 병합 검증 대기 | [인수 기록](validation/i008-final-acceptance.md) |
+| **I_008** | Final Acceptance & I Stage Closure | **COMPLETE · 2026-12-30 KST** · Windows x64·ARM64 및 macOS ARM64에서 합성 손실선 수치·Worker·Qt·파일 검증 통과, I 단계 종료 | [인수 기록](validation/i008-final-acceptance.md) |
 
 <a id="blocked"></a>
 ## 4. 진행 차단·후속 의무
