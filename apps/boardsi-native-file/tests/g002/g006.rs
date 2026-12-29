@@ -7,7 +7,7 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::{fs, path::Path, process::Command};
 
-fn request(
+pub(super) fn request(
     action: &str,
     path: &Path,
     input: &SolverInputHandoff,
