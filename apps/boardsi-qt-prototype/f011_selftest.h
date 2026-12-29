@@ -2317,10 +2317,10 @@ static bool runF051SnapshotQualification(const QString &nativeBinary,const QTemp
            !panel->exportForTest(lossPath,lossId) || !h007::verifyFile(lossPath,loss,lossError) ||
            digestOf(path)!=before)return false;
         const auto lossDigest=digestOf(lossPath);
-        auto truncated=loss;
-        truncated.insert("points",QJsonArray{samples.at(0)});
+        auto truncatedLoss=loss;
+        truncatedLoss.insert("points",QJsonArray{samples.at(0)});
         auto incomplete=lossResult;
-        incomplete.insert("lossy",truncated);
+        incomplete.insert("lossy",truncatedLoss);
         if(accepted(incomplete,lossId) || lossDigest.isEmpty())return false;
         structure->setCurrentIndex(dual?1:0);
         if(!cleared() || panel->exportForTest(outputPath,lossId))return false;
