@@ -1,7 +1,7 @@
 use super::*;
 use boardsi_native::material_loss::{
     rlgc::{sweep, Mode},
-    Error, Evidence, Leakage,
+    scattering, Error, Evidence, Leakage,
 };
 
 #[test]
@@ -50,6 +50,29 @@ fn i003_saved_rlgc() {
             assert_eq!(v.c_f_per_m, p.c_f_per_m);
             assert_eq!(v.g_s_per_m, 0.0);
         }
+        let mode = if dual {
+            Mode::ConductorAndDielectric
+        } else {
+            Mode::ConductorOnly
+        };
+        let response = scattering::sweep(&input, &solution, request(), mode).unwrap();
+        assert_eq!(response.parameters.grid_digest, grid.digest());
+        assert_eq!(response.results.len(), metal.points.len());
+        for (sample, result) in metal.points.iter().zip(&response.results) {
+            assert_eq!(result.frequency_hz, sample.frequency_hz);
+            assert!(result.passivity_residual <= 1e-6);
+            assert!(result.reciprocity_residual <= 1e-6);
+            let s = result.s;
+            assert!(s[0][0].abs().powi(2) + s[1][0].abs().powi(2) < 1.0);
+            if sample.frequency_hz == 0.0 {
+                let rs = sample.rlgc.r_ohm_per_m * metal.length_m;
+                let expected = rs / (rs + 2.0 * metal.reference_ohm);
+                assert!((s[0][0].re - expected).abs() < 1e-14);
+                assert!(result.zc_ohm.is_none());
+            } else {
+                assert!(result.gamma_per_m.unwrap().re > 0.0);
+            }
+        }
         let mut stale = request();
         stale.snapshot_digest[0] ^= 1;
         assert_eq!(
@@ -76,7 +99,7 @@ fn i003_saved_rlgc() {
         let mut unknown = request();
         unknown.leakage = Leakage::Unknown;
         assert_eq!(
-            run(unknown, Mode::ConductorOnly).unwrap_err(),
+            scattering::sweep(&input, &solution, unknown, mode).unwrap_err(),
             Error::UnsupportedDc
         );
     }
