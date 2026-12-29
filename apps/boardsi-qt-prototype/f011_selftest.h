@@ -2188,28 +2188,33 @@ static bool runF051SnapshotQualification(const QString &nativeBinary,const QTemp
         corrupt=response;
         corrupt.insert("s_parameters",truncated);
         if(valid(corrupt,request))return false;
-        for(int i=0;i<31;++i) {
-            const auto point=points.at(i).toObject();
-            const auto matrix=point.value("s").toArray();
-            if(gridTable->item(i,0)->text().toDouble()!=point.value("frequency_hz").toDouble())return false;
-            for(int j=0;j<4;++j) {
-                const auto z=matrix.at(j/2).toArray().at(j%2).toArray();
-                const double x=z.at(0).toDouble(),y=z.at(1).toDouble();
-                const double amplitude=std::sqrt(x*x+y*y);
-                const auto phase=gridTable->item(i,2*j+2)->text();
-                bool ok=false;
-                const double displayed=gridTable->item(i,2*j+1)->text().toDouble(&ok);
-                if(!ok)return false;
-                if(amplitude==0) {
-                    if(displayed!=0 || phase!="undefined")return false;
-                } else {
-                    const double unit=std::pow(10.0,std::floor(std::log10(amplitude))-9);
-                    const double degrees=phase.toDouble(&ok);
-                    if(!ok || std::abs(displayed-amplitude)>0.5*unit+3e-16 ||
-                       std::abs(degrees-std::atan2(y,x)*180/std::acos(-1.0))>0.500001e-6)return false;
+        const auto checkDisplay=[&](const QJsonArray &values) {
+            if(values.size()!=31)return false;
+            for(int i=0;i<31;++i) {
+                const auto point=values.at(i).toObject();
+                const auto matrix=point.value("s").toArray();
+                if(gridTable->item(i,0)->text().toDouble()!=point.value("frequency_hz").toDouble())return false;
+                for(int j=0;j<4;++j) {
+                    const auto z=matrix.at(j/2).toArray().at(j%2).toArray();
+                    const double x=z.at(0).toDouble(),y=z.at(1).toDouble();
+                    const double amplitude=std::sqrt(x*x+y*y);
+                    const auto phase=gridTable->item(i,2*j+2)->text();
+                    bool ok=false;
+                    const double displayed=gridTable->item(i,2*j+1)->text().toDouble(&ok);
+                    if(!ok)return false;
+                    if(amplitude==0) {
+                        if(displayed!=0 || phase!="undefined")return false;
+                    } else {
+                        const double unit=std::pow(10.0,std::floor(std::log10(amplitude))-9);
+                        const double degrees=phase.toDouble(&ok);
+                        if(!ok || std::abs(displayed-amplitude)>0.5*unit+3e-16 ||
+                           std::abs(degrees-std::atan2(y,x)*180/std::acos(-1.0))>0.500001e-6)return false;
+                    }
                 }
             }
-        }
+            return true;
+        };
+        if(!checkDisplay(points))return false;
         const auto asymmetric=QJsonDocument::fromJson(
             R"({"frequency_hz":1,"s":[[[0,0],[0,1]],[[-1,0],[0,-1]]]})").object();
         if(h006::formatPoint(asymmetric)!=QStringList{"1","0","undefined","1","90.000000",
@@ -2248,6 +2253,70 @@ static bool runF051SnapshotQualification(const QString &nativeBinary,const QTemp
         }
         if(before!=digestOf(path))return false;
         qInfo()<<"H006 PASS"<<test.name<<"31 frequencies, 124 magnitude/phase pairs";
+        auto *lossy=panel->findChild<QPushButton *>("i006Run");
+        const bool dual=test.index==0;
+        const auto launchLoss=[&](QString temperature) {
+            structure->setCurrentIndex(test.index);
+            if(!lossy || !select("frequency-sweep") || !lossy->isEnabled())return false;
+            QTimer::singleShot(0,panel,[panel,temperature,dual]{
+                auto *dialog=panel->findChild<QDialog *>("i006Dialog");
+                if(!dialog)return;
+                const auto edits=dialog->findChildren<QLineEdit *>();
+                const auto modes=dialog->findChildren<QComboBox *>();
+                if(edits.size()!=(dual?4:3) || modes.size()!=2) {dialog->reject();return;}
+                edits.at(0)->setText("I006 synthetic coupon");
+                edits.at(1)->setText(temperature);
+                edits.at(2)->setText("0.0002");
+                if(dual)edits.at(3)->setText("0.0004");
+                modes.at(0)->setCurrentIndex(dual?1:0);
+                modes.at(1)->setCurrentText("none");
+                for(auto *box:dialog->findChildren<QCheckBox *>())box->setChecked(true);
+                dialog->accept();
+            });
+            lossy->click();
+            return panel->busy() && cleared() && !lossy->isEnabled();
+        };
+        if(!launchLoss("23") || !finished() || panel->status()!="COMPLETED / Lossy analysis" ||
+           !label->text().contains("No skin effect") || gridTable->isHidden() ||
+           gridTable->columnCount()!=13 || gridTable->rowCount()!=31 || exportButton->isEnabled()) {
+            qCritical()<<"I006 failed"<<test.name<<panel->status()<<label->text();return false;
+        }
+        const auto lossResult=panel->sweepReceiptForTest();
+        const auto loss=lossResult.value("lossy").toObject();
+        const auto samples=loss.value("points").toArray();
+        const auto lossId=lossResult.value("request_id").toString();
+        const i006::Request expected{dual?"combined":"conductor",loss.value("evidence").toObject()};
+        const auto accepted=[&](QJsonObject candidate,const QString &id) {
+            return !i006::validate(candidate,saved,id,row,sweep,panel->isReadOnly(),
+                                    structure->currentData().toString(),expected).isEmpty();
+        };
+        if(!accepted(lossResult,lossId) || accepted(lossResult,request) || panel->exportForTest(outputPath,lossId) ||
+           !checkDisplay(samples) || samples.size()!=31)return false;
+        for(auto key:{"model","evidence","points","band_hz","reference_ohm"}) {
+            auto broken=loss;
+            broken.remove(key);
+            auto candidate=lossResult;
+            candidate.insert("lossy",broken);
+            if(accepted(candidate,lossId))return false;
+        }
+        for(int i=0;i<31;++i) {
+            int column=9;
+            for(auto key:{"r_ohm_per_m","l_h_per_m","g_s_per_m","c_f_per_m"}) {
+                bool ok=false;
+                const double v=gridTable->item(i,column++)->text().toDouble(&ok);
+                if(!ok || v!=samples.at(i).toObject().value(key).toDouble(-1))return false;
+            }
+        }
+        structure->setCurrentIndex(dual?1:0);
+        if(!cleared())return false;
+        if(test.index==1) {
+            if(!launchLoss("24") || !finished() || !panel->status().startsWith("FAILED") || !cleared())return false;
+            if(!launchLoss("23") || !until([&]{return panel->status()=="RUNNING / Native execute-lossy";}))return false;
+            panel->cancel();
+            if(!finished() || !label->text().startsWith("Cancelled") || !cleared())return false;
+        }
+        if(digestOf(path)!=before || !h007::verifyFile(outputPath,fixture,fixtureError))return false;
+        qInfo()<<"I006 PASS"<<test.name<<expected.mode<<"31 frequencies, 124 RLGC values and 124 S pairs";
         panel->forget();
     }
     evidence.insert("g007_analysis",analysis);

@@ -815,7 +815,16 @@ fn run() -> Result<Value, String> {
             "bottom" => (200, true),
             _ => return Err(fail("BSI_G007_FIXTURE")),
         };
-        save(&path, &g007_fixture::coupon(gap, bottom)).map_err(native_error)?;
+        // Only the synthetic Qt qualification coupons carry this test temperature.
+        let mut board = g007_fixture::coupon(gap, bottom);
+        for m in &mut board.materials {
+            for p in [&mut m.dk, &mut m.df, &mut m.conductivity_s_per_m] {
+                if let boardsi_model::Property::Assumed { source, .. } = p {
+                    source.temperature_c = Some(23.0);
+                }
+            }
+        }
+        save(&path, &board).map_err(native_error)?;
         return receipt("g007-coupon-seed", &path, false);
     }
     #[cfg(feature = "f0031-qualification")]

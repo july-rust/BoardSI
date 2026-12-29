@@ -52,6 +52,7 @@
 #include "f061_physical_port_qt.h"
 #include "f065_readiness_qt.h"
 #include "h007_touchstone_qt.h"
+#include "i006_lossy_qt.h"
 #include <QRegularExpression>
 #include <QTimer>
 #include <QVBoxLayout>
@@ -473,6 +474,9 @@ class F0031NativePanel final : public QWidget {
     QString requestedStructure_;
     QPushButton *sweepButton_=nullptr;
     QTableWidget *sweepTable_=nullptr;
+    QPushButton *lossyButton_=nullptr;
+    QByteArray lossyBytes_;
+    i006::Request loss_;
     QString sweepRequest_;
     QJsonObject sweepCapture_,sweepReceipt_;
     QPushButton *exportButton_=nullptr;
@@ -489,9 +493,17 @@ class F0031NativePanel final : public QWidget {
     }
     void clearPreflight() {
         if(exportButton_)exportButton_->setEnabled(false);
+        loss_={};
+        lossyBytes_.clear();
         sweepRequest_.clear();
         sweepCapture_=sweepReceipt_=QJsonObject{};
-        if(sweepTable_) {sweepTable_->hide();sweepTable_->setRowCount(0);}
+        if(sweepTable_) {
+            sweepTable_->hide();
+            sweepTable_->setRowCount(0);
+            sweepTable_->setColumnCount(9);
+        }
+        if(state_ && state_->text()=="COMPLETED / Lossy analysis")
+            state_->setText("IDLE / Lossy analysis invalidated");
         if(state_ && state_->text()=="COMPLETED / S-parameters")
             state_->setText("IDLE / S-parameters invalidated");
 #ifdef BOARDSI_RUNTIME_TEST
@@ -554,6 +566,7 @@ class F0031NativePanel final : public QWidget {
         if(!snapshotStatus_ || !inspector_)return;
         if(analyze_)analyze_->setEnabled(false);
         if(sweepButton_)sweepButton_->setEnabled(false);
+        if(lossyButton_)lossyButton_->setEnabled(false);
         if(structure_)structure_->setEnabled(!running_ && !snapshotCapturing_);
         if(snapshotCapturing_) {
             // The internal suspension intentionally clears the Inspector page.
@@ -587,6 +600,7 @@ class F0031NativePanel final : public QWidget {
         readinessButton_->setEnabled(snapshotCapture_->isEnabled());
         if(analyze_)analyze_->setEnabled(snapshotCapture_->isEnabled());
         if(sweepButton_)sweepButton_->setEnabled(snapshotCapture_->isEnabled());
+        if(lossyButton_)lossyButton_->setEnabled(snapshotCapture_->isEnabled());
     }
     void stageSnapshotPort() {
         if(running_ || !inspector_ || !inspectToggle_->isChecked() ||
@@ -601,7 +615,7 @@ class F0031NativePanel final : public QWidget {
         refreshSnapshotContext();
     }
     enum class SnapshotAction { Capture, Input, Connectivity, PhysicalPort, Readiness, Solve, Sweep };
-    void captureRunSnapshot(SnapshotAction mode=SnapshotAction::Capture) {
+    void captureRunSnapshot(SnapshotAction mode=SnapshotAction::Capture,i006::Request loss={}) {
         if(running_ || !snapshotSourceCurrent() || snapshotPort_.isEmpty() ||
            !inspectToggle_->isChecked())return;
         const auto profile=inspector_->selectedFrequencySweepRow();
@@ -610,6 +624,7 @@ class F0031NativePanel final : public QWidget {
         snapshotCapturing_=true;
         clearPreflight();
         if(mode==SnapshotAction::Sweep) {
+            loss_=std::move(loss);
             requestedStructure_=structure_->currentData().toString();
             sweepRequest_=QUuid::createUuid().toString(QUuid::Id128);
         }
@@ -809,6 +824,9 @@ class F0031NativePanel final : public QWidget {
             } else if(child_->bytesAvailable()>0) {
                 openDrainTimer_.start(1);
             }
+        } else if(operation_=="execute-lossy") {
+            if(chunk.size()>=59000-lossyBytes_.size())stopWithError("BSI_I005_OUTPUT_LIMIT");
+            else lossyBytes_+=chunk;
         } else if(!stream_.feed(chunk)) {
             stopWithError("BSI_F011_STREAM_INVALID");
         }
@@ -822,12 +840,13 @@ class F0031NativePanel final : public QWidget {
         if(operation!="capture-run-snapshot" && operation!="preflight-solver-input" &&
            operation!="preflight-connectivity" && operation!="preflight-physical-port" &&
            operation!="assess-solver-readiness" && operation!="execute-solver" &&
-           operation!="execute-s-parameters")resetSnapshotContext();
+           operation!="execute-s-parameters" && operation!="execute-lossy")resetSnapshotContext();
         running_=true; cancelled_=false; transportFailed_=false; errors_.clear();
         QString token=QUuid::createUuid().toString(QUuid::Id128);
         stream_.reset(token);
         auto environment=QProcessEnvironment::systemEnvironment();
-        environment.insert("BOARDSI_ARTWORK_REQUEST",token);
+        if(operation=="execute-lossy")environment.remove("BOARDSI_ARTWORK_REQUEST");
+        else environment.insert("BOARDSI_ARTWORK_REQUEST",token);
         child_->setProcessEnvironment(environment);
         operation_=operation; target_=target;
         persistentOpen_=operation=="open";openReadyAccepted_=false;
@@ -1184,25 +1203,47 @@ class F0031NativePanel final : public QWidget {
     void acceptReceipt() {
         BOARDSI_F019_SCOPE("accept_receipt");
         QJsonObject receipt;
-        const bool streamValid=stream_.finish(receipt);
+        const bool lossy=operation_=="execute-lossy";
+        if(lossy)receipt=i006::decode(lossyBytes_);
+        const bool streamValid=lossy?!receipt.isEmpty():stream_.finish(receipt);
         workerMs_=phaseClock_.elapsed();
         streamBytes_=stream_.bytesReceived();streamBatches_=stream_.batchesReceived();
         stream_.reset(QString());
-        if(operation_=="execute-s-parameters") {
+        if(lossy) {
+            streamBytes_=lossyBytes_.size();
+            lossyBytes_.clear();
+        }
+        if(lossy || operation_=="execute-s-parameters") {
             if(!streamValid || !snapshotCapturing_ || snapshotStale_ || !snapshotSourceCurrent() ||
                target_!=snapshotPath_ || structure_->currentData().toString()!=requestedStructure_) {
                 state("FAILED / Stale S-parameters");return;
             }
-            const auto rows=h006::validate(receipt,sweepCapture_,sweepRequest_,snapshotPort_,
+            const auto rows=lossy ?
+                i006::validate(receipt,sweepCapture_,sweepRequest_,snapshotPort_,
+                               snapshotProfile_,readOnly_,requestedStructure_,loss_) :
+                h006::validate(receipt,sweepCapture_,sweepRequest_,snapshotPort_,
                                            snapshotProfile_,readOnly_,requestedStructure_);
             if(rows.isEmpty()) {state("FAILED / Invalid S-parameters");return;}
             snapshotCapturing_=false;
-            state("COMPLETED / S-parameters");
+            state(lossy?"COMPLETED / Lossy analysis":"COMPLETED / S-parameters");
             snapshotSelectionToken_=inspector_->frequencySelectionToken();
             snapshotAccepted_=true;
             sweepReceipt_=receipt;
-            const auto sweep=receipt.value("s_parameters").toObject();
-            snapshotStatus_->setText(QString("%1 / Lossless / Zref = %2 Ω / %3 points\n"
+            const auto sweep=receipt.value(lossy?"lossy":"s_parameters").toObject();
+            if(lossy) {
+                const auto band=sweep.value("band_hz").toArray();
+                snapshotStatus_->setText(QString("%1 / %2 / %3 / %4 / Zref = %5 Ω / %6 points\n"
+                    "Band %7–%8 Hz / No skin effect or dispersion / DC uses series R only\n"
+                    "Linear magnitude, phase in degrees / Physical SI NOT_RUN")
+                    .arg(requestedStructure_,receipt.value("section_model").toString(),
+                         sweep.value("model").toString(),loss_.mode)
+                    .arg(sweep.value("reference_ohm").toDouble(),0,'g',15).arg(rows.size())
+                    .arg(band.at(0).toDouble(),0,'g',15).arg(band.at(1).toDouble(),0,'g',15));
+                sweepTable_->setColumnCount(13);
+                int column=9;
+                for(auto title:{"R′ (Ω/m)","L′ (H/m)","G′ (S/m)","C′ (F/m)"})
+                    sweepTable_->setHorizontalHeaderItem(column++,new QTableWidgetItem(title));
+            } else snapshotStatus_->setText(QString("%1 / Lossless / Zref = %2 Ω / %3 points\n"
                 "Linear magnitude, phase in degrees / Physical SI NOT_RUN")
                 .arg(requestedStructure_).arg(sweep.value("reference_ohm").toDouble(),0,'g',15)
                 .arg(rows.size()));
@@ -1214,7 +1255,7 @@ class F0031NativePanel final : public QWidget {
                     sweepTable_->setItem(i,j,item);
                 }
             sweepTable_->show();
-            exportButton_->setEnabled(true);
+            exportButton_->setEnabled(!lossy);
             refreshSnapshotContext();return;
         }
         if(operation_=="execute-solver") {
@@ -1272,12 +1313,14 @@ class F0031NativePanel final : public QWidget {
             if(!sweepRequest_.isEmpty()) {
                 sweepCapture_=receipt;
                 snapshotStatus_->setText("Computing S-parameters / Physical SI NOT_RUN");
-                begin("execute-s-parameters",snapshotPath_,
-                      {"execute-s-parameters",snapshotPath_,snapshotSource_,
+                const QString action=loss_.mode.isEmpty()?"execute-s-parameters":"execute-lossy";
+                QStringList args{action,snapshotPath_,snapshotSource_,
                        snapshotPort_.value("configuration_id").toString(),
                        snapshotProfile_.value("profile_id").toString(),
                        snapshotProfile_.value("revision").toString(),requestedStructure_,
-                       receipt.value("run_configuration_snapshot_sha256").toString(),sweepRequest_});
+                       receipt.value("run_configuration_snapshot_sha256").toString(),sweepRequest_};
+                if(!loss_.mode.isEmpty())args.append(loss_.arguments());
+                begin(action,snapshotPath_,args);
                 return;
             }
             snapshotCapturing_=false;
@@ -1859,6 +1902,24 @@ public:
         sweepButton_->setObjectName("h006Run");
         sweepButton_->setEnabled(false);
         analysisBar->addWidget(sweepButton_);
+        lossyButton_=new QPushButton("Run Lossy…",this);
+        lossyButton_->setObjectName("i006Run");
+        lossyButton_->setEnabled(false);
+        analysisBar->addWidget(lossyButton_);
+        connect(lossyButton_,&QPushButton::clicked,this,[this]{
+            const auto token=inspector_->frequencySelectionToken();
+            const auto source=snapshotSource_;
+            const auto port=snapshotPort_;
+            const auto structure=structure_->currentData();
+            const bool dc=inspector_->selectedFrequencySweepRow().value("include_dc").toBool();
+            clearPreflight();
+            snapshotAccepted_=false;
+            snapshotStatus_->setText("Not captured / Lossy analysis");
+            const auto loss=i006::prompt(this,structure.toString()=="stripline",dc);
+            if(loss.mode.isEmpty() || token!=inspector_->frequencySelectionToken() ||
+               source!=snapshotSource_ || port!=snapshotPort_ || structure!=structure_->currentData())return;
+            captureRunSnapshot(SnapshotAction::Sweep,loss);
+        });
         exportButton_=new QPushButton("Export .s2p",this);
         exportButton_->setObjectName("h007Export");
         exportButton_->setEnabled(false);
