@@ -1,0 +1,83 @@
+use super::*;
+use boardsi_native::material_loss::{
+    rlgc::{sweep, Mode},
+    Error, Evidence, Leakage,
+};
+
+#[test]
+fn i003_saved_rlgc() {
+    let dir = Directory::new();
+    for (n, dual) in [(200, false), (375, true)] {
+        let path = dir.0.join(format!("rlgc-{n}.bsi"));
+        let mut board = coupon(n, false);
+        for m in &mut board.materials {
+            for p in [&mut m.dk, &mut m.df, &mut m.conductivity_s_per_m] {
+                if let Property::Assumed { source, .. } = p {
+                    source.temperature_c = Some(23.0);
+                }
+            }
+        }
+        h003::configure(&mut board, !dual, dual);
+        save(&path, &board).unwrap();
+        let input = capture(&path);
+        let request = || Evidence {
+            snapshot_digest: input.snapshot().digest(),
+            source: "I003 synthetic coupon revision A".into(),
+            temperature_c: 23.0,
+            dc_properties_supported: dual,
+            leakage: Leakage::None,
+            lower_width_m: 0.0002,
+            upper_width_m: dual.then_some(0.0004),
+            parallel_at_both_ends: dual,
+        };
+        let solution = if dual {
+            boardsi_native::stripline::solve(&input, || false).unwrap()
+        } else {
+            boardsi_native::microstrip::solve(&input, false, || false).unwrap()
+        };
+        let (_, p) = solution.for_input(&input).unwrap();
+        let grid = input.frequency_grid_snapshot();
+        let run = |e, mode| sweep(&input, &solution, e, mode);
+        let metal = run(request(), Mode::ConductorOnly).unwrap();
+        assert_eq!(metal.grid_digest, grid.digest());
+        assert_eq!(metal.points.len(), grid.grid().total_point_count());
+        let ground = if dual { 500.0 / 609.0 } else { 500.0 / 203.0 };
+        for (sample, point) in grid.grid().points().iter().zip(&metal.points) {
+            assert_eq!(point.frequency_hz, sample.to_f64_hz().unwrap());
+            let v = point.rlgc;
+            assert!((v.r_ohm_per_m - (100.0 / 87.0 + ground)).abs() < 1e-14);
+            assert_eq!(v.l_h_per_m, p.lext_h_per_m);
+            assert_eq!(v.c_f_per_m, p.c_f_per_m);
+            assert_eq!(v.g_s_per_m, 0.0);
+        }
+        let mut stale = request();
+        stale.snapshot_digest[0] ^= 1;
+        assert_eq!(
+            run(stale, Mode::ConductorOnly).unwrap_err(),
+            Error::StaleInput
+        );
+        let both = run(request(), Mode::ConductorAndDielectric);
+        if !dual {
+            assert_eq!(both.unwrap_err(), Error::MixedDielectric);
+            continue;
+        }
+        let full = both.unwrap();
+        let df = *board.materials[1].df.value().unwrap();
+        assert_eq!(full.points.len(), metal.points.len());
+        assert_eq!(full.points.last().unwrap().frequency_hz, 30e9);
+        for (a, b) in full.points.iter().zip(&metal.points) {
+            assert_eq!(a.frequency_hz, b.frequency_hz);
+            assert_eq!(a.rlgc.r_ohm_per_m, b.rlgc.r_ohm_per_m);
+            assert_eq!(a.rlgc.l_h_per_m, b.rlgc.l_h_per_m);
+            assert_eq!(a.rlgc.c_f_per_m, b.rlgc.c_f_per_m);
+            let target = df * p.c_f_per_m * a.frequency_hz * std::f64::consts::TAU;
+            assert!((a.rlgc.g_s_per_m - target).abs() <= target * 1e-14);
+        }
+        let mut unknown = request();
+        unknown.leakage = Leakage::Unknown;
+        assert_eq!(
+            run(unknown, Mode::ConductorOnly).unwrap_err(),
+            Error::UnsupportedDc
+        );
+    }
+}

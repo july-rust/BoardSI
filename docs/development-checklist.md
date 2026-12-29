@@ -181,6 +181,7 @@
 | :--- | :--- | :--- | :--- |
 | **I_001** | Lossy Transmission Line Baseline & Scope Definition | **COMPLETE · 2026-12-29 KST** · H 경로 감사, 손실 모델·DC·유효 대역과 독립 시험 기준 확정. 구현은 I_002부터 | [기준과 후속 인수 조건](validation/i001-lossy-line-baseline.md) |
 | **I_002** | Material Loss & DC Resistance Integration | **COMPLETE · 2026-12-29 KST** · 저장 재료와 명시적 귀환 조건을 이용한 합성 DC 한정 | [구현 및 검증](validation/i002-material-dc.md) |
+| **I_003** | Frequency-Dependent RLGC Integration | **COMPLETE · 2026-12-29 KST** · 합성 균일 전류 RLGC, 균질 Stripline G′ 및 Microstrip 도체 단독 | [구현 및 검증](validation/i003-rlgc.md) |
 
 <a id="blocked"></a>
 ## 4. 진행 차단·후속 의무
