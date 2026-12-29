@@ -1,4 +1,4 @@
-//! I_002. Approximate uniform-current DC limit for a saved, isolated coupon.
+//! I_002/I_003. Approximate uniform-current loss for a saved, isolated coupon.
 use crate::cross_section::Extraction;
 use crate::{s_parameters, SolverInputHandoff};
 use boardsi_model::{Material, ObjectId, Property};
@@ -12,6 +12,9 @@ pub enum Error {
     UnsupportedDc,
     ReturnGeometry,
     InvalidValue,
+    InvalidFrequency(usize),
+    MixedDielectric,
+    MissingEvidence,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -93,18 +96,12 @@ fn property(p: &Property<f64>, temperature: f64) -> Result<f64, Error> {
 }
 
 fn material<'a>(input: &'a SolverInputHandoff, id: &ObjectId) -> Result<&'a Material, Error> {
-    let m = input
+    input
         .model()
         .materials
         .iter()
         .find(|m| &m.meta.id == id)
-        .ok_or(Error::MissingMaterial)?;
-    // Extraction already checked C_004 provenance and the requested grid.
-    // A separate DC query must also be covered on an AC-only capture.
-    if m.valid_band.value().ok_or(Error::MissingMaterial)?.min_hz != 0.0 {
-        return Err(Error::UnsupportedDc);
-    }
-    Ok(m)
+        .ok_or(Error::MissingMaterial)
 }
 
 fn conductor<'a>(
@@ -142,22 +139,22 @@ fn conductor<'a>(
     })
 }
 
-/// Evaluate only the explicit DC limit. Never fall back to lossless through.
-pub fn dc<'a>(
+struct Resolved<'a> {
+    dielectric: &'a Material,
+    signal: Conductor<'a>,
+    lower: Conductor<'a>,
+    upper: Option<Conductor<'a>>,
+    return_ohm_per_m: f64,
+    loop_ohm_per_m: f64,
+    reference_ohm: f64,
+    band: boardsi_model::FrequencyRange,
+}
+
+fn resolve<'a>(
     input: &'a SolverInputHandoff,
-    extraction: &Extraction,
-    evidence: Evidence,
-) -> Result<Dc<'a>, Error> {
-    let section = extraction.for_input(input).ok_or(Error::StaleInput)?;
-    if evidence.snapshot_digest != extraction.snapshot_digest() {
-        return Err(Error::StaleInput);
-    }
-    if !evidence.dc_properties_supported
-        || evidence.leakage != Leakage::None
-        || evidence.source.trim().is_empty()
-    {
-        return Err(Error::UnsupportedDc);
-    }
+    section: &crate::cross_section::Section,
+    evidence: &Evidence,
+) -> Result<Resolved<'a>, Error> {
     let temp = evidence.temperature_c;
     if !temp.is_finite() || temp <= -273.15 {
         return Err(Error::Temperature);
@@ -187,6 +184,59 @@ pub fn dc<'a>(
         a
     };
     let loop_ohm_per_m = positive(signal.r_ohm_per_m + return_ohm_per_m)?;
+    let mut band = section.lower.band;
+    for metal in [&signal, &lower].into_iter().chain(upper.iter()) {
+        let b = metal
+            .material
+            .valid_band
+            .value()
+            .ok_or(Error::MissingMaterial)?;
+        band.min_hz = band.min_hz.max(b.min_hz);
+        band.max_hz = band.max_hz.min(b.max_hz);
+    }
+    Ok(Resolved {
+        dielectric,
+        signal,
+        lower,
+        upper,
+        return_ohm_per_m,
+        loop_ohm_per_m,
+        reference_ohm,
+        band,
+    })
+}
+
+pub mod rlgc;
+
+/// Evaluate only the explicit DC limit. Never fall back to lossless through.
+pub fn dc<'a>(
+    input: &'a SolverInputHandoff,
+    extraction: &Extraction,
+    evidence: Evidence,
+) -> Result<Dc<'a>, Error> {
+    let section = extraction.for_input(input).ok_or(Error::StaleInput)?;
+    if evidence.snapshot_digest != extraction.snapshot_digest() {
+        return Err(Error::StaleInput);
+    }
+    if !evidence.dc_properties_supported
+        || evidence.leakage != Leakage::None
+        || evidence.source.trim().is_empty()
+    {
+        return Err(Error::UnsupportedDc);
+    }
+    let Resolved {
+        dielectric,
+        signal,
+        lower,
+        upper,
+        return_ohm_per_m,
+        loop_ohm_per_m,
+        reference_ohm,
+        band,
+    } = resolve(input, section, &evidence)?;
+    if band.min_hz != 0.0 {
+        return Err(Error::UnsupportedDc);
+    }
     let series_ohm = positive(section.length_m * loop_ohm_per_m)?;
     Ok(Dc {
         model: "Approximate uniform-current DC v1",
