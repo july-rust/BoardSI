@@ -188,6 +188,13 @@
 | **I_007** | Lossy Touchstone Export & End-to-End Verification | **COMPLETE · 2026-12-29 KST** · 복소수 재독출, 원본과 기존 파일 보존 | [파일 검증](validation/i007-lossy-touchstone.md) |
 | **I_008** | Final Acceptance & I Stage Closure | **COMPLETE · 2026-12-30 KST** · Windows x64·ARM64 및 macOS ARM64에서 합성 손실선 수치·Worker·Qt·파일 검증 통과, I 단계 종료 | [인수 기록](validation/i008-final-acceptance.md) |
 
+<a id="stage-j"></a>
+## 3.4 J 단계 — 표피효과와 도체 손실
+
+| 작업 | 핵심 결과 | 상태 | 근거 |
+| :--- | :--- | :--- | :--- |
+| **J_001** | Conductor Loss Baseline & Scope Definition | **COMPLETE · 2026-12-30 KST** · 합성 단면 4종, 도체별 기준값과 수치 허용오차 확정. 구현은 J_002부터 | [기준과 후속 인수 조건](validation/j001-conductor-loss-baseline.md) |
+
 <a id="blocked"></a>
 ## 4. 진행 차단·후속 의무
 
