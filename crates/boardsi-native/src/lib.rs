@@ -6,6 +6,7 @@ mod encoding;
 mod frequency_evidence;
 mod gerber_evidence;
 mod lossless;
+pub mod material_loss;
 pub mod microstrip;
 mod migration;
 mod physical_port;
