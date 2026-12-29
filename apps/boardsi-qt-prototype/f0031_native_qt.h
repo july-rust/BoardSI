@@ -485,10 +485,17 @@ class F0031NativePanel final : public QWidget {
            !snapshotSourceCurrent() || !inspectToggle_->isChecked() ||
            inspector_->frequencySelectionToken()!=snapshotSelectionToken_ ||
            structure_->currentData().toString()!=requestedStructure_ ||
-           request!=sweepRequest_ ||
-           h006::validate(sweepReceipt_,sweepCapture_,request,snapshotPort_,snapshotProfile_,
-                          readOnly_,requestedStructure_).isEmpty())return false;
-        return h007::save(path,h007::encode(sweepReceipt_.value("s_parameters").toObject()),
+           request!=sweepRequest_)return false;
+        // Revalidate the original Worker data after the modal file dialog.
+        const bool lossy=!loss_.mode.isEmpty();
+        const auto rows=lossy ?
+            i006::validate(sweepReceipt_,sweepCapture_,request,snapshotPort_,snapshotProfile_,
+                           readOnly_,requestedStructure_,loss_) :
+            h006::validate(sweepReceipt_,sweepCapture_,request,snapshotPort_,snapshotProfile_,
+                           readOnly_,requestedStructure_);
+        if(rows.isEmpty())return false;
+        const auto sweep=sweepReceipt_.value(lossy?"lossy":"s_parameters").toObject();
+        return h007::save(path,h007::encode(sweep),
                           [](QSaveFile &out,const QByteArray &bytes){return out.write(bytes);});
     }
     void clearPreflight() {
@@ -1255,7 +1262,7 @@ class F0031NativePanel final : public QWidget {
                     sweepTable_->setItem(i,j,item);
                 }
             sweepTable_->show();
-            exportButton_->setEnabled(!lossy);
+            exportButton_->setEnabled(true);
             refreshSnapshotContext();return;
         }
         if(operation_=="execute-solver") {

@@ -2278,7 +2278,7 @@ static bool runF051SnapshotQualification(const QString &nativeBinary,const QTemp
         };
         if(!launchLoss("23") || !finished() || panel->status()!="COMPLETED / Lossy analysis" ||
            !label->text().contains("No skin effect") || gridTable->isHidden() ||
-           gridTable->columnCount()!=13 || gridTable->rowCount()!=31 || exportButton->isEnabled()) {
+           gridTable->columnCount()!=13 || gridTable->rowCount()!=31 || !exportButton->isEnabled()) {
             qCritical()<<"I006 failed"<<test.name<<panel->status()<<label->text();return false;
         }
         const auto lossResult=panel->sweepReceiptForTest();
@@ -2290,7 +2290,7 @@ static bool runF051SnapshotQualification(const QString &nativeBinary,const QTemp
             return !i006::validate(candidate,saved,id,row,sweep,panel->isReadOnly(),
                                     structure->currentData().toString(),expected).isEmpty();
         };
-        if(!accepted(lossResult,lossId) || accepted(lossResult,request) || panel->exportForTest(outputPath,lossId) ||
+        if(!accepted(lossResult,lossId) || accepted(lossResult,request) ||
            !checkDisplay(samples) || samples.size()!=31)return false;
         for(auto key:{"model","evidence","points","band_hz","reference_ohm"}) {
             auto broken=loss;
@@ -2307,8 +2307,23 @@ static bool runF051SnapshotQualification(const QString &nativeBinary,const QTemp
                 if(!ok || v!=samples.at(i).toObject().value(key).toDouble(-1))return false;
             }
         }
+        const auto lossPath=exportDir.filePath("lossy.s2p");
+        const auto prior=digestOf(outputPath);
+        double lossError=0;
+        if(panel->exportForTest(outputPath,request) || panel->exportForTest(path,lossId) ||
+           h007::save(outputPath,h007::encode(loss),
+               [](QSaveFile &out,const QByteArray &bytes){return out.write(bytes.left(17));}) ||
+           prior.isEmpty() || digestOf(outputPath)!=prior ||
+           !panel->exportForTest(lossPath,lossId) || !h007::verifyFile(lossPath,loss,lossError) ||
+           digestOf(path)!=before)return false;
+        const auto lossDigest=digestOf(lossPath);
+        auto truncatedLoss=loss;
+        truncatedLoss.insert("points",QJsonArray{samples.at(0)});
+        auto incomplete=lossResult;
+        incomplete.insert("lossy",truncatedLoss);
+        if(accepted(incomplete,lossId) || lossDigest.isEmpty())return false;
         structure->setCurrentIndex(dual?1:0);
-        if(!cleared())return false;
+        if(!cleared() || panel->exportForTest(outputPath,lossId))return false;
         if(test.index==1) {
             if(!launchLoss("24") || !finished() || !panel->status().startsWith("FAILED") || !cleared())return false;
             if(!launchLoss("23") || !until([&]{return panel->status()=="RUNNING / Native execute-lossy";}))return false;
@@ -2316,6 +2331,9 @@ static bool runF051SnapshotQualification(const QString &nativeBinary,const QTemp
             if(!finished() || !label->text().startsWith("Cancelled") || !cleared())return false;
         }
         if(digestOf(path)!=before || !h007::verifyFile(outputPath,fixture,fixtureError))return false;
+        if(panel->exportForTest(outputPath,lossId) || digestOf(outputPath)!=prior ||
+           digestOf(lossPath)!=lossDigest)return false;
+        qInfo()<<"I007 PASS"<<test.name<<expected.mode<<"31 frequencies, 124 complex values, max error"<<lossError;
         qInfo()<<"I006 PASS"<<test.name<<expected.mode<<"31 frequencies, 124 RLGC values and 124 S pairs";
         panel->forget();
     }
