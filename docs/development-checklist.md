@@ -184,6 +184,9 @@
 | **I_003** | Frequency-Dependent RLGC Integration | **COMPLETE · 2026-12-29 KST** · 합성 균일 전류 RLGC, 균질 Stripline G′ 및 Microstrip 도체 단독 | [구현 및 검증](validation/i003-rlgc.md) |
 | **I_004** | Lossy S-Parameter & Accuracy Verification | **COMPLETE · 2026-12-29 KST** · DC 직렬 극한과 AC 2포트, 독립 ABCD 및 전체 폐기 시험 | [검증 기준과 재현](validation/i004-lossy-s.md) |
 | **I_005** | Worker Lossy Analysis Integration | **COMPLETE · 2026-12-29 KST** · Native 대조, 요청과 손실 근거 식별, 취소·만료·응답 크기 제한 | [Worker 계약과 시험](validation/i005-worker.md) |
+| **I_006** | Qt Lossy Analysis & Result Display | **COMPLETE · 2026-12-29 KST** · 네 구조의 RLGC와 S 크기·위상, 무효화 검사 | [표시 검증](validation/i006-qt-lossy.md) |
+| **I_007** | Lossy Touchstone Export & End-to-End Verification | **COMPLETE · 2026-12-29 KST** · 복소수 재독출, 원본과 기존 파일 보존 | [파일 검증](validation/i007-lossy-touchstone.md) |
+| **I_008** | Final Acceptance & I Stage Closure | **OPEN** · Windows 검증 기록, macOS ARM64 및 최종 병합 검증 대기 | [인수 기록](validation/i008-final-acceptance.md) |
 
 <a id="blocked"></a>
 ## 4. 진행 차단·후속 의무
