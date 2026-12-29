@@ -39,7 +39,10 @@ pub(super) fn run(args: &[OsString]) -> Result<Value, String> {
     let (verified, mut receipt) = f050_snapshot::capture(&args[..6])?;
     let lossy = if args.len() == 17 {
         let snapshot = verified.snapshot();
-        let count = snapshot.frequency_grid_snapshot().grid().total_point_count();
+        let count = snapshot
+            .frequency_grid_snapshot()
+            .grid()
+            .total_point_count();
         Some(super::i005::parse(args, snapshot.digest(), count)?)
     } else {
         None

@@ -103,5 +103,31 @@ fn i003_saved_rlgc() {
             scattering::sweep(&input, &solution, unknown, mode).unwrap_err(),
             Error::UnsupportedDc
         );
+
+        // Make a valid sweep that fits the allocation guard but not the wire.
+        use sha2::{Digest, Sha256};
+        board.frequency_sweep.as_mut().unwrap().point_count = 301;
+        let large = dir.0.join("large.bsi");
+        save(&large, &board).unwrap();
+        let saved = std::fs::read(&large).unwrap();
+        let sha = format!("{:x}", Sha256::digest(&saved));
+        let large_input = capture(&large);
+        let snapshot = large_input.snapshot();
+        let out = g006::request(
+            "execute-lossy",
+            &large,
+            &large_input,
+            &sha,
+            snapshot.frequency_profile_revision(),
+            "stripline",
+        )
+        .arg(snapshot.digest_hex())
+        .args(["b010", "combined", "synthetic", "23", "true"])
+        .args(["none", "0.0002", "0.0004", "true"])
+        .output()
+        .unwrap();
+        assert!(!out.status.success() && out.stdout.is_empty());
+        assert!(String::from_utf8_lossy(&out.stderr).contains("BSI_I005_OUTPUT_LIMIT"));
+        assert_eq!(saved, std::fs::read(large).unwrap());
     }
 }
