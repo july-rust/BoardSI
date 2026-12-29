@@ -56,6 +56,7 @@ fn i003_saved_rlgc() {
             Mode::ConductorOnly
         };
         let response = scattering::sweep(&input, &solution, request(), mode).unwrap();
+        i005::verify(&path, &input, &response, dual);
         assert_eq!(response.parameters.grid_digest, grid.digest());
         assert_eq!(response.results.len(), metal.points.len());
         for (sample, result) in metal.points.iter().zip(&response.results) {

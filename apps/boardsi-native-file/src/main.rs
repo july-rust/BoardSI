@@ -35,6 +35,7 @@ mod f066_fixture;
 mod g006_solver;
 #[cfg(feature = "f0031-qualification")]
 mod g007_fixture;
+mod i005;
 
 use boardsi_native::{
     canonical_semantics_equal, load, migrate_to_current, recover_owned_staging, save, save_guarded,
@@ -1132,6 +1133,7 @@ fn run() -> Result<Value, String> {
         "capture-run-snapshot" if args.len() == 6 => f050_snapshot::run(&args),
         "preflight-connectivity" if args.len() == 6 => f057_connectivity::run(&args),
         "preflight-physical-port" if args.len() == 6 => f060_physical_port::run(&args),
+        "execute-lossy" if args.len() == 17 => g006_solver::run(&args),
         "execute-solver" if args.len() == 7 => g006_solver::run(&args),
         "execute-s-parameters" if args.len() == 9 => g006_solver::run(&args),
         "assess-solver-readiness" if args.len() == 6 => f064_readiness::run(&args),
@@ -1230,6 +1232,10 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
+    if request.is_some() && !args.is_empty() && args[0] == "execute-lossy" {
+        eprintln!("BSI_I005_REQUEST");
+        return ExitCode::FAILURE;
+    }
     match run() {
         Ok(value) => {
             if let Some(token) = request {

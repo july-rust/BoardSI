@@ -1,4 +1,4 @@
-//! One read-only lossless coupon solve per child process. The parent can
+//! One read-only coupon solve per child process. The parent can
 //! terminate the child and must discard output unless it exits successfully.
 use super::{arg_text, f050_snapshot, fail};
 use boardsi_native::{
@@ -37,6 +37,13 @@ pub(super) fn run(args: &[OsString]) -> Result<Value, String> {
         _ => return Err(fail("BSI_G006_STRUCTURE")),
     };
     let (verified, mut receipt) = f050_snapshot::capture(&args[..6])?;
+    let lossy = if args.len() == 17 {
+        let snapshot = verified.snapshot();
+        let count = snapshot.frequency_grid_snapshot().grid().total_point_count();
+        Some(super::i005::parse(args, snapshot.digest(), count)?)
+    } else {
+        None
+    };
     let request = if args.len() == 9 {
         let expected = arg_text(args, 7)?;
         if expected != verified.snapshot().digest_hex() {
@@ -70,6 +77,11 @@ pub(super) fn run(args: &[OsString]) -> Result<Value, String> {
         Model::Ph06A => "PH-06A",
         Model::Ph07A => "PH-07A",
     };
+    if let Some(request) = lossy {
+        receipt["structure"] = json!(structure);
+        receipt["section_model"] = json!(model);
+        return super::i005::execute(receipt, &input, &solution, request);
+    }
     receipt["action"] = json!("execute-solver");
     receipt["result"] = json!({
         "schema":"BSI_LOSSLESS_COUPON_V1", "structure":structure, "model":model,
