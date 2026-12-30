@@ -43,7 +43,7 @@ fn j002_j003_j004_saved_skin_sweeps() {
         };
         let run = |e| skin::sweep(&input, &section, e, mu);
         let result = run(request()).unwrap();
-        super::j003::verify(&input, kind, request, &result);
+        super::j003::verify(&path, &input, kind, request, &result);
         let capture = input.frequency_grid_snapshot();
         assert_eq!(result.grid_digest, capture.digest());
         assert_eq!(result.evidence, request());

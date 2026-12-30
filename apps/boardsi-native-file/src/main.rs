@@ -1142,6 +1142,7 @@ fn run() -> Result<Value, String> {
         "capture-run-snapshot" if args.len() == 6 => f050_snapshot::run(&args),
         "preflight-connectivity" if args.len() == 6 => f057_connectivity::run(&args),
         "preflight-physical-port" if args.len() == 6 => f060_physical_port::run(&args),
+        "execute-conductor-loss" if args.len() == 18 => g006_solver::run(&args),
         "execute-lossy" if args.len() == 17 => g006_solver::run(&args),
         "execute-solver" if args.len() == 7 => g006_solver::run(&args),
         "execute-s-parameters" if args.len() == 9 => g006_solver::run(&args),
@@ -1241,8 +1242,18 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    if request.is_some() && !args.is_empty() && args[0] == "execute-lossy" {
-        eprintln!("BSI_I005_REQUEST");
+    if request.is_some()
+        && !args.is_empty()
+        && (args[0] == "execute-lossy" || args[0] == "execute-conductor-loss")
+    {
+        eprintln!(
+            "{}",
+            if args[0] == "execute-lossy" {
+                "BSI_I005_REQUEST"
+            } else {
+                "BSI_J005_REQUEST"
+            }
+        );
         return ExitCode::FAILURE;
     }
     match run() {

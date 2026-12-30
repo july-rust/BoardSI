@@ -27,6 +27,7 @@ fn reference(hz: f64, w: f64, t: f64) -> (f64, f64) {
 }
 
 pub(super) fn verify(
+    path: &std::path::Path,
     input: &SolverInputHandoff,
     kind: Structure,
     request: impl Fn() -> Evidence,
@@ -51,6 +52,7 @@ pub(super) fn verify(
         }
         let response = result.unwrap();
         super::j004::verify(input, &solution, request(), &response);
+        super::j005::verify(path, input, kind, p.model, &response);
         let result = response.parameters;
         assert_ne!(result.model, uniform.model);
         assert_eq!(result.permeability_h_per_m, Some(MU));
