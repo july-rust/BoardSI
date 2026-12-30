@@ -194,6 +194,7 @@
 | 작업 | 핵심 결과 | 상태 | 근거 |
 | :--- | :--- | :--- | :--- |
 | **J_001** | Conductor Loss Baseline & Scope Definition | **COMPLETE · 2026-12-30 KST** · 합성 단면 4종, 도체별 기준값과 수치 허용오차 확정. 구현은 J_002부터 | [기준과 후속 인수 조건](validation/j001-conductor-loss-baseline.md) |
+| **J_002** | Skin Effect & AC Resistance Integration | **COMPLETE · 2026-12-30 KST** · 합성 단면 4종의 표피 깊이와 신호·귀환·루프 저항 검증 | [구현 및 수치 검증](validation/j002-skin-effect.md) |
 
 <a id="blocked"></a>
 ## 4. 진행 차단·후속 의무
