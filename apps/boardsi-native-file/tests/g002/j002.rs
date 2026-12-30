@@ -3,7 +3,7 @@ use boardsi_native::material_loss::{dc, skin, Error, Evidence, Leakage};
 use std::f64::consts::PI;
 
 #[test]
-fn j002_j003_saved_skin_sweeps() {
+fn j002_j003_j004_saved_skin_sweeps() {
     let dir = Directory::new();
     let mu = 4e-7 * PI;
     for (n, bottom, kind, include_dc) in [

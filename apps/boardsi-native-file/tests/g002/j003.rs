@@ -3,7 +3,7 @@ use boardsi_native::{
     cross_section::Structure,
     material_loss::{
         rlgc::{self, Mode},
-        skin, Error, Evidence, Leakage,
+        scattering, skin, Error, Evidence, Leakage,
     },
     SolverInputHandoff,
 };
@@ -38,7 +38,7 @@ pub(super) fn verify(
     }
     .unwrap();
     let (_, p) = solution.for_input(input).unwrap();
-    let run = |e, mode| rlgc::skin_sweep(input, &solution, e, mode, MU);
+    let run = |e, mode| scattering::skin_sweep(input, &solution, e, mode, MU);
     let only = Mode::ConductorOnly;
     let uniform = rlgc::sweep(input, &solution, request(), only).unwrap();
     assert_eq!(uniform.permeability_h_per_m, None);
@@ -49,7 +49,9 @@ pub(super) fn verify(
             assert_eq!(result.unwrap_err(), Error::MixedDielectric);
             continue;
         }
-        let result = result.unwrap();
+        let response = result.unwrap();
+        super::j004::verify(input, &solution, request(), &response);
+        let result = response.parameters;
         assert_ne!(result.model, uniform.model);
         assert_eq!(result.permeability_h_per_m, Some(MU));
         assert_eq!(result.mode, mode);
@@ -106,7 +108,7 @@ pub(super) fn verify(
         assert_eq!(run(unknown, only).unwrap_err(), Error::UnsupportedDc);
     }
     assert_eq!(
-        rlgc::skin_sweep(input, &solution, request(), only, f64::NAN).unwrap_err(),
+        scattering::skin_sweep(input, &solution, request(), only, f64::NAN).unwrap_err(),
         Error::InvalidValue
     );
 }
