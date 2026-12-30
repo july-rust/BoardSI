@@ -137,3 +137,100 @@ fn j002_reject_entire_grid() {
         );
     }
 }
+
+#[test]
+fn j003_internal_inductance() {
+    let mut worst = 0.0_f64;
+    for (hz, nh) in [
+        (0.0, 20.943951023932),
+        (1.0, 20.943951023932),
+        (1e6, 20.9437437757679),
+        (1e7, 20.9232584565373),
+        (1e9, 7.06838485397949),
+        (30e9, 1.29099444873581),
+    ] {
+        let slab = reference(hz);
+        worst = worst.max(relative(slab.0.lint_h_per_m, nh * 1e-9));
+        let (_, ret) = parallel_return(hz, slab, slab).unwrap();
+        relative(ret, nh * 0.5e-9);
+    }
+    println!("J003 max_relative_lint={worst:e}");
+}
+
+#[test]
+fn j003_unequal_return_inductance() {
+    // Independent 80-digit q*coth(q) and DC derivative, in nH/m.
+    for (hz, nh) in [
+        (0.0, 12.461650859239513),
+        (1.0, 12.461650859239449),
+        (1e6, 12.397293738568082),
+        (1e7, 9.276666349418628),
+        (30e9, 0.19977637561891006),
+    ] {
+        let branch = |width, t| {
+            let rho = 1.0 / 58e6;
+            let dc = super::super::resistance(rho, width, t).unwrap();
+            slab(hz, MU, rho, t, dc).unwrap()
+        };
+        let a = branch(200e-6, 35e-6);
+        let b = branch(400e-6, 70e-6);
+        for (lower, upper) in [(a, b), (b, a)] {
+            let (_, lint) = parallel_return(hz, lower, upper).unwrap();
+            relative(lint, nh * 1e-9);
+        }
+    }
+}
+
+#[test]
+fn j003_atomic_band_and_interior_failure() {
+    use boardsi_model::{
+        materialize_frequency_grid, FrequencySweepConfiguration, FrequencySweepMode, Rational,
+        FREQUENCY_SWEEP_GRID_ALGORITHM_VERSION,
+    };
+    let grid = materialize_frequency_grid(&FrequencySweepConfiguration {
+        id: 18,
+        revision: "J003".into(),
+        mode: FrequencySweepMode::Linear,
+        start_hz: Rational::integer(1_000_000),
+        stop_hz: Rational::integer(30_000_000_000),
+        point_count: 3,
+        include_dc: false,
+        grid_algorithm_version: FREQUENCY_SWEEP_GRID_ALGORITHM_VERSION,
+    })
+    .unwrap();
+    let band = FrequencyRange {
+        min_hz: 1e6,
+        max_hz: 30e9,
+    };
+    let valid = map_grid(&grid, band, Ok).unwrap();
+    assert_eq!(valid, [1e6, 15_000_500_000.0, 30e9]);
+    for (band, index) in [
+        (
+            FrequencyRange {
+                min_hz: 1e6 + 1.0,
+                ..band
+            },
+            0,
+        ),
+        (
+            FrequencyRange {
+                max_hz: 30e9 - 1.0,
+                ..band
+            },
+            2,
+        ),
+    ] {
+        assert_eq!(
+            map_grid(&grid, band, Ok),
+            Err(Error::InvalidFrequency(index))
+        );
+    }
+    let mut visited = Vec::new();
+    let failed = map_grid(&grid, band, |hz| {
+        visited.push(hz);
+        let mu = if hz == valid[1] { f64::NAN } else { MU };
+        Ok(slab(hz, mu, 2e-8, 20e-6, 10.0)?.0.lint_h_per_m)
+    });
+    assert_eq!(failed, Err(Error::InvalidValue));
+    assert_eq!(visited, valid[..2]);
+}

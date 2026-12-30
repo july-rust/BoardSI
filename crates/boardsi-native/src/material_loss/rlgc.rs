@@ -1,4 +1,4 @@
-//! I_003. Frozen-grid, uniform-current synthetic model. No skin effect or dispersion.
+//! I_003 and J_003. Frozen-grid synthetic models with a shared dielectric path.
 use super::{positive, property, resolve, Error, Evidence};
 use crate::{cross_section::Structure, lossless::Solution, SolverInputHandoff};
 use boardsi_model::{FrequencyRange, Material};
@@ -21,6 +21,8 @@ pub struct Point {
 pub struct Sweep<'a> {
     pub model: &'static str,
     pub mode: Mode,
+    /// Explicit common slab permeability for J, absent for uniform current.
+    pub permeability_h_per_m: Option<f64>,
     pub evidence: Evidence,
     pub grid_digest: [u8; 32],
     pub dielectric: &'a Material,
@@ -42,6 +44,34 @@ pub fn sweep<'a>(
     evidence: Evidence,
     mode: Mode,
 ) -> Result<Sweep<'a>, Error> {
+    evaluate(input, solution, evidence, mode, None)
+}
+
+/// J_003. Use total slab loop resistance and add internal flux exactly once.
+/// The permeability assumption applies only to the internal conductor model.
+pub fn skin_sweep<'a>(
+    input: &'a SolverInputHandoff,
+    solution: &Solution,
+    evidence: Evidence,
+    mode: Mode,
+    permeability_h_per_m: f64,
+) -> Result<Sweep<'a>, Error> {
+    evaluate(
+        input,
+        solution,
+        evidence,
+        mode,
+        Some(positive(permeability_h_per_m)?),
+    )
+}
+
+fn evaluate<'a>(
+    input: &'a SolverInputHandoff,
+    solution: &Solution,
+    evidence: Evidence,
+    mode: Mode,
+    permeability_h_per_m: Option<f64>,
+) -> Result<Sweep<'a>, Error> {
     let (section, p) = solution.for_input(input).ok_or(Error::StaleInput)?;
     if evidence.snapshot_digest != solution.snapshot_digest() {
         return Err(Error::StaleInput);
@@ -61,16 +91,26 @@ pub fn sweep<'a>(
         _ => return Err(Error::MixedDielectric),
     };
     let c_f_per_m = positive(p.c_f_per_m)?;
-    let l_h_per_m = positive(p.lext_h_per_m)?;
+    let external = positive(p.lext_h_per_m)?;
     let points = super::map_grid(grid, band, |hz| {
         let g_s_per_m = match df {
             Some(loss) if hz > 0.0 => conductance(hz, c_f_per_m, loss)?,
             _ => 0.0,
         };
+        let (r_ohm_per_m, l_h_per_m) = match permeability_h_per_m {
+            Some(mu) => {
+                let metal = super::skin::point(&values, hz, mu)?;
+                (
+                    metal.loop_ohm_per_m,
+                    positive(external + metal.loop_lint_h_per_m)?,
+                )
+            }
+            None => (values.loop_ohm_per_m, external),
+        };
         Ok(Point {
             frequency_hz: hz,
             rlgc: Rlgc {
-                r_ohm_per_m: values.loop_ohm_per_m,
+                r_ohm_per_m,
                 l_h_per_m,
                 g_s_per_m,
                 c_f_per_m,
@@ -78,7 +118,11 @@ pub fn sweep<'a>(
         })
     })?;
     Ok(Sweep {
-        model: "Approximate uniform-current RLGC v1",
+        model: match permeability_h_per_m {
+            Some(_) => "Approximate symmetric two-face slab RLGC v1",
+            None => "Approximate uniform-current RLGC v1",
+        },
+        permeability_h_per_m,
         mode,
         evidence,
         grid_digest: capture.digest(),

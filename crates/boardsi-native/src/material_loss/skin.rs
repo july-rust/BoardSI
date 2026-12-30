@@ -1,10 +1,10 @@
-//! J_002. Symmetric two-face diffusion in smooth, isolated synthetic slabs.
+//! J_002 and J_003. Symmetric two-face diffusion in smooth, isolated synthetic slabs.
 //! No proximity, edge current, roughness or measured-board qualification.
 use super::{map_grid, positive, resolve, validated_band, Conductor, Error, Evidence};
 use crate::{cross_section::Extraction, SolverInputHandoff};
 use boardsi_model::FrequencyRange;
 use boardsi_numerics::Complex;
-use std::f64::consts::PI;
+use std::f64::consts::{PI, TAU};
 
 #[derive(Clone, Copy, Debug)]
 pub struct Branch {
@@ -12,6 +12,8 @@ pub struct Branch {
     pub skin_depth_m: Option<f64>,
     /// Total resistance, including the uniform-current limit.
     pub r_ohm_per_m: f64,
+    /// Internal inductance, including its finite DC limit.
+    pub lint_h_per_m: f64,
 }
 
 #[derive(Debug)]
@@ -22,6 +24,8 @@ pub struct Point {
     pub upper: Option<Branch>,
     pub return_ohm_per_m: f64,
     pub loop_ohm_per_m: f64,
+    pub return_lint_h_per_m: f64,
+    pub loop_lint_h_per_m: f64,
 }
 
 #[derive(Debug)]
@@ -67,10 +71,17 @@ fn slab(hz: f64, mu: f64, rho: f64, thickness: f64, dc: f64) -> Result<(Branch, 
     if !z.is_finite() || z.im < 0.0 {
         return Err(Error::InvalidValue);
     }
+    let lint = if hz == 0.0 {
+        // Rdc = rho/(w*t), so mu*t/(12*w) needs no second width input.
+        mu * thickness / 12.0 * (dc * thickness / rho)
+    } else {
+        z.im / (TAU * hz)
+    };
     Ok((
         Branch {
             skin_depth_m,
             r_ohm_per_m: positive(z.re)?,
+            lint_h_per_m: positive(lint)?,
         },
         z,
     ))
@@ -85,6 +96,42 @@ fn parallel(a: Complex, b: Complex) -> Result<Complex, Error> {
     }
     positive(z.re)?;
     Ok(z)
+}
+
+fn parallel_return(
+    hz: f64,
+    (lower, a): (Branch, Complex),
+    (upper, b): (Branch, Complex),
+) -> Result<(f64, f64), Error> {
+    let z = parallel(a, b)?;
+    let lint = if hz == 0.0 {
+        // Differentiate Za || Zb at DC. Each weight is its DC current fraction.
+        lower.lint_h_per_m * (z.re / a.re).powi(2) + upper.lint_h_per_m * (z.re / b.re).powi(2)
+    } else {
+        z.im / (TAU * hz)
+    };
+    Ok((z.re, positive(lint)?))
+}
+
+pub(super) fn point(values: &super::Resolved, hz: f64, mu: f64) -> Result<Point, Error> {
+    let branch = |c: &Conductor| slab(hz, mu, c.rho_ohm_m, c.thickness_m, c.r_ohm_per_m);
+    let (signal, _) = branch(&values.signal)?;
+    let lower = branch(&values.lower)?;
+    let upper = values.upper.as_ref().map(branch).transpose()?;
+    let (return_ohm_per_m, return_lint_h_per_m) = match upper {
+        Some(other) => parallel_return(hz, lower, other)?,
+        None => (lower.0.r_ohm_per_m, lower.0.lint_h_per_m),
+    };
+    Ok(Point {
+        frequency_hz: hz,
+        signal,
+        lower: lower.0,
+        upper: upper.map(|(branch, _)| branch),
+        return_ohm_per_m,
+        return_lint_h_per_m,
+        loop_ohm_per_m: positive(signal.r_ohm_per_m + return_ohm_per_m)?,
+        loop_lint_h_per_m: positive(signal.lint_h_per_m + return_lint_h_per_m)?,
+    })
 }
 
 /// Use one explicit nonmagnetic permeability assumption for all three slabs.
@@ -107,26 +154,7 @@ pub fn sweep(
     let capture = input.frequency_grid_snapshot();
     let grid = capture.grid();
     let band = validated_band(values.band, grid, &evidence)?;
-    let points = map_grid(grid, band, |hz| {
-        let branch = |c: &Conductor| slab(hz, mu, c.rho_ohm_m, c.thickness_m, c.r_ohm_per_m);
-        let (signal, _) = branch(&values.signal)?;
-        let (lower, a) = branch(&values.lower)?;
-        let (upper, return_ohm_per_m) = match &values.upper {
-            Some(c) => {
-                let (upper, b) = branch(c)?;
-                (Some(upper), parallel(a, b)?.re)
-            }
-            None => (None, a.re),
-        };
-        Ok(Point {
-            frequency_hz: hz,
-            signal,
-            lower,
-            upper,
-            return_ohm_per_m,
-            loop_ohm_per_m: positive(signal.r_ohm_per_m + return_ohm_per_m)?,
-        })
-    })?;
+    let points = map_grid(grid, band, |hz| point(&values, hz, mu))?;
     Ok(Sweep {
         model: "Approximate symmetric two-face slab v1",
         evidence,

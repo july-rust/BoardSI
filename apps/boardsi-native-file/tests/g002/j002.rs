@@ -3,7 +3,7 @@ use boardsi_native::material_loss::{dc, skin, Error, Evidence, Leakage};
 use std::f64::consts::PI;
 
 #[test]
-fn j002_saved_skin_sweeps() {
+fn j002_j003_saved_skin_sweeps() {
     let dir = Directory::new();
     let mu = 4e-7 * PI;
     for (n, bottom, kind, include_dc) in [
@@ -43,6 +43,7 @@ fn j002_saved_skin_sweeps() {
         };
         let run = |e| skin::sweep(&input, &section, e, mu);
         let result = run(request()).unwrap();
+        super::j003::verify(&input, kind, request, &result);
         let capture = input.frequency_grid_snapshot();
         assert_eq!(result.grid_digest, capture.digest());
         assert_eq!(result.evidence, request());
