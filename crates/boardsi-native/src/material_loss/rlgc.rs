@@ -1,5 +1,5 @@
 //! I_003. Frozen-grid, uniform-current synthetic model. No skin effect or dispersion.
-use super::{positive, property, resolve, Error, Evidence, Leakage};
+use super::{positive, property, resolve, Error, Evidence};
 use crate::{cross_section::Structure, lossless::Solution, SolverInputHandoff};
 use boardsi_model::{FrequencyRange, Material};
 use boardsi_numerics::Rlgc;
@@ -34,13 +34,6 @@ fn conductance(hz: f64, c: f64, df: f64) -> Result<f64, Error> {
     positive(std::f64::consts::TAU * positive(hz)? * positive(c)? * positive(df)?)
 }
 
-fn check_hz(hz: f64, previous: f64, band: FrequencyRange, index: usize) -> Result<(), Error> {
-    if !hz.is_finite() || hz <= previous || !(band.min_hz..=band.max_hz).contains(&hz) {
-        return Err(Error::InvalidFrequency(index));
-    }
-    Ok(())
-}
-
 /// R is the loop resistance, L is external, C already includes Dk.
 /// Only G varies with frequency. Never add conductivity to dielectric loss.
 pub fn sweep<'a>(
@@ -59,13 +52,7 @@ pub fn sweep<'a>(
     let capture = input.frequency_grid_snapshot();
     let grid = capture.grid();
     let values = resolve(input, section, &evidence)?;
-    let mut band = values.band;
-    band.max_hz = band.max_hz.min(30e9);
-    let dc_supported =
-        evidence.dc_properties_supported && evidence.leakage == Leakage::None && band.min_hz == 0.0;
-    if grid.includes_dc() && !dc_supported {
-        return Err(Error::UnsupportedDc);
-    }
+    let band = super::validated_band(values.band, grid, &evidence)?;
     let df = match mode {
         Mode::ConductorOnly => None,
         Mode::ConductorAndDielectric if section.structure == Structure::Stripline => {
@@ -75,21 +62,12 @@ pub fn sweep<'a>(
     };
     let c_f_per_m = positive(p.c_f_per_m)?;
     let l_h_per_m = positive(p.lext_h_per_m)?;
-    let mut points = Vec::with_capacity(grid.points().len());
-    let mut previous = -1.0;
-    for (index, sample) in grid.points().iter().enumerate() {
-        let hz = sample
-            .to_f64_hz()
-            .map_err(|_| Error::InvalidFrequency(index))?;
-        check_hz(hz, previous, band, index)?;
-        if (hz == 0.0) != (index == 0 && grid.includes_dc()) {
-            return Err(Error::InvalidFrequency(index));
-        }
+    let points = super::map_grid(grid, band, |hz| {
         let g_s_per_m = match df {
             Some(loss) if hz > 0.0 => conductance(hz, c_f_per_m, loss)?,
             _ => 0.0,
         };
-        points.push(Point {
+        Ok(Point {
             frequency_hz: hz,
             rlgc: Rlgc {
                 r_ohm_per_m: values.loop_ohm_per_m,
@@ -97,9 +75,8 @@ pub fn sweep<'a>(
                 g_s_per_m,
                 c_f_per_m,
             },
-        });
-        previous = hz;
-    }
+        })
+    })?;
     Ok(Sweep {
         model: "Approximate uniform-current RLGC v1",
         mode,
@@ -115,6 +92,7 @@ pub fn sweep<'a>(
 
 #[cfg(test)]
 mod tests {
+    use super::super::check_hz;
     use super::*;
 
     #[test]

@@ -1,7 +1,7 @@
-//! I_002–I_004. Approximate uniform-current loss for a saved, isolated coupon.
+//! Approximate material and conductor loss for a saved, isolated coupon.
 use crate::cross_section::Extraction;
 use crate::{s_parameters, SolverInputHandoff};
-use boardsi_model::{Material, ObjectId, Property};
+use boardsi_model::{FrequencyGrid, FrequencyRange, Material, ObjectId, Property};
 
 #[derive(Debug, PartialEq)]
 pub enum Error {
@@ -207,8 +207,52 @@ fn resolve<'a>(
     })
 }
 
+fn validated_band(
+    mut band: FrequencyRange,
+    grid: &FrequencyGrid,
+    evidence: &Evidence,
+) -> Result<FrequencyRange, Error> {
+    band.max_hz = band.max_hz.min(30e9);
+    let dc_supported =
+        evidence.dc_properties_supported && evidence.leakage == Leakage::None && band.min_hz == 0.0;
+    if grid.includes_dc() && !dc_supported {
+        return Err(Error::UnsupportedDc);
+    }
+    Ok(band)
+}
+
+fn check_hz(hz: f64, previous: f64, band: FrequencyRange, index: usize) -> Result<(), Error> {
+    if !hz.is_finite() || hz <= previous || !(band.min_hz..=band.max_hz).contains(&hz) {
+        return Err(Error::InvalidFrequency(index));
+    }
+    Ok(())
+}
+
+// Both models evaluate the complete frozen grid or return an error.
+fn map_grid<T>(
+    grid: &FrequencyGrid,
+    band: FrequencyRange,
+    mut at: impl FnMut(f64) -> Result<T, Error>,
+) -> Result<Vec<T>, Error> {
+    let mut points = Vec::with_capacity(grid.points().len());
+    let mut previous = -1.0;
+    for (index, sample) in grid.points().iter().enumerate() {
+        let hz = sample
+            .to_f64_hz()
+            .map_err(|_| Error::InvalidFrequency(index))?;
+        check_hz(hz, previous, band, index)?;
+        if (hz == 0.0) != (index == 0 && grid.includes_dc()) {
+            return Err(Error::InvalidFrequency(index));
+        }
+        points.push(at(hz)?);
+        previous = hz;
+    }
+    Ok(points)
+}
+
 pub mod rlgc;
 pub mod scattering;
+pub mod skin;
 
 /// Evaluate only the explicit DC limit. Never fall back to lossless through.
 pub fn dc<'a>(
