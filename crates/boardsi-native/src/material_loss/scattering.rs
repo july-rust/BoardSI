@@ -1,4 +1,4 @@
-//! I_004. Approximate two-port response on the complete saved RLGC grid.
+//! I_004 and J_004. Approximate two-port response on the complete saved RLGC grid.
 use super::{rlgc, series, Error, Evidence};
 use crate::{lossless::Solution, SolverInputHandoff};
 use boardsi_numerics::{max_singular_value, Complex, LineResult, ModelStatus, UniformLine};
@@ -18,7 +18,28 @@ pub fn sweep<'a>(
     evidence: Evidence,
     mode: rlgc::Mode,
 ) -> Result<Response<'a>, Error> {
-    let parameters = rlgc::sweep(input, solution, evidence, mode)?;
+    response(rlgc::sweep(input, solution, evidence, mode)?)
+}
+
+/// Convert the full slab sweep using the same port convention and DC
+/// limit as the uniform-current model. Never fall back on a rejected grid.
+pub fn skin_sweep<'a>(
+    input: &'a SolverInputHandoff,
+    solution: &Solution,
+    evidence: Evidence,
+    mode: rlgc::Mode,
+    permeability_h_per_m: f64,
+) -> Result<Response<'a>, Error> {
+    response(rlgc::skin_sweep(
+        input,
+        solution,
+        evidence,
+        mode,
+        permeability_h_per_m,
+    )?)
+}
+
+fn response(parameters: rlgc::Sweep<'_>) -> Result<Response<'_>, Error> {
     let results = convert(
         &parameters.points,
         parameters.length_m,
