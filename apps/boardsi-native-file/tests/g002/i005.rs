@@ -55,35 +55,10 @@ pub(super) fn verify(path: &Path, input: &SolverInputHandoff, native: &Response<
     assert!(!current("b006", mode, &grid));
     assert!(!current("b005", "lossless", &grid));
     assert!(!current("b005", mode, "stale"));
-    let points = r["points"].as_array().unwrap();
-    assert_eq!(points.len(), native.results.len());
-    let mut worst = 0.0_f64;
-    for ((point, expected), sample) in points.iter().zip(&native.results).zip(&p.points) {
-        let hz = point["frequency_hz"].as_f64().unwrap();
-        assert!((hz - expected.frequency_hz).abs() <= expected.frequency_hz * 1e-15);
-        let v = sample.rlgc;
-        for (key, value) in [
-            ("r_ohm_per_m", v.r_ohm_per_m),
-            ("l_h_per_m", v.l_h_per_m),
-            ("g_s_per_m", v.g_s_per_m),
-            ("c_f_per_m", v.c_f_per_m),
-        ] {
-            assert!((point[key].as_f64().unwrap() - value).abs() <= value * 1e-12);
-        }
-        for (i, row) in expected.s.iter().enumerate() {
-            for (j, z) in row.iter().enumerate() {
-                let pair = &point["s"][i][j];
-                let re = pair[0].as_f64().unwrap() - z.re;
-                let im = pair[1].as_f64().unwrap() - z.im;
-                let error = re.hypot(im);
-                assert!(error <= 1e-12);
-                worst = worst.max(error);
-            }
-        }
-    }
+    let worst = compare(r, native);
     println!(
         "I005 {mode} points={} max_complex_error={worst:e}",
-        points.len()
+        native.results.len()
     );
     let (leak, reason) = if dual {
         ("unknown", "UnsupportedDc")
@@ -108,4 +83,38 @@ pub(super) fn verify(path: &Path, input: &SolverInputHandoff, native: &Response<
     let out = child.wait_with_output().unwrap();
     assert!(!out.status.success() && out.stdout.is_empty());
     assert_eq!(bytes, fs::read(path).unwrap());
+}
+
+pub(super) fn compare(r: &Value, native: &Response<'_>) -> f64 {
+    let p = &native.parameters;
+    let points = r["points"].as_array().unwrap();
+    assert_eq!(points.len(), native.results.len());
+    let mut worst = 0.0_f64;
+    for ((point, expected), sample) in points.iter().zip(&native.results).zip(&p.points) {
+        let hz = point["frequency_hz"].as_f64().unwrap();
+        assert!((hz - expected.frequency_hz).abs() <= expected.frequency_hz * 1e-15);
+        let v = sample.rlgc;
+        for (key, value) in [
+            ("r_ohm_per_m", v.r_ohm_per_m),
+            ("l_h_per_m", v.l_h_per_m),
+            ("g_s_per_m", v.g_s_per_m),
+            ("c_f_per_m", v.c_f_per_m),
+        ] {
+            assert!((point[key].as_f64().unwrap() - value).abs() <= value * 1e-12);
+        }
+        assert_eq!(point["s"].as_array().unwrap().len(), 2);
+        for (i, row) in expected.s.iter().enumerate() {
+            assert_eq!(point["s"][i].as_array().unwrap().len(), 2);
+            for (j, z) in row.iter().enumerate() {
+                let pair = &point["s"][i][j];
+                assert_eq!(pair.as_array().unwrap().len(), 2);
+                let re = pair[0].as_f64().unwrap() - z.re;
+                let im = pair[1].as_f64().unwrap() - z.im;
+                let error = re.hypot(im);
+                assert!(error <= 1e-12);
+                worst = worst.max(error);
+            }
+        }
+    }
+    worst
 }

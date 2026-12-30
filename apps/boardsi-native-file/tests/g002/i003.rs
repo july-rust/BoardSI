@@ -113,21 +113,28 @@ fn i003_saved_rlgc() {
         let sha = format!("{:x}", Sha256::digest(&saved));
         let large_input = capture(&large);
         let snapshot = large_input.snapshot();
-        let out = g006::request(
-            "execute-lossy",
-            &large,
-            &large_input,
-            &sha,
-            snapshot.frequency_profile_revision(),
-            "stripline",
-        )
-        .arg(snapshot.digest_hex())
-        .args(["b010", "combined", "synthetic", "23", "true"])
-        .args(["none", "0.0002", "0.0004", "true"])
-        .output()
-        .unwrap();
-        assert!(!out.status.success() && out.stdout.is_empty());
-        assert!(String::from_utf8_lossy(&out.stderr).contains("BSI_I005_OUTPUT_LIMIT"));
+        for (action, code) in [
+            ("execute-lossy", "BSI_I005_OUTPUT_LIMIT"),
+            ("execute-conductor-loss", "BSI_J005_OUTPUT_LIMIT"),
+        ] {
+            let mut cmd = g006::request(
+                action,
+                &large,
+                &large_input,
+                &sha,
+                snapshot.frequency_profile_revision(),
+                "stripline",
+            );
+            cmd.arg(snapshot.digest_hex())
+                .args(["b010", "combined", "synthetic", "23", "true"])
+                .args(["none", "0.0002", "0.0004", "true"]);
+            if action == "execute-conductor-loss" {
+                cmd.arg("1.2566370614359173e-6");
+            }
+            let out = cmd.output().unwrap();
+            assert!(!out.status.success() && out.stdout.is_empty());
+            assert!(String::from_utf8_lossy(&out.stderr).contains(code));
+        }
         assert_eq!(saved, std::fs::read(large).unwrap());
     }
 }

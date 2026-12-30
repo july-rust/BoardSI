@@ -197,6 +197,7 @@
 | **J_002** | Skin Effect & AC Resistance Integration | **COMPLETE · 2026-12-30 KST** · 합성 단면 4종의 표피 깊이와 신호·귀환·루프 저항 검증 | [구현 및 수치 검증](validation/j002-skin-effect.md) |
 | **J_003** | Internal Inductance & RLGC Integration | **COMPLETE · 2026-12-30 KST** · 합성 단면 4종의 내부 인덕턴스와 RLGC, DC 극한 및 비대칭 귀환 검증 | [구현 및 수치 검증](validation/j003-internal-inductance.md) |
 | **J_004** | Conductor Loss Accuracy Verification | **COMPLETE · 2026-12-30 KST** · 합성 단면 4종, 복소 S 748개와 부하 불일치 561건 검증 | [독립 ABCD 비교 및 회귀 검증](validation/j004-conductor-loss-accuracy.md) |
+| **J_005** | Worker Conductor Loss Integration | **COMPLETE · 2026-12-30 KST** · 합성 단면 4종, Native 대조 748개, 응답 식별·취소·크기 제한 검증 | [Worker contract and verification](validation/j005-worker.md) |
 
 <a id="blocked"></a>
 ## 4. 진행 차단·후속 의무

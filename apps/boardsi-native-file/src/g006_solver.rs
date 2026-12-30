@@ -37,7 +37,7 @@ pub(super) fn run(args: &[OsString]) -> Result<Value, String> {
         _ => return Err(fail("BSI_G006_STRUCTURE")),
     };
     let (verified, mut receipt) = f050_snapshot::capture(&args[..6])?;
-    let lossy = if args.len() == 17 {
+    let lossy = if args[0] == "execute-lossy" || args[0] == "execute-conductor-loss" {
         let snapshot = verified.snapshot();
         let count = snapshot
             .frequency_grid_snapshot()
